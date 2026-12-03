@@ -1,0 +1,53 @@
+import { Hono } from 'hono';
+import { secureHeaders } from 'hono/secure-headers';
+import { HttpError } from './core/lib/http.js';
+import { loadAuth, type Env } from './core/identity/context.js';
+import { authRoutes } from './core/identity/routes.js';
+import { academicRoutes } from './operations/academics/routes.js';
+import { staffRoutes } from './operations/people/staff.routes.js';
+import { classRoutes } from './operations/people/classes.routes.js';
+import { studentRoutes } from './operations/people/students.routes.js';
+import { attendanceRoutes } from './operations/attendance/routes.js';
+import { dashboardRoutes } from './experience/dashboards/routes.js';
+import { networkRoutes } from './intelligence/network/routes.js';
+import { miscRoutes } from './core/platform/routes.js';
+import { financeRoutes } from './operations/finance/routes.js';
+import { assessmentRoutes } from './operations/assessments/routes.js';
+import { timetableRoutes } from './operations/timetable/routes.js';
+import { leaveRoutes } from './operations/people/leave.routes.js';
+import { correctionRoutes } from './operations/attendance/corrections.routes.js';
+import { messagingRoutes } from './core/messaging/routes.js';
+import { billingRoutes } from './core/platform/billing.routes.js';
+import { roleRoutes } from './core/authz/roles.routes.js';
+
+export function createApp() {
+  const app = new Hono<Env>();
+  app.use('*', secureHeaders());
+
+  // CSRF defence for cookie auth: state-changing requests must be JSON from our own origin.
+  app.use('/api/*', async (c, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+      const ct = c.req.header('content-type') ?? '';
+      if (!ct.includes('application/json')) return c.json({ error: 'Content-Type must be application/json' }, 415);
+      const origin = c.req.header('origin');
+      const allowed = [process.env.APP_URL || 'http://localhost:5180', `http://localhost:${process.env.API_PORT || 8787}`];
+      if (origin && !allowed.includes(origin)) return c.json({ error: 'Cross-origin request rejected' }, 403);
+    }
+    await next();
+  });
+
+  app.use('/api/*', loadAuth);
+  app.get('/api/health', (c) => c.json({ ok: true }));
+  app.route('/api/auth', authRoutes);
+  const routes = [academicRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, messagingRoutes, billingRoutes, roleRoutes, dashboardRoutes, networkRoutes, miscRoutes];
+  for (const r of routes) app.route('/api', r);
+
+  app.notFound((c) => c.json({ error: 'Not found' }, 404));
+  app.onError((err, c) => {
+    if (err instanceof HttpError) return c.json({ error: err.message, fields: err.details }, err.status as any);
+    if ((err as any)?.name === 'ZodError') return c.json({ error: 'Invalid request' }, 400);
+    console.error(err);
+    return c.json({ error: 'Something went wrong on our side. Please try again.' }, 500);
+  });
+  return app;
+}

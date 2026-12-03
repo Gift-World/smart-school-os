@@ -1,0 +1,56 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand: 37 99 235; /* EduOS Electric Blue #2563EB; overridden per institution */
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body { @apply bg-surface-sunken text-ink; }
+  h1, h2, h3, h4 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  :focus-visible { @apply outline-none ring-2 ring-brand/60 ring-offset-2; }
+}
+
+/* Named text styles (docs/DESIGN-SYSTEM.md). Use these instead of loose size + weight. */
+@layer components {
+  .heading-1 { @apply text-6xl font-semibold tracking-tight; }
+  .heading-2 { @apply text-5xl font-semibold tracking-tight; }
+  .heading-3 { @apply text-4xl font-semibold tracking-tight; }
+  .heading-4 { @apply text-3xl font-semibold tracking-tight; }
+  .heading-5 { @apply text-2xl font-semibold tracking-tight; }
+  .heading-6 { @apply text-xl font-semibold; }
+  .title-1 { @apply text-xl font-medium; }
+  .title-2 { @apply text-lg font-medium; }
+  .title-3 { @apply text-base font-medium; }
+  .title-4 { @apply text-sm font-medium; }
+  .title-5 { @apply text-xs font-medium; }
+  .body-3 { @apply text-base font-normal; }
+  .body-4 { @apply text-sm font-semibold; }
+  .body-5 { @apply text-sm font-medium; }
+  .body-6 { @apply text-sm font-normal; }
+  .caption-3 { @apply text-xs font-semibold; }
+  .caption-4 { @apply text-xs font-medium; }
+  .caption-5 { @apply text-xs font-normal; }
+  .eyebrow { @apply text-xs font-semibold uppercase tracking-wider; }
+
+  .card { @apply rounded-card border border-surface-line bg-surface shadow-card; }
+  .label { @apply mb-2 block text-sm font-medium text-ink; }
+  .input {
+    @apply block w-full rounded-xl border border-surface-line bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-faint
+      transition duration-300 ease-out focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10 disabled:bg-surface-sunken;
+  }
+  .input-error { @apply border-bad focus:border-bad focus:ring-bad/10; }
+  .th { @apply px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-faint; }
+  .td { @apply px-4 py-3 text-sm; }
+  .hero-text { background: linear-gradient(90deg, #FFFFFF, #9B9B9B); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .reveal { @apply opacity-0; }
+  .reveal.is-in { @apply animate-rise; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-property: opacity !important; }
+  .reveal { opacity: 1 !important; }
+}

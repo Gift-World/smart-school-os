@@ -1,0 +1,360 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { clsx } from 'clsx';
+import {
+  LayoutDashboard, CalendarCheck2, GraduationCap, School, Users, BookOpen, Megaphone, Settings, ScrollText, ShieldCheck,
+  Search, LogOut, ChevronsUpDown, Menu, X, Wallet, ClipboardList, CalendarClock, Check, Command, Network, Sun, Mail, Star,
+} from './icons';
+import { useAuth } from '../lib/auth';
+import { api } from '../lib/api';
+import { fmtDate } from '../lib/format';
+import { Avatar, Badge, Logo } from './ui';
+import { ViewAsMenu } from './DemoSwitcher';
+
+interface NavItem { to: string; label: string; icon: ReactNode; perms?: string[]; end?: boolean }
+
+const NAV: { group: string; items: NavItem[] }[] = [
+  {
+    group: 'Overview',
+    items: [
+      { to: '/app', label: 'Dashboard', icon: <LayoutDashboard />, end: true },
+      { to: '/app/attendance', label: 'Attendance', icon: <CalendarCheck2 />, perms: ['attendance.view', 'attendance.record', 'attendance.record.any'], end: true },
+      { to: '/app/attendance/corrections', label: 'Register corrections', icon: <Check />, perms: ['attendance.record', 'attendance.record.any'] },
+    ],
+  },
+  {
+    group: 'People',
+    items: [
+      { to: '/app/students', label: 'Learners', icon: <GraduationCap />, perms: ['students.view', 'students.view.assigned', 'students.manage'] },
+      { to: '/app/staff', label: 'Staff', icon: <Users />, perms: ['staff.view', 'staff.manage'] },
+      { to: '/app/leave', label: 'Leave', icon: <Sun />, perms: ['leave.request', 'leave.manage'] },
+    ],
+  },
+  {
+    group: 'Academics',
+    items: [
+      { to: '/app/classes', label: 'Classes', icon: <School />, perms: ['classes.view', 'classes.manage'] },
+      { to: '/app/timetable', label: 'Timetable', icon: <CalendarClock />, perms: ['timetable.view', 'timetable.manage'], end: true },
+      { to: '/app/timetable/cover', label: 'Lesson cover', icon: <Users />, perms: ['timetable.manage'] },
+      { to: '/app/assessments', label: 'Assessments', icon: <ClipboardList />, perms: ['assessments.record', 'assessments.manage', 'reports.view'] },
+      { to: '/app/setup/academics', label: 'Academic structure', icon: <BookOpen />, perms: ['academics.manage'] },
+    ],
+  },
+  {
+    group: 'Finance',
+    items: [{ to: '/app/finance', label: 'Fees & payments', icon: <Wallet />, perms: ['finance.view', 'finance.collect'] }],
+  },
+  {
+    group: 'Communication',
+    items: [
+      { to: '/app/announcements', label: 'Announcements', icon: <Megaphone />, perms: ['announcements.view', 'announcements.publish'] },
+      { to: '/app/messages', label: 'Messages & SMS', icon: <Mail />, perms: ['messages.view', 'messages.send'] },
+    ],
+  },
+  {
+    group: 'Community',
+    items: [{ to: '/app/network', label: 'EduOS Network', icon: <Network />, perms: ['network.view'] }],
+  },
+  {
+    group: 'Administration',
+    items: [
+      { to: '/app/settings', label: 'Settings', icon: <Settings />, perms: ['institution.manage', 'attendance.policy.manage'] },
+      { to: '/app/roles', label: 'Roles & permissions', icon: <ShieldCheck />, perms: ['roles.manage'] },
+      { to: '/app/billing', label: 'Plan & billing', icon: <Star />, perms: ['subscription.view', 'billing.manage'] },
+      { to: '/app/audit', label: 'Audit log', icon: <ScrollText />, perms: ['audit.view'] },
+    ],
+  },
+];
+
+function useVisibleNav() {
+  const { can } = useAuth();
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.perms || can(...i.perms)) })).filter((g) => g.items.length);
+}
+
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const { me } = useAuth();
+  const nav = useVisibleNav();
+  return (
+    <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 pb-4" aria-label="Main">
+      <div className="px-2 pt-2">
+        <Logo dark />
+      </div>
+      <InstitutionSwitcher />
+      {nav.map((g) => (
+        <div key={g.group}>
+          <p className="eyebrow mb-2 px-3 text-navy-400">{g.group}</p>
+          <ul className="space-y-0.5">
+            {g.items.map((i) => (
+              <li key={i.to}>
+                <NavLink
+                  to={i.to}
+                  end={i.end}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    clsx('group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition duration-300 ease-out [&>svg]:h-5 [&>svg]:w-5', isActive ? 'bg-white/10 text-white [&>svg]:text-sky' : 'text-navy-400 hover:translate-x-0.5 hover:bg-white/5 hover:text-white')
+                  }
+                >
+                  {i.icon}
+                  {i.label}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {me?.user?.isPlatformAdmin && (
+        <NavLink to="/platform" className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-navy-400 hover:bg-white/5 hover:text-white [&>svg]:h-5 [&>svg]:w-5">
+          <ShieldCheck /> Platform console
+        </NavLink>
+      )}
+      {me?.subscription && me.permissions.includes('subscription.view') && (
+        <div className="mt-auto rounded-2xl bg-white/5 p-4 text-xs text-white ring-1 ring-white/10">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold">{me.subscription.planName} plan</span>
+            <Badge tone={me.subscription.status === 'trialing' ? 'brand' : 'ok'}>{me.subscription.status === 'trialing' ? 'Trial' : me.subscription.status}</Badge>
+          </div>
+          {me.subscription.trialEndsAt && (
+            <p className="mt-1 text-navy-400">
+              Trial ends {fmtDate(me.subscription.trialEndsAt)}
+            </p>
+          )}
+        </div>
+      )}
+    </nav>
+  );
+}
+
+function InstitutionSwitcher() {
+  const { me, refresh } = useAuth();
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const inst = me?.institution;
+  if (!inst) return null;
+  const options = me.memberships.flatMap((m) => m.roles.map((r) => ({ inst: m, role: r })));
+  const switchTo = async (institutionId: string, roleId: string) => {
+    await api.post('/auth/switch', { institutionId, roleId });
+    setOpen(false);
+    await refresh();
+    navigate('/app');
+  };
+  return (
+    <div className="relative pt-1">
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-3 rounded-2xl bg-white/5 p-2 text-left ring-1 ring-white/10 transition duration-300 ease-out hover:bg-white/10" aria-expanded={open}>
+        {inst.logoUrl ? (
+          <img src={inst.logoUrl} alt="" className="h-8 w-8 rounded-lg object-cover" />
+        ) : (
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">{inst.name[0]}</span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold leading-tight text-white">{inst.name}</span>
+          <span className="block truncate text-xs text-navy-400">{me.activeRole?.name}</span>
+        </span>
+        {options.length > 1 && <ChevronsUpDown className="h-4 w-4 text-navy-400" />}
+      </button>
+      {open && options.length > 1 && (
+        <div className="absolute left-0 right-0 z-30 mt-2 animate-rise rounded-2xl border border-surface-line bg-white p-1 text-ink shadow-pop">
+          {options.map(({ inst: m, role }) => {
+            const active = m.id === inst.id && role.id === me.activeRole?.id;
+            return (
+              <button key={m.id + role.id} onClick={() => switchTo(m.id, role.id)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-sunken">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{m.name}</span>
+                  <span className="block text-xs text-ink-soft">View as {role.name}</span>
+                </span>
+                {active && <Check className="h-4 w-4 text-brand" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UserMenu() {
+  const { me, logout } = useAuth();
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  if (!me?.user) return null;
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2 rounded-full p-0.5 transition duration-300 ease-out hover:ring-4 hover:ring-brand/10" aria-label="Account menu" aria-expanded={open}>
+        <Avatar name={me.user.fullName} size={32} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-40 mt-2 w-64 animate-rise rounded-2xl border border-surface-line bg-white p-1 shadow-pop">
+            <div className="px-3 py-2.5">
+              <p className="truncate text-sm font-medium">{me.user.fullName}</p>
+              <p className="truncate text-xs text-ink-soft">{me.user.email}</p>
+            </div>
+            <div className="my-1 h-px bg-surface-line" />
+            <button
+              onClick={async () => {
+                await logout();
+                navigate('/login');
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-soft hover:bg-surface-sunken hover:text-ink"
+            >
+              <LogOut className="h-4 w-4" /> {me.demoMode ? 'Sign out (show sign-in page)' : 'Sign out'}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Ctrl/⌘+K command bar: jump to pages and search learners by name or admission number. */
+function CommandBar({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const nav = useVisibleNav();
+  const { can } = useAuth();
+  const navigate = useNavigate();
+  const [q, setQ] = useState('');
+  const [students, setStudents] = useState<any[]>([]);
+  const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const canSearch = can('students.view', 'students.view.assigned');
+
+  useEffect(() => {
+    if (open) {
+      setQ('');
+      setActive(0);
+      setTimeout(() => inputRef.current?.focus(), 10);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!canSearch || q.trim().length < 2) return setStudents([]);
+    const t = setTimeout(() => api.get<any[]>(`/students?q=${encodeURIComponent(q.trim())}`).then((r) => setStudents(r.slice(0, 6))).catch(() => setStudents([])), 180);
+    return () => clearTimeout(t);
+  }, [q, canSearch]);
+
+  const results = useMemo(() => {
+    const pages = nav.flatMap((g) => g.items).filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).map((i) => ({ key: i.to, label: i.label, hint: 'Page', to: i.to }));
+    const learners = students.map((s) => ({ key: s.id, label: `${s.firstName} ${s.lastName}`, hint: `${s.className ?? ''} · ${s.admissionNo}`, to: `/app/students/${s.id}` }));
+    return [...learners, ...pages];
+  }, [nav, q, students]);
+
+  if (!open) return null;
+  const go = (to: string) => {
+    navigate(to);
+    onClose();
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex animate-fade items-start justify-center bg-navy/40 px-4 pt-[12vh] backdrop-blur-sm" onMouseDown={onClose}>
+      <div className="w-full max-w-lg animate-rise overflow-hidden rounded-3xl bg-white shadow-pop" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Search">
+        <div className="flex items-center gap-2 border-b border-surface-line px-4">
+          <Search className="h-4 w-4 text-ink-faint" />
+          <input
+            ref={inputRef}
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setActive(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') onClose();
+              if (e.key === 'ArrowDown') setActive((a) => Math.min(a + 1, results.length - 1));
+              if (e.key === 'ArrowUp') setActive((a) => Math.max(a - 1, 0));
+              if (e.key === 'Enter' && results[active]) go(results[active].to);
+            }}
+            placeholder={canSearch ? 'Search learners or jump to a page…' : 'Jump to a page…'}
+            className="h-12 flex-1 bg-transparent text-sm outline-none"
+          />
+        </div>
+        <ul className="max-h-80 overflow-y-auto p-1.5">
+          {results.length === 0 && <li className="px-3 py-6 text-center text-sm text-ink-soft">No matches</li>}
+          {results.map((r, i) => (
+            <li key={r.key}>
+              <button onMouseEnter={() => setActive(i)} onClick={() => go(r.to)} className={clsx('flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm', i === active && 'bg-brand-soft text-brand')}>
+                <span className="font-medium">{r.label}</span>
+                <span className="text-xs text-ink-faint">{r.hint}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+export function AppShell() {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const location = useLocation();
+  useEffect(() => setMobileOpen(false), [location.pathname]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <div className="min-h-screen lg:grid lg:grid-cols-[272px_1fr]">
+      <aside className="sticky top-0 hidden h-screen bg-navy pt-4 lg:block">
+        <Sidebar />
+      </aside>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 animate-fade bg-navy/50 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-full max-w-xs animate-rise bg-navy/95 pt-4 shadow-pop backdrop-blur-xl">
+            <button onClick={() => setMobileOpen(false)} className="absolute right-4 top-5 z-10 rounded-lg p-2 text-navy-400 hover:text-white" aria-label="Close menu">
+              <X className="h-5 w-5" />
+            </button>
+            <Sidebar onNavigate={() => setMobileOpen(false)} />
+          </aside>
+        </div>
+      )}
+      <div className="min-w-0">
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-surface-line bg-white/80 px-4 backdrop-blur-xl sm:px-6">
+          <button className="rounded-lg p-2 text-ink-soft hover:bg-navy/5 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+            <Menu className="h-5 w-5" />
+          </button>
+          <button onClick={() => setCmdOpen(true)} className="flex h-10 max-w-md flex-1 items-center gap-2 rounded-xl border border-surface-line bg-surface-sunken px-3 text-sm text-ink-faint transition duration-300 ease-out hover:border-brand/30 hover:bg-white">
+            <Search className="h-4 w-4" />
+            <span className="flex-1 truncate text-left">Search learners, pages…</span>
+            <kbd className="caption-4 hidden items-center gap-0.5 rounded-md border border-surface-line bg-white px-2 sm:flex">
+              <Command className="h-3 w-3" />K
+            </kbd>
+          </button>
+          <div className="ml-auto flex items-center gap-2">
+            <ViewAsMenu />
+            <UserMenu />
+          </div>
+        </header>
+        <main className="mx-auto max-w-[1280px] px-4 py-6 sm:px-6 lg:py-8">
+          <Outlet />
+        </main>
+      </div>
+      <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} />
+    </div>
+  );
+}
+
+/** Mobile-first portal for parents and learners: no admin chrome. */
+export function PortalShell({ children }: { children: ReactNode }) {
+  const { me } = useAuth();
+  return (
+    <div className="min-h-screen bg-surface-sunken">
+      <header className="sticky top-0 z-20 border-b border-surface-line bg-white/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-2xl items-center gap-3 px-4">
+          <Link to="/app" className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">{me?.institution?.name[0]}</span>
+            <span className="truncate text-sm font-semibold">{me?.institution?.name}</span>
+          </Link>
+          <ViewAsMenu />
+          <UserMenu />
+        </div>
+      </header>
+      <main className="mx-auto max-w-2xl px-4 py-6 pb-16">{children}</main>
+      <footer className="pb-8 text-center"><Logo className="opacity-60" /></footer>
+    </div>
+  );
+}

@@ -1,0 +1,48 @@
+{
+  "name": "eduos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Smart School OS: multi-tenant intelligent operating system for educational institutions",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "tsx watch --clear-screen=false --env-file-if-exists=.env server/src/index.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "npm run typecheck && vite build --config web/vite.config.ts",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "db:reset": "tsx --env-file-if-exists=.env server/src/core/db/reset.ts",
+    "db:migrate": "tsx --env-file-if-exists=.env server/src/core/db/migrate.ts",
+    "start": "tsx server/src/index.ts",
+    "test": "node --import tsx --test --test-concurrency=1 server/tests/*.test.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@hono/node-server": "^1.19.19",
+    "@phosphor-icons/react": "^2.1.10",
+    "clsx": "^2.1.1",
+    "hono": "^4.13.23",
+    "pg": "^8.13.1",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.6",
+    "recharts": "^2.15.4",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite-socket": "^0.3.1",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.11.10",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "autoprefixer": "^10.7.1",
+    "concurrently": "^9.2.5",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^3.4.19",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21"
+  }
+}

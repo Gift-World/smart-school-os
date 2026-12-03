@@ -1,0 +1,185 @@
+import { Navigate, Outlet, Route, Routes, useLocation, Link } from 'react-router-dom';
+import { useAuth } from './lib/auth';
+import { AppShell, PortalShell } from './components/AppShell';
+import { Spinner, EmptyState, Button, Logo } from './components/ui';
+import { Landing, Login, Register, AcceptInvite, ClockPage, LegalPage } from './pages/public';
+import { lazy, Suspense } from 'react';
+
+// Route-level code splitting: the landing page and sign-in load without the workspace.
+const named = <M extends Record<string, any>, K extends keyof M>(load: () => Promise<M>, key: K) => lazy(() => load().then((m) => ({ default: m[key] })));
+const PrincipalDashboard = lazy(() => import('./pages/dashboards/Principal'));
+const others = () => import('./pages/dashboards/Others');
+const ParentDashboard = named(others, 'ParentDashboard');
+const StaffDashboard = named(others, 'StaffDashboard');
+const StudentDashboard = named(others, 'StudentDashboard');
+const TeacherDashboard = named(others, 'TeacherDashboard');
+const setup = () => import('./pages/setup');
+const SetupChecklist = named(setup, 'SetupChecklist');
+const AcademicStructure = named(setup, 'AcademicStructure');
+const people = () => import('./pages/people');
+const StaffPage = named(people, 'StaffPage');
+const ClassesPage = named(people, 'ClassesPage');
+const ClassDetail = named(people, 'ClassDetail');
+const StudentsPage = named(people, 'StudentsPage');
+const StudentDetail = named(people, 'StudentDetail');
+const attendance = () => import('./pages/attendance');
+const AttendancePage = named(attendance, 'AttendancePage');
+const RegisterPage = named(attendance, 'RegisterPage');
+const KioskPage = named(attendance, 'KioskPage');
+const admin = () => import('./pages/admin');
+const SettingsPage = named(admin, 'SettingsPage');
+const AnnouncementsPage = named(admin, 'AnnouncementsPage');
+const AuditPage = named(admin, 'AuditPage');
+const PlatformPage = named(admin, 'PlatformPage');
+const NetworkPage = named(() => import('./pages/network'), 'NetworkPage');
+const StaffDetail = named(people, 'StaffDetail');
+const finance = () => import('./pages/finance');
+const FinancePage = named(finance, 'FinancePage');
+const LearnerStatementPage = named(finance, 'LearnerStatementPage');
+const assessments = () => import('./pages/assessments');
+const AssessmentsPage = named(assessments, 'AssessmentsPage');
+const AssessmentDetail = named(assessments, 'AssessmentDetail');
+const ReportCardPage = named(assessments, 'ReportCardPage');
+const timetable = () => import('./pages/timetable');
+const TimetablePage = named(timetable, 'TimetablePage');
+const CoverPage = named(timetable, 'CoverPage');
+const LeavePage = named(timetable, 'LeavePage');
+const CorrectionsPage = named(timetable, 'CorrectionsPage');
+const MessagesPage = named(() => import('./pages/messages'), 'MessagesPage');
+const BillingPage = named(() => import('./pages/billing'), 'BillingPage');
+const RolesPage = named(() => import('./pages/roles'), 'RolesPage');
+
+function RequireAuth() {
+  const { me, loading } = useAuth();
+  const loc = useLocation();
+  if (loading) return <div className="mx-auto max-w-6xl p-6"><Spinner /></div>;
+  if (!me?.user) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
+  return <Outlet />;
+}
+
+function RequirePerm({ perms }: { perms: string[] }) {
+  const { can } = useAuth();
+  if (!can(...perms)) return <EmptyState title="You don’t have access to this page" description="Ask your school administrator if you need it." action={<Link to="/app"><Button variant="secondary">Back to dashboard</Button></Link>} />;
+  return <Outlet />;
+}
+
+/** Parents and learners get the mobile-first portal; everyone else gets the workspace. */
+function TenantArea() {
+  const { me } = useAuth();
+  const loc = useLocation();
+  if (!me?.institution) {
+    if (me?.user?.isPlatformAdmin) return <Navigate to="/platform" replace />;
+    return <div className="p-6"><EmptyState title="Your account isn’t linked to an active institution" description="If your school was suspended or your access was removed, contact the school office." /></div>;
+  }
+  const d = me.activeRole?.dashboard;
+  // Portal users see their dashboard at /app and portal-safe pages (e.g. report cards) below it.
+  const atHome = loc.pathname.replace(/\/$/, '') === '/app';
+  if (d === 'parent') return <PortalShell>{atHome ? <ParentDashboard /> : <Outlet />}</PortalShell>;
+  if (d === 'student') return <PortalShell>{atHome ? <StudentDashboard /> : <Outlet />}</PortalShell>;
+  return <AppShell />;
+}
+
+function DashboardRouter() {
+  const { me } = useAuth();
+  switch (me?.activeRole?.dashboard) {
+    case 'principal': return <PrincipalDashboard />;
+    case 'teacher': return <TeacherDashboard />;
+    default: return <StaffDashboard />;
+  }
+}
+
+function NotFound() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-navy p-6 text-center text-white">
+      <Logo dark />
+      <p className="heading-2 hero-text">404</p>
+      <p className="body-3 max-w-sm text-navy-400">This page isn’t part of EduOS. It may have moved, or the link may be mistyped.</p>
+      <Link to="/"><Button variant="light">Back to EduOS</Button></Link>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-6xl p-6"><Spinner /></div>}>
+    <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/invite/:token" element={<AcceptInvite />} />
+      <Route path="/clock" element={<ClockPage />} />
+      <Route path="/legal/:doc" element={<LegalPage />} />
+      <Route element={<RequireAuth />}>
+        <Route path="/platform" element={<PlatformPage />} />
+        <Route path="/app/attendance/kiosk" element={<KioskPage />} />
+        <Route path="/app" element={<TenantArea />}>
+          <Route index element={<DashboardRouter />} />
+          <Route path="setup" element={<SetupChecklist />} />
+          <Route element={<RequirePerm perms={['academics.manage']} />}>
+            <Route path="setup/academics" element={<AcademicStructure />} />
+          </Route>
+          <Route element={<RequirePerm perms={['attendance.view', 'attendance.record', 'attendance.record.any']} />}>
+            <Route path="attendance" element={<AttendancePage />} />
+            <Route path="attendance/register/:classId" element={<RegisterPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['students.view', 'students.view.assigned', 'students.manage']} />}>
+            <Route path="students" element={<StudentsPage />} />
+            <Route path="students/:id" element={<StudentDetail />} />
+          </Route>
+          <Route element={<RequirePerm perms={['staff.view', 'staff.manage']} />}>
+            <Route path="staff" element={<StaffPage />} />
+            <Route path="staff/:id" element={<StaffDetail />} />
+          </Route>
+          <Route element={<RequirePerm perms={['finance.view', 'finance.collect']} />}>
+            <Route path="finance" element={<FinancePage />} />
+            <Route path="finance/learners/:id" element={<LearnerStatementPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['assessments.record', 'assessments.manage', 'reports.view']} />}>
+            <Route path="assessments" element={<AssessmentsPage />} />
+            <Route path="assessments/:id" element={<AssessmentDetail />} />
+          </Route>
+          <Route element={<RequirePerm perms={['assessments.record', 'assessments.manage', 'reports.view', 'children.view', 'self.view']} />}>
+            <Route path="report-cards/:studentId" element={<ReportCardPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['timetable.view', 'timetable.manage']} />}>
+            <Route path="timetable" element={<TimetablePage />} />
+            <Route path="timetable/cover" element={<CoverPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['leave.request', 'leave.manage']} />}>
+            <Route path="leave" element={<LeavePage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['attendance.record', 'attendance.record.any']} />}>
+            <Route path="attendance/corrections" element={<CorrectionsPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['messages.view', 'messages.send']} />}>
+            <Route path="messages" element={<MessagesPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['subscription.view', 'billing.manage']} />}>
+            <Route path="billing" element={<BillingPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['roles.manage']} />}>
+            <Route path="roles" element={<RolesPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['classes.view', 'classes.manage']} />}>
+            <Route path="classes" element={<ClassesPage />} />
+            <Route path="classes/:id" element={<ClassDetail />} />
+          </Route>
+          <Route path="announcements" element={<AnnouncementsPage />} />
+          <Route element={<RequirePerm perms={['network.view']} />}>
+            <Route path="network" element={<NetworkPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['institution.manage', 'attendance.policy.manage']} />}>
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="settings/attendance" element={<SettingsPage section="attendance" />} />
+          </Route>
+          <Route element={<RequirePerm perms={['audit.view']} />}>
+            <Route path="audit" element={<AuditPage />} />
+          </Route>
+          <Route path="*" element={<EmptyState title="Page not found" action={<Link to="/app"><Button variant="secondary">Back to dashboard</Button></Link>} />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+    </Suspense>
+  );
+}

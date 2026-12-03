@@ -1,0 +1,278 @@
+import { getCountry, isSupportedCountry, COUNTRIES, publicCountry } from '../locale/countries.js';
+import { runWithLocale } from '../locale/context.js';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { withSystem, withTenant } from '../db/client.js';
+import { hashPassword, verifyPassword, sha256 } from './crypto.js';
+import { createSession, clearSessionCookie, requireAuth, audit, demoLoginEnabled, type Env } from './context.js';
+import { body, HttpError, zEmail, zPhone, zUuid } from '../lib/http.js';
+import { createInstitution } from '../tenancy/bootstrap.js';
+import { buildMe } from './me.js';
+
+export const authRoutes = new Hono<Env>();
+
+const zPassword = z
+  .string()
+  .min(10, 'Use at least 10 characters')
+  .max(200)
+  .regex(/[a-zA-Z]/, 'Include a letter')
+  .regex(/[0-9]/, 'Include a number');
+
+// ───── Simple in-memory login throttle (per IP + email). Move to shared store for multi-instance.
+const attempts = new Map<string, { count: number; resetAt: number }>();
+function throttle(key: string) {
+  const now = Date.now();
+  const a = attempts.get(key);
+  if (!a || a.resetAt < now) {
+    attempts.set(key, { count: 1, resetAt: now + 15 * 60_000 });
+    return;
+  }
+  a.count++;
+  if (a.count > 10) throw new HttpError(429, 'Too many sign-in attempts. Try again in 15 minutes.');
+}
+export function resetThrottle() {
+  attempts.clear();
+}
+
+const registerSchema = z.object({
+  institution: z.object({
+    name: z.string().trim().min(3, 'Enter the institution name').max(120),
+    type: z.enum(['primary', 'comprehensive', 'junior', 'senior', 'secondary', 'tvet', 'college', 'university']),
+    curriculum: z.string().trim().min(2).max(40).default('CBE'),
+    country: z.string().toUpperCase().refine(isSupportedCountry, 'EduOS is not available in this country yet').default('KE'),
+    region: z.string().trim().max(60).optional(),
+    phone: zPhone.optional(),
+  }),
+  admin: z.object({
+    fullName: z.string().trim().min(3, 'Enter your full name').max(120),
+    email: zEmail,
+    phone: zPhone.optional(),
+    password: zPassword,
+  }),
+  consent: z.literal(true, { errorMap: () => ({ message: 'You must accept the terms and data processing agreement' }) }),
+});
+
+authRoutes.post('/register-institution', async (c) => {
+  // Phone numbers are validated for the country being registered, not the server's default.
+  const raw = (await c.req.json().catch(() => ({}))) as { institution?: { country?: unknown } };
+  const code = typeof raw?.institution?.country === 'string' ? raw.institution.country.toUpperCase() : 'KE';
+  const country = getCountry(code);
+  const input = await runWithLocale(
+    { country: country.code, timezone: country.timezone, currency: country.currency, locale: country.locale },
+    () => body(c, registerSchema),
+  );
+  const passwordHash = await hashPassword(input.admin.password);
+  await withSystem(async (tx) => {
+    const exists = (await tx.query('select 1 from users where lower(email) = $1', [input.admin.email])).rows.length;
+    if (exists) throw new HttpError(409, 'An account with this email already exists. Sign in instead.', { email: ['Already registered'] });
+    const user = (
+      await tx.query<{ id: string }>(`insert into users (email, full_name, phone, password_hash) values ($1,$2,$3,$4) returning id`, [
+        input.admin.email,
+        input.admin.fullName,
+        input.admin.phone ?? null,
+        passwordHash,
+      ])
+    ).rows[0];
+    const inst = await createInstitution(tx, { ...input.institution, email: input.admin.email });
+    for (const key of ['owner', 'principal']) {
+      await tx.query(`insert into memberships (institution_id, user_id, role_id) values ($1,$2,$3)`, [inst.id, user.id, inst.roleIds[key]]);
+    }
+    await tx.query(
+      `insert into staff (institution_id, user_id, staff_no, full_name, email, phone, job_title, is_teaching) values ($1,$2,'STF-001',$3,$4,$5,'Principal',false)`,
+      [inst.id, user.id, input.admin.fullName, input.admin.email, input.admin.phone ?? null],
+    );
+    await audit(tx, { institutionId: inst.id, user }, 'institution.registered', 'institution', inst.id, { type: input.institution.type });
+    await createSession(c, tx, user.id, inst.id, inst.roleIds.principal);
+  });
+  return c.json({ ok: true }, 201);
+});
+
+authRoutes.post('/login', async (c) => {
+  const input = await body(c, z.object({ email: zEmail, password: z.string().min(1).max(200) }));
+  throttle(`${c.req.header('x-forwarded-for') ?? 'local'}|${input.email}`);
+  const user = await withSystem(async (tx) => (await tx.query<any>('select id, password_hash from users where lower(email) = $1', [input.email])).rows[0]);
+  const ok = await verifyPassword(input.password, user?.password_hash ?? null);
+  if (!user || !ok) throw new HttpError(401, 'Email or password is incorrect');
+  await withSystem(async (tx) => {
+    const inst = (
+      await tx.query<{ institution_id: string }>(
+        `select m.institution_id from memberships m join institutions i on i.id = m.institution_id
+         where m.user_id = $1 and m.status = 'active' and i.status = 'active' order by m.created_at limit 1`,
+        [user.id],
+      )
+    ).rows[0];
+    await tx.query('update users set last_login_at = now() where id = $1', [user.id]);
+    await createSession(c, tx, user.id, inst?.institution_id ?? null);
+    if (inst) await audit(tx, { institutionId: inst.institution_id, user }, 'auth.login', 'user', user.id);
+  });
+  return c.json({ ok: true });
+});
+
+authRoutes.post('/logout', async (c) => {
+  const auth = c.get('auth');
+  if (auth) await withSystem((tx) => tx.query('delete from sessions where id = $1', [auth.sessionId]));
+  clearSessionCookie(c);
+  return c.json({ ok: true });
+});
+
+authRoutes.get('/me', async (c) => {
+  const auth = c.get('auth');
+  if (!auth) return c.json({ user: null, demoMode: demoLoginEnabled() });
+  return c.json(await buildMe(auth));
+});
+
+/** Switch active institution and/or role (dashboard). */
+authRoutes.post('/switch', async (c) => {
+  const auth = requireAuth(c);
+  const input = await body(c, z.object({ institutionId: zUuid, roleId: zUuid.optional() }));
+  await withSystem(async (tx) => {
+    const ok = (
+      await tx.query(
+        `select 1 from memberships where user_id = $1 and institution_id = $2 and status = 'active' and ($3::uuid is null or role_id = $3)`,
+        [auth.user.id, input.institutionId, input.roleId ?? null],
+      )
+    ).rows.length;
+    if (!ok) throw new HttpError(403, 'You are not a member of that institution');
+    await tx.query('update sessions set institution_id = $1, active_role_id = $2 where id = $3', [input.institutionId, input.roleId ?? null, auth.sessionId]);
+  });
+  return c.json({ ok: true });
+});
+
+// ───── Invitations
+async function findInvite(token: string) {
+  return withSystem(
+    async (tx) =>
+      (
+        await tx.query<any>(
+          `select inv.*, i.name as institution_name, r.name as role_name,
+             exists(select 1 from users u where lower(u.email) = lower(inv.email)) as has_account
+           from invitations inv join institutions i on i.id = inv.institution_id join roles r on r.id = inv.role_id
+           where inv.token_hash = $1`,
+          [sha256(token)],
+        )
+      ).rows[0],
+  );
+}
+
+authRoutes.get('/invitations/:token', async (c) => {
+  const inv = await findInvite(c.req.param('token'));
+  if (!inv) throw new HttpError(404, 'This invitation link is not valid');
+  if (inv.accepted_at) throw new HttpError(410, 'This invitation has already been used. Sign in instead.');
+  if (new Date(inv.expires_at) < new Date()) throw new HttpError(410, 'This invitation has expired. Ask the school to send a new one.');
+  return c.json({ institutionName: inv.institution_name, roleName: inv.role_name, email: inv.email, fullName: inv.full_name, hasAccount: inv.has_account });
+});
+
+authRoutes.post('/invitations/:token/accept', async (c) => {
+  const inv = await findInvite(c.req.param('token'));
+  if (!inv || inv.accepted_at || new Date(inv.expires_at) < new Date()) throw new HttpError(410, 'This invitation is no longer valid');
+  const input = await body(c, z.object({ password: z.string().min(1).max(200), fullName: z.string().trim().min(3).max(120).optional() }));
+
+  let userId: string;
+  if (inv.has_account) {
+    const u = await withSystem(async (tx) => (await tx.query<any>('select id, password_hash from users where lower(email) = lower($1)', [inv.email])).rows[0]);
+    if (!(await verifyPassword(input.password, u.password_hash))) throw new HttpError(401, 'Enter the password for your existing account');
+    userId = u.id;
+  } else {
+    const parsed = zPassword.safeParse(input.password);
+    if (!parsed.success) throw new HttpError(422, 'Choose a stronger password', { password: parsed.error.issues.map((i) => i.message) });
+    const hash = await hashPassword(input.password);
+    userId = await withSystem(
+      async (tx) =>
+        (await tx.query<{ id: string }>('insert into users (email, full_name, password_hash) values ($1,$2,$3) returning id', [inv.email, input.fullName ?? inv.full_name, hash])).rows[0].id,
+    );
+  }
+
+  await withSystem(async (tx) => {
+    await tx.query('update invitations set accepted_at = now() where id = $1 and accepted_at is null', [inv.id]);
+    await tx.query(`insert into memberships (institution_id, user_id, role_id) values ($1,$2,$3) on conflict do nothing`, [inv.institution_id, userId, inv.role_id]);
+    await tx.query('update sessions set institution_id = $1 where user_id = $2 and institution_id is null', [inv.institution_id, userId]);
+  });
+  // Link the person record inside the tenant (RLS applies).
+  await withTenant({ institutionId: inv.institution_id, userId }, async (tx) => {
+    if (inv.staff_id) await tx.query('update staff set user_id = $1 where id = $2', [userId, inv.staff_id]);
+    if (inv.guardian_id) await tx.query('update guardians set user_id = $1 where id = $2', [userId, inv.guardian_id]);
+    if (inv.student_id) await tx.query('update students set user_id = $1 where id = $2', [userId, inv.student_id]);
+    await audit(tx, { institutionId: inv.institution_id, user: { id: userId } }, 'invitation.accepted', 'invitation', inv.id);
+  });
+  await withSystem((tx) => createSession(c, tx, userId, inv.institution_id, inv.role_id));
+  return c.json({ ok: true });
+});
+
+// ───── Demo: explore as any person without a password (local development only)
+function requireDemo() {
+  if (!demoLoginEnabled()) throw new HttpError(404, 'Not found');
+}
+
+/** Everyone who can sign in, grouped by institution, for the "Explore as" picker. */
+authRoutes.get('/demo/accounts', async (c) => {
+  requireDemo();
+  const data = await withSystem(async (tx) => {
+    const rows = (
+      await tx.query<any>(
+        `select i.id as institution_id, i.name as institution_name, i.institution_type as institution_type, i.region,
+           u.id as user_id, u.full_name, u.email, r.id as role_id, r.key as role_key, r.name as role_name, r.dashboard,
+           coalesce(st.job_title, case when r.dashboard = 'parent' then 'Parent / Guardian' when r.dashboard = 'student' then 'Learner' end) as title,
+           coalesce(c.name, '') as class_name
+         from memberships m
+         join users u on u.id = m.user_id
+         join institutions i on i.id = m.institution_id and i.status = 'active'
+         join roles r on r.id = m.role_id
+         left join staff st on st.user_id = u.id and st.institution_id = i.id
+         left join students sd on sd.user_id = u.id and sd.institution_id = i.id
+         left join classes c on c.id = sd.class_id
+         where m.status = 'active'
+         order by i.name, array_position(array['owner','principal','deputy','teacher','finance','hr','registrar','parent','student'], r.key), u.full_name`,
+      )
+    ).rows;
+    const institutions = new Map<string, any>();
+    for (const r of rows) {
+      let inst = institutions.get(r.institution_id);
+      if (!inst) institutions.set(r.institution_id, (inst = { id: r.institution_id, name: r.institution_name, type: r.institution_type, region: r.region, people: [] }));
+      // One entry per person + role, skipping "owner" when the same person is also principal.
+      if (r.role_key === 'owner' && rows.some((o) => o.user_id === r.user_id && o.institution_id === r.institution_id && o.role_key === 'principal')) continue;
+      inst.people.push({ userId: r.user_id, fullName: r.full_name, email: r.email, roleId: r.role_id, roleKey: r.role_key, roleName: r.role_name, dashboard: r.dashboard, title: r.title, className: r.class_name || null });
+    }
+    const admins = (await tx.query<any>(`select id as "userId", full_name as "fullName", email from users where is_platform_admin order by full_name`)).rows;
+    // Schools with real people first; peers that only exist for network benchmarks last.
+    const list = [...institutions.values()].sort((a, b) => b.people.length - a.people.length || a.name.localeCompare(b.name));
+    return { institutions: list, platformAdmins: admins };
+  });
+  return c.json(data);
+});
+
+authRoutes.post('/demo/login', async (c) => {
+  requireDemo();
+  const input = await body(c, z.object({ userId: zUuid.optional(), institutionId: zUuid.optional(), roleId: zUuid.optional() }));
+  await withSystem(async (tx) => {
+    let { userId, institutionId, roleId } = input;
+    if (!userId) {
+      // Default: the principal of the best-populated demo school.
+      const d = (
+        await tx.query<any>(
+          `select m.user_id, m.institution_id, m.role_id from memberships m join roles r on r.id = m.role_id join institutions i on i.id = m.institution_id
+           where r.key = 'principal' and m.status = 'active' and i.status = 'active'
+           order by (select count(*) from memberships m2 where m2.institution_id = m.institution_id) desc, i.created_at limit 1`,
+        )
+      ).rows[0];
+      if (!d) throw new HttpError(404, 'No demo accounts. Run npm run db:reset to load the demo schools.');
+      ({ user_id: userId, institution_id: institutionId, role_id: roleId } = d);
+    }
+    const user = (await tx.query<any>('select id, is_platform_admin from users where id = $1', [userId])).rows[0];
+    if (!user) throw new HttpError(404, 'That person no longer exists');
+    if (!institutionId && !user.is_platform_admin) {
+      institutionId = (await tx.query<any>(`select institution_id from memberships where user_id = $1 and status = 'active' order by created_at limit 1`, [userId])).rows[0]?.institution_id;
+    }
+    if (institutionId) {
+      const ok = (await tx.query(`select 1 from memberships where user_id = $1 and institution_id = $2 and status = 'active' and ($3::uuid is null or role_id = $3)`, [userId, institutionId, roleId ?? null])).rows.length;
+      if (!ok) throw new HttpError(403, 'That person does not hold this role in this institution');
+    }
+    const current = c.get('auth');
+    if (current) await tx.query('delete from sessions where id = $1', [current.sessionId]);
+    await createSession(c, tx, userId!, institutionId ?? null, roleId ?? null);
+    if (institutionId) await audit(tx, { institutionId, user: { id: userId! } }, 'auth.demo_login', 'user', userId!);
+  });
+  return c.json({ ok: true });
+});
+
+/** Countries EduOS can onboard, with their defaults (used by the registration form). */
+authRoutes.get('/countries', (c) => c.json(Object.values(COUNTRIES).map(publicCountry)));
