@@ -1,4 +1,4 @@
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 import { readdirSync, readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,8 @@ export const SCHEMA = (() => {
 const SEARCH_PATH = `${SCHEMA}, public`;
 
 let driver: Driver | null = null;
-const MIGRATIONS_DIR = fileURLToPath(new URL('../../../migrations/', import.meta.url));
+// Overridable for bundled deployments (e.g. Vercel), where the source tree is not next to the code.
+const MIGRATIONS_DIR = process.env.EDUOS_MIGRATIONS_DIR || fileURLToPath(new URL('../../../migrations/', import.meta.url));
 
 // ───── PGlite driver
 // Keep DATE columns as 'YYYY-MM-DD' strings (no timezone drift), numerics as numbers.
@@ -54,6 +55,8 @@ const pgliteParsers = {
 };
 
 async function pgliteDriver(opts: { dataDir?: string; memory?: boolean }): Promise<Driver> {
+  // Loaded only for local development and tests, so serverless bundles don't carry it.
+  const { PGlite } = await import('@electric-sql/pglite');
   let db: PGlite;
   if (opts.memory) db = new PGlite({ parsers: pgliteParsers });
   else {
@@ -183,7 +186,12 @@ async function reportPending(d: Driver) {
   const applied = await inSchema((tx) => tx.query<{ name: string }>('select name from schema_migrations'))
     .then((r) => new Set(r.rows.map((x) => x.name)))
     .catch(() => new Set<string>());
-  const pending = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql') && !applied.has(f)).sort();
+  let pending: string[] = [];
+  try {
+    pending = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql') && !applied.has(f)).sort();
+  } catch {
+    return; // migrations folder not shipped with this deployment
+  }
   if (pending.length)
     console.warn(`[db] ${pending.length} migration(s) not applied to this database: ${pending.join(', ')}. Run npm run db:migrate (or the SQL in supabase/).`);
 }

@@ -109,7 +109,53 @@ export async function sendStkPush(req: StkRequest): Promise<{ checkoutRequestId:
     t.unref?.();
     return { checkoutRequestId, customerMessage: 'Simulated request sent. It will complete in a few seconds.' };
   }
+  return sendRealStkPush(req);
+}
 
+/**
+ * Serverless hosts (Vercel) freeze a function once it has replied, so the simulator's timer may
+ * never fire. Status polls call this: a simulated request that is due completes here instead,
+ * through the same idempotent callback handler.
+ */
+export async function settleDueSimulation(paymentId: string): Promise<void> {
+  if (mpesaMode() !== 'simulator') return;
+  const delay = Number(process.env.MPESA_SIM_DELAY_MS ?? 4000);
+  const p = await withSystem(async (tx) =>
+    (
+      await tx.query<any>(
+        `select checkout_request_id, merchant_request_id, amount::float8 as amount, phone from payments
+         where id = $1 and status = 'pending' and checkout_request_id like 'ws_CO_SIM_%' and created_at < now() - ($2 || ' milliseconds')::interval`,
+        [paymentId, String(delay)],
+      )
+    ).rows[0],
+  );
+  if (!p) return;
+  const phone = String(p.phone ?? '');
+  const body = {
+    Body: {
+      stkCallback: phone.endsWith('000')
+        ? { MerchantRequestID: p.merchant_request_id, CheckoutRequestID: p.checkout_request_id, ResultCode: 1032, ResultDesc: 'Request cancelled by user' }
+        : {
+            MerchantRequestID: p.merchant_request_id,
+            CheckoutRequestID: p.checkout_request_id,
+            ResultCode: 0,
+            ResultDesc: 'The service request is processed successfully.',
+            CallbackMetadata: {
+              Item: [
+                { Name: 'Amount', Value: p.amount },
+                { Name: 'MpesaReceiptNumber', Value: simReceipt() },
+                { Name: 'TransactionDate', Value: Number(darajaTimestamp()) },
+                { Name: 'PhoneNumber', Value: Number(phone) },
+              ],
+            },
+          },
+    },
+  };
+  await handleStkCallback(INTERNAL_SECRET, body).catch((e) => console.error('[mpesa] simulated settle failed', (e as Error).message));
+}
+
+/** Live Daraja STK Push (used when all MPESA_* settings are present). */
+async function sendRealStkPush(req: StkRequest): Promise<{ checkoutRequestId: string; customerMessage: string }> {
   const shortcode = process.env.MPESA_SHORTCODE!;
   const secret = process.env.MPESA_CALLBACK_SECRET;
   if (!secret) throw new HttpError(503, 'M-Pesa is not fully configured (MPESA_CALLBACK_SECRET is missing). Ask your administrator.');

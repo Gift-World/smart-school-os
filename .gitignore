@@ -5,3 +5,4 @@ dist
 *.log
 .claude/settings.local.json
 supabase/eduos-demo-data.sql
+.vercel

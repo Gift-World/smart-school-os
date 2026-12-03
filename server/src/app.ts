@@ -34,7 +34,12 @@ export function createApp() {
       const ct = c.req.header('content-type') ?? '';
       if (!ct.includes('application/json')) return c.json({ error: 'Content-Type must be application/json' }, 415);
       const origin = c.req.header('origin');
-      const allowed = [process.env.APP_URL || 'http://localhost:5180', `http://localhost:${process.env.API_PORT || 8787}`];
+      const allowed = [
+        process.env.APP_URL || 'http://localhost:5180',
+        `http://localhost:${process.env.API_PORT || 8787}`,
+        // Vercel: the deployment's own URLs (production, branch and per-deployment).
+        ...[process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL].filter(Boolean).map((h) => `https://${h}`),
+      ];
       if (origin && !allowed.includes(origin)) return c.json({ error: 'Cross-origin request rejected' }, 403);
     }
     await next();

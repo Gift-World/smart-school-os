@@ -16,7 +16,8 @@
     "test": "node --import tsx --test --test-concurrency=1 server/tests/*.test.ts",
     "db:export-sql": "tsx server/src/core/db/export-sql.ts",
     "dev:local": "node scripts/dev-local.mjs",
-    "db:load-demo": "tsx --env-file-if-exists=.env server/src/core/db/load-remote.ts"
+    "db:load-demo": "tsx --env-file-if-exists=.env server/src/core/db/load-remote.ts",
+    "build:vercel": "node scripts/build-vercel.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
@@ -42,6 +43,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.7.1",
     "concurrently": "^9.2.5",
+    "esbuild": "^0.28.2",
     "postcss": "^8.5.34",
     "tailwindcss": "^3.4.19",
     "tsx": "^4.23.15",

@@ -7,7 +7,7 @@ import type { Permission } from '../../core/authz/permissions.js';
 import type { Tx } from '../../core/db/client.js';
 import { queueMessage, smsMoney } from '../../core/messaging/outbox.js';
 import { BAL_CTE, confirmPayment, formatDocNo, paybillNumber, primaryGuardian, reserveNumbers, statement, studentBalance, tzName } from './ledger.js';
-import { handleC2bConfirmation, handleStkCallback, mpesaMode, normalizeMpesaPhone, sendStkPush } from './mpesa.js';
+import { handleC2bConfirmation, handleStkCallback, mpesaMode, normalizeMpesaPhone, sendStkPush, settleDueSimulation } from './mpesa.js';
 import { insertRows, round2 } from './util.js';
 
 export const financeRoutes = new Hono<Env>();
@@ -503,6 +503,7 @@ financeRoutes.get('/finance/payments/:id', async (c) => {
   const auth = requirePerm(c, 'finance.view', 'finance.collect', 'finance.manage', 'children.view');
   requireModule(auth, 'finance');
   const id = zUuid.parse(c.req.param('id'));
+  await settleDueSimulation(id); // serverless-safe completion of simulated M-Pesa requests
   const r = await tenant(auth, async (tx) => {
     const p = (
       await tx.query<any>(
