@@ -268,6 +268,9 @@ export async function seedDemo() {
     // Module demo data (timetable, assessments, fees, messages) on top of the core school.
     const ctx: DemoContext = {
       institutionId: A.id,
+      type: 'comprehensive',
+      schoolName: 'Mwangaza Comprehensive School',
+      support: {},
       today,
       pastDays: past,
       yearId: st.yearId,

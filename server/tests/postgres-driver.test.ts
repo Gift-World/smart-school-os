@@ -21,7 +21,7 @@ before(async () => {
   pgl = await PGlite.create();
   server = new PGLiteSocketServer({ db: pgl, port: PORT, host: '127.0.0.1' });
   await server.start();
-  await initDb({ databaseUrl: `postgres://postgres@127.0.0.1:${PORT}/postgres` });
+  await initDb({ databaseUrl: `postgres://postgres@127.0.0.1:${PORT}/postgres`, migrate: true });
   await seedDemo();
 });
 

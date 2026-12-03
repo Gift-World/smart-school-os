@@ -107,7 +107,7 @@ test('full onboarding: register → structure → staff invite → class → lea
   // Principal dashboard reflects the new school.
   const dash = await admin.get('/api/dashboard/principal');
   assert.equal(dash.body.counts.learners, 2);
-  assert.equal(dash.body.finance, null);
+  assert.ok(Array.isArray(dash.body.insights));
   const audit = await admin.get('/api/audit');
   assert.ok(audit.body.some((a: any) => a.action === 'attendance.register_saved'));
 });

@@ -28,83 +28,72 @@ dashboardRoutes.get('/dashboard/principal', async (c) => {
   const auth = requirePerm(c, 'insights.view', 'attendance.view');
   const today = localDate();
   const days = lastSchoolDays(today, 15);
-  const data = await tenant(auth, async (tx) => {
-    const counts = (
-      await tx.query<any>(`select
+  // Independent reads run in parallel, each in its own tenant transaction (RLS applies to each).
+  const run = <T,>(fn: (tx: Tx) => Promise<T>) => tenant(auth, fn);
+  const one = <T = any,>(sql: string, params: unknown[] = []) => run(async (tx) => (await tx.query<T>(sql, params)).rows[0]);
+  const all = <T = any,>(sql: string, params: unknown[] = []) => run(async (tx) => (await tx.query<T>(sql, params)).rows);
+  const [counts, todayStudents, policy, todayStaff, trend, staffTrend, byClass, absentToday, insights, checklist, period, announcements] = await Promise.all([
+    one(`select
         (select count(*) from students where status='active')::int as learners,
         (select count(*) from students where status='active' and gender='female')::int as girls,
         (select count(*) from staff where status='active')::int as staff,
         (select count(*) from staff where status='active' and is_teaching)::int as teachers,
-        (select count(*) from classes)::int as classes`)
-    ).rows[0];
-    const todayStudents = (
-      await tx.query<any>(
-        `select count(*) filter (where status='present')::int as present, count(*) filter (where status='late')::int as late,
-           count(*) filter (where status='absent')::int as absent, count(*) filter (where status='excused')::int as excused,
-           count(distinct class_id)::int as registers from attendance_records where date = $1`,
-        [today],
-      )
-    ).rows[0];
-    const policy = await getPolicy(tx);
-    const todayStaff = (
-      await tx.query<any>(
-        `select count(*) filter (where sa.clock_in_at is not null)::int as clocked_in, count(*) filter (where sa.status='late')::int as late,
-           count(*) filter (where sa.status='leave')::int as on_leave, count(*) filter (where sa.clock_out_at is not null)::int as clocked_out
-         from staff s left join staff_attendance sa on sa.staff_id = s.id and sa.date = $1 where s.status='active'`,
-        [today],
-      )
-    ).rows[0];
-    const trend = (
-      await tx.query<any>(
-        `select date, round(100.0 * count(*) filter (where status in ('present','late')) / nullif(count(*),0), 1)::float as rate, count(*)::int as marked
-         from attendance_records where date between $1 and $2 group by date order by date`,
-        [days[0], today],
-      )
-    ).rows;
-    const staffTrend = (
-      await tx.query<any>(
-        `select sa.date, round(100.0 * count(*) filter (where sa.clock_in_at is not null) / nullif((select count(*) from staff where status='active'),0), 1)::float as rate
-         from staff_attendance sa where sa.date between $1 and $2 group by sa.date order by sa.date`,
-        [days[0], today],
-      )
-    ).rows;
-    const byClass = (
-      await tx.query<any>(
-        `select c.id, c.name, (select count(*) from students s where s.class_id = c.id and s.status='active')::int as learners,
-           count(a.id)::int as marked, count(a.id) filter (where a.status in ('present','late'))::int as present
-         from classes c join levels l on l.id = c.level_id left join attendance_records a on a.class_id = c.id and a.date = $1
-         group by c.id, l.sort_order order by l.sort_order, c.name`,
-        [today],
-      )
-    ).rows;
-    const absentToday = (
-      await tx.query<any>(
-        `select s.id, s.first_name || ' ' || s.last_name as name, c.name as class, a.note
-         from attendance_records a join students s on s.id = a.student_id left join classes c on c.id = s.class_id
-         where a.date = $1 and a.status = 'absent' order by c.name, name limit 12`,
-        [today],
-      )
-    ).rows;
-    const insights = await computeInsights(tx, today);
-    const checklist = (
-      await tx.query<any>(`select (select count(*) from levels)::int as levels, (select count(*) from classes)::int as classes,
-        (select count(*) from students)::int as students, (select configured from attendance_policies limit 1) as attendance`)
-    ).rows[0];
-    return {
-      today,
-      period: await currentPeriod(tx),
-      counts,
-      students: { ...todayStudents, registersExpected: byClass.filter((b: any) => b.learners > 0).length },
-      staff: { ...todayStaff, total: counts.staff, clockInBy: policy.staffClockInBy, pastClockInDeadline: localMinutes() > timeToMinutes(policy.staffClockInBy) },
-      trend: days.map((d) => ({ date: d, rate: trend.find((t: any) => t.date === d)?.rate ?? null, staffRate: staffTrend.find((t: any) => t.date === d)?.rate ?? null })),
-      byClass,
-      absentToday,
-      insights,
-      setupIncomplete: !checklist.levels || !checklist.classes || !checklist.students || !checklist.attendance,
-      announcements: await announcementsFor(tx, ['all', 'staff']),
-      finance: null, // Phase 4: fee collection & balances (M-Pesa). Not faked.
-    };
-  });
+        (select count(*) from classes)::int as classes`),
+    one(
+      `select count(*) filter (where status='present')::int as present, count(*) filter (where status='late')::int as late,
+         count(*) filter (where status='absent')::int as absent, count(*) filter (where status='excused')::int as excused,
+         count(distinct class_id)::int as registers from attendance_records where date = $1`,
+      [today],
+    ),
+    run((tx) => getPolicy(tx)),
+    one(
+      `select count(*) filter (where sa.clock_in_at is not null)::int as clocked_in, count(*) filter (where sa.status='late')::int as late,
+         count(*) filter (where sa.status='leave')::int as on_leave, count(*) filter (where sa.clock_out_at is not null)::int as clocked_out
+       from staff s left join staff_attendance sa on sa.staff_id = s.id and sa.date = $1 where s.status='active'`,
+      [today],
+    ),
+    all(
+      `select date, round(100.0 * count(*) filter (where status in ('present','late')) / nullif(count(*),0), 1)::float as rate, count(*)::int as marked
+       from attendance_records where date between $1 and $2 group by date order by date`,
+      [days[0], today],
+    ),
+    all(
+      `select sa.date, round(100.0 * count(*) filter (where sa.clock_in_at is not null) / nullif((select count(*) from staff where status='active'),0), 1)::float as rate
+       from staff_attendance sa where sa.date between $1 and $2 group by sa.date order by sa.date`,
+      [days[0], today],
+    ),
+    all(
+      `select c.id, c.name, (select count(*) from students s where s.class_id = c.id and s.status='active')::int as learners,
+         count(a.id)::int as marked, count(a.id) filter (where a.status in ('present','late'))::int as present
+       from classes c join levels l on l.id = c.level_id left join attendance_records a on a.class_id = c.id and a.date = $1
+       group by c.id, l.sort_order order by l.sort_order, c.name`,
+      [today],
+    ),
+    all(
+      `select s.id, s.first_name || ' ' || s.last_name as name, c.name as class, a.note
+       from attendance_records a join students s on s.id = a.student_id left join classes c on c.id = s.class_id
+       where a.date = $1 and a.status = 'absent' order by c.name, name limit 12`,
+      [today],
+    ),
+    computeInsights(run, today),
+    one(`select (select count(*) from levels)::int as levels, (select count(*) from classes)::int as classes,
+      (select count(*) from students)::int as students, (select configured from attendance_policies limit 1) as attendance`),
+    run((tx) => currentPeriod(tx)),
+    run((tx) => announcementsFor(tx, ['all', 'staff'])),
+  ]);
+  const data = {
+    today,
+    period,
+    counts,
+    students: { ...todayStudents, registersExpected: byClass.filter((b: any) => b.learners > 0).length },
+    staff: { ...todayStaff, total: counts.staff, clockInBy: policy.staffClockInBy, pastClockInDeadline: localMinutes() > timeToMinutes(policy.staffClockInBy) },
+    trend: days.map((d) => ({ date: d, rate: trend.find((t: any) => t.date === d)?.rate ?? null, staffRate: staffTrend.find((t: any) => t.date === d)?.rate ?? null })),
+    byClass,
+    absentToday,
+    insights,
+    setupIncomplete: !checklist.levels || !checklist.classes || !checklist.students || !checklist.attendance,
+    announcements,
+  };
   return c.json(data);
 });
 

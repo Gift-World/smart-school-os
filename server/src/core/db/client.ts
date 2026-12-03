@@ -27,7 +27,10 @@ export interface TenantContext {
 
 interface Driver {
   kind: 'pglite' | 'postgres';
-  transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /** Runs fn in a transaction. `setup` is a select-list run first (set_config calls). */
+  transaction<T>(fn: (tx: Tx) => Promise<T>, setup: string): Promise<T>;
+  /** A single privileged read outside a transaction: one round trip. */
+  read<T>(sql: string, params: unknown[], setup: string): Promise<T[]>;
   exec(sql: string): Promise<unknown>;
   close(): Promise<void>;
 }
@@ -61,7 +64,16 @@ async function pgliteDriver(opts: { dataDir?: string; memory?: boolean }): Promi
   await db.waitReady;
   return {
     kind: 'pglite',
-    transaction: (fn) => db.transaction(async (tx) => fn(tx as unknown as Tx)),
+    transaction: (fn, setup) =>
+      db.transaction(async (tx) => {
+        await tx.query(`select ${setup}`);
+        return fn(tx as unknown as Tx);
+      }),
+    read: async (sql, params, setup) =>
+      db.transaction(async (tx) => {
+        await tx.query(`select ${setup}`);
+        return (await tx.query(sql, params as any[])).rows as any[];
+      }),
     exec: (sql) => db.exec(sql),
     close: () => db.close(),
   };
@@ -91,14 +103,17 @@ async function postgresDriver(connectionString: string): Promise<Driver> {
     connectionString: url.toString(),
     ssl: sslConfig(url),
     max: Number(process.env.DATABASE_POOL_MAX || 10),
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: 300_000, // keep connections warm: opening one to a remote database takes ~1 s
     connectionTimeoutMillis: 10_000,
     application_name: 'eduos-api',
   });
   pool.on('error', (e) => console.error('[db] idle client error', e.message));
+  // Session default so single reads (read()) need no setup round trip. Transactions still set
+  // it locally; this is queued before any other query on a new connection.
+  pool.on('connect', (client) => void client.query(`set search_path to ${SEARCH_PATH.split(', ').map((x) => `"${x}"`).join(', ')}`).catch(() => {}));
   return {
     kind: 'postgres',
-    async transaction(fn) {
+    async transaction(fn, setup) {
       const client = await pool.connect();
       const tx: Tx = {
         query: async (sql, params) => {
@@ -108,7 +123,9 @@ async function postgresDriver(connectionString: string): Promise<Driver> {
         exec: (sql) => client.query(sql),
       };
       try {
-        await client.query('begin');
+        // One round trip for begin + all session settings: on a remote database every
+        // round trip costs ~100-200 ms, so this matters more than anything else here.
+        await client.query(`begin; select ${setup}`);
         const out = await fn(tx);
         await client.query('commit');
         return out;
@@ -119,16 +136,20 @@ async function postgresDriver(connectionString: string): Promise<Driver> {
         client.release();
       }
     },
+    read: async (sql, params) => (await pool.query(sql, params as any[])).rows,
     exec: (sql) => pool.query(sql),
     close: () => pool.end(),
   };
 }
 
 // ───── lifecycle
-export async function initDb(opts: { dataDir?: string; memory?: boolean; databaseUrl?: string } = {}) {
+export async function initDb(opts: { dataDir?: string; memory?: boolean; databaseUrl?: string; migrate?: boolean } = {}) {
   const url = opts.memory ? undefined : (opts.databaseUrl ?? process.env.DATABASE_URL);
   driver = url ? await postgresDriver(url) : await pgliteDriver(opts);
-  await migrate(driver);
+  // A managed database (Supabase) is only changed on purpose: `npm run db:migrate` or the
+  // SQL in supabase/. The local PGlite database migrates itself on start.
+  if (driver.kind === 'pglite' || opts.migrate || process.env.DB_AUTO_MIGRATE === 'true') await migrate(driver);
+  else await reportPending(driver);
   return driver.kind;
 }
 
@@ -146,12 +167,25 @@ export async function closeDb() {
   driver = null;
 }
 
-/** Every transaction runs with the EduOS schema first on the search path (transaction-local). */
-function inSchema<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return requireDriver().transaction(async (tx) => {
-    await tx.query(`select set_config('search_path', $1, true)`, [SEARCH_PATH]);
-    return fn(tx);
-  });
+const sqlLit = (v: string) => `'${v.replace(/'/g, "''")}'`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Every transaction runs with the EduOS schema first on the search path (transaction-local).
+ * Extra settings (tenant context, role) ride along in the same statement.
+ */
+function inSchema<T>(fn: (tx: Tx) => Promise<T>, extra: [string, string][] = []): Promise<T> {
+  const settings = [['search_path', SEARCH_PATH], ...extra].map(([k, v]) => `set_config(${sqlLit(k)}, ${sqlLit(v)}, true)`).join(', ');
+  return requireDriver().transaction(fn, settings);
+}
+
+async function reportPending(d: Driver) {
+  const applied = await inSchema((tx) => tx.query<{ name: string }>('select name from schema_migrations'))
+    .then((r) => new Set(r.rows.map((x) => x.name)))
+    .catch(() => new Set<string>());
+  const pending = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql') && !applied.has(f)).sort();
+  if (pending.length)
+    console.warn(`[db] ${pending.length} migration(s) not applied to this database: ${pending.join(', ')}. Run npm run db:migrate (or the SQL in supabase/).`);
 }
 
 async function migrate(d: Driver) {
@@ -179,14 +213,21 @@ async function migrate(d: Driver) {
  * context set. Postgres RLS confines every statement to ctx.institutionId.
  */
 export async function withTenant<T>(ctx: TenantContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return inSchema(async (tx) => {
-    await tx.query(`select set_config('app.institution_id', $1, true), set_config('app.user_id', $2, true)`, [
-      ctx.institutionId,
-      ctx.userId,
-    ]);
-    await tx.exec('set local role app_user');
-    return fn(tx);
-  });
+  // Values are inlined into the setup statement, so only accept real UUIDs.
+  // (An empty institution id is allowed: RLS then matches nothing.)
+  const ok = (v: string) => v === '' || UUID.test(v);
+  if (!ok(ctx.institutionId) || !ok(ctx.userId)) throw new Error('Invalid tenant context');
+  // set_config('role', …, true) is SET LOCAL ROLE: the rest of the transaction runs as app_user under RLS.
+  return inSchema(fn, [
+    ['app.institution_id', ctx.institutionId],
+    ['app.user_id', ctx.userId],
+    ['role', 'app_user'],
+  ]);
+}
+
+/** One privileged read in a single round trip (used on every request to load the session). */
+export async function systemRead<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
+  return requireDriver().read<T>(sql, params, `set_config('search_path', ${sqlLit(SEARCH_PATH)}, true)`);
 }
 
 /** Privileged context: authentication, registration, invitations, platform console only. */

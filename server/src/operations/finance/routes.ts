@@ -693,88 +693,79 @@ financeRoutes.delete('/finance/expenses/:id', async (c) => {
 // ───────────────────────── Summary / dashboard
 financeRoutes.get('/finance/summary', async (c) => {
   const auth = staff(c, 'finance.view');
-  const r = await tenant(auth, async (tx) => {
-    const zone = tzName();
-    const today = localDate();
-    const dow = new Date(today + 'T00:00:00Z').getUTCDay();
-    const weekStart = addDays(today, -((dow + 6) % 7));
-    const totals = (
-      await tx.query<any>(
-        `with ${BAL_CTE}
-         select coalesce(sum(b.billed), 0)::float8 as billed, coalesce(sum(b.paid), 0)::float8 as collected,
-           coalesce(sum(greatest(b.balance, 0)), 0)::float8 as outstanding,
-           count(*) filter (where b.balance > 0)::int as "learnersOwing",
-           count(*) filter (where b.billed > 0 and b.balance <= 0)::int as "learnersCleared",
-           count(*) filter (where b.billed > 0)::int as "learnersBilled"
-         from bal b join students s on s.id = b.student_id where s.status = 'active' or b.billed > 0 or b.paid > 0`,
-      )
-    ).rows[0];
-    const recent = (
-      await tx.query<any>(
-        `select coalesce(sum(amount) filter (where (paid_at at time zone $1)::date = $2), 0)::float8 as today,
-           count(*) filter (where (paid_at at time zone $1)::date = $2)::int as "todayCount",
-           coalesce(sum(amount) filter (where (paid_at at time zone $1)::date >= $3), 0)::float8 as week
-         from payments where status = 'confirmed' and student_id is not null`,
-        [zone, today, weekStart],
-      )
-    ).rows[0];
-    const byMethod = (await tx.query(`select method, sum(amount)::float8 as amount, count(*)::int as count from payments where status = 'confirmed' and student_id is not null group by method order by 2 desc`)).rows;
-    const byClass = (
-      await tx.query(
-        `with ${BAL_CTE}
-         select c.id, c.name, count(*)::int as learners, sum(b.billed)::float8 as billed, sum(b.paid)::float8 as collected,
-           sum(greatest(b.balance, 0))::float8 as outstanding, count(*) filter (where b.balance > 0)::int as owing
-         from bal b join students s on s.id = b.student_id join classes c on c.id = s.class_id join levels l on l.id = c.level_id
-         where s.status = 'active' group by c.id, c.name, l.sort_order order by l.sort_order, c.name`,
-      )
-    ).rows.map((r: any) => ({ ...r, rate: r.billed ? Math.round((100 * Math.min(r.collected, r.billed)) / r.billed) : null }));
-    const trend = (
-      await tx.query(
-        `select d::date::text as date, coalesce(sum(p.amount), 0)::float8 as amount, count(p.id)::int as count
-         from generate_series($2::date - 29, $2::date, interval '1 day') d
-         left join payments p on p.status = 'confirmed' and p.student_id is not null and (p.paid_at at time zone $1)::date = d::date
-         group by d order by d`,
-        [zone, today],
-      )
-    ).rows;
-    const exp = (await tx.query<any>(`select coalesce(sum(amount), 0)::float8 as total, coalesce(sum(amount) filter (where spent_on >= $1::date - 29), 0)::float8 as "last30" from expenses`, [today])).rows[0];
-    const expByCategory = (await tx.query(`select category, sum(amount)::float8 as amount from expenses group by category order by 2 desc limit 8`)).rows;
-    const arrears = (
-      await tx.query(
-        `with ${BAL_CTE}
-         select s.id, ${learnerName} as name, s.admission_no as "admissionNo", c.name as "className", b.billed, b.paid, b.balance,
-           g.phone as "guardianPhone", (select max(paid_at) from payments p where p.student_id = s.id and p.status = 'confirmed') as "lastPaymentAt"
-         from bal b join students s on s.id = b.student_id left join classes c on c.id = s.class_id
-         left join lateral (select g.phone from student_guardians sg join guardians g on g.id = sg.guardian_id where sg.student_id = s.id order by sg.is_primary desc limit 1) g on true
-         where s.status = 'active' and b.balance > 0 order by b.balance desc, s.first_name limit 10`,
-      )
-    ).rows;
-    const queue = (
-      await tx.query<any>(
-        `select count(*) filter (where status = 'unmatched')::int as unmatched, coalesce(sum(amount) filter (where status = 'unmatched'), 0)::float8 as "unmatchedAmount",
-           count(*) filter (where status = 'pending' and created_at > now() - interval '1 hour')::int as "pendingStk"
-         from payments`,
-      )
-    ).rows[0];
-    const term = (await tx.query<any>(`select p.name, y.name as year from academic_periods p join academic_years y on y.id = p.academic_year_id where p.is_current limit 1`)).rows[0] ?? null;
-    return {
-      term: term ? `${term.name} ${term.year}` : null,
-      ...totals,
-      collectionRate: totals.billed ? Math.round((1000 * Math.min(totals.collected, totals.billed)) / totals.billed) / 10 : null,
-      collectedToday: recent.today,
-      paymentsToday: recent.todayCount,
-      collectedThisWeek: recent.week,
-      byMethod,
-      byClass,
-      trend,
-      expenses: { total: exp.total, last30: exp.last30, byCategory: expByCategory },
-      net: round2(totals.collected - exp.total),
-      arrears,
-      ...queue,
-      mpesa: mpesaMode(),
-    };
+  const zone = tzName();
+  const today = localDate();
+  const dow = new Date(today + 'T00:00:00Z').getUTCDay();
+  const weekStart = addDays(today, -((dow + 6) % 7));
+  // Independent reads run in parallel, each in its own tenant transaction (RLS applies to each).
+  const all = <T = any,>(sql: string, params: unknown[] = []) => tenant(auth, async (t) => (await t.query<T>(sql, params)).rows);
+  const one = <T = any,>(sql: string, params: unknown[] = []) => all<T>(sql, params).then((rows) => rows[0]);
+  const [totals, recent, byMethod, byClassRows, trend, exp, expByCategory, arrears, queue, term] = await Promise.all([
+    one(
+      `with ${BAL_CTE}
+       select coalesce(sum(b.billed), 0)::float8 as billed, coalesce(sum(b.paid), 0)::float8 as collected,
+         coalesce(sum(greatest(b.balance, 0)), 0)::float8 as outstanding,
+         count(*) filter (where b.balance > 0)::int as "learnersOwing",
+         count(*) filter (where b.billed > 0 and b.balance <= 0)::int as "learnersCleared",
+         count(*) filter (where b.billed > 0)::int as "learnersBilled"
+       from bal b join students s on s.id = b.student_id where s.status = 'active' or b.billed > 0 or b.paid > 0`,
+    ),
+    one(
+      `select coalesce(sum(amount) filter (where (paid_at at time zone $1)::date = $2), 0)::float8 as today,
+         count(*) filter (where (paid_at at time zone $1)::date = $2)::int as "todayCount",
+         coalesce(sum(amount) filter (where (paid_at at time zone $1)::date >= $3), 0)::float8 as week
+       from payments where status = 'confirmed' and student_id is not null`,
+      [zone, today, weekStart],
+    ),
+    all(`select method, sum(amount)::float8 as amount, count(*)::int as count from payments where status = 'confirmed' and student_id is not null group by method order by 2 desc`),
+    all(
+      `with ${BAL_CTE}
+       select c.id, c.name, count(*)::int as learners, sum(b.billed)::float8 as billed, sum(b.paid)::float8 as collected,
+         sum(greatest(b.balance, 0))::float8 as outstanding, count(*) filter (where b.balance > 0)::int as owing
+       from bal b join students s on s.id = b.student_id join classes c on c.id = s.class_id join levels l on l.id = c.level_id
+       where s.status = 'active' group by c.id, c.name, l.sort_order order by l.sort_order, c.name`,
+    ),
+    all(
+      `select d::date::text as date, coalesce(sum(p.amount), 0)::float8 as amount, count(p.id)::int as count
+       from generate_series($2::date - 29, $2::date, interval '1 day') d
+       left join payments p on p.status = 'confirmed' and p.student_id is not null and (p.paid_at at time zone $1)::date = d::date
+       group by d order by d`,
+      [zone, today],
+    ),
+    one(`select coalesce(sum(amount), 0)::float8 as total, coalesce(sum(amount) filter (where spent_on >= $1::date - 29), 0)::float8 as "last30" from expenses`, [today]),
+    all(`select category, sum(amount)::float8 as amount from expenses group by category order by 2 desc limit 8`),
+    all(
+      `with ${BAL_CTE}
+       select s.id, ${learnerName} as name, s.admission_no as "admissionNo", c.name as "className", b.billed, b.paid, b.balance,
+         g.phone as "guardianPhone", (select max(paid_at) from payments p where p.student_id = s.id and p.status = 'confirmed') as "lastPaymentAt"
+       from bal b join students s on s.id = b.student_id left join classes c on c.id = s.class_id
+       left join lateral (select g.phone from student_guardians sg join guardians g on g.id = sg.guardian_id where sg.student_id = s.id order by sg.is_primary desc limit 1) g on true
+       where s.status = 'active' and b.balance > 0 order by b.balance desc, s.first_name limit 10`,
+    ),
+    one(
+      `select count(*) filter (where status = 'unmatched')::int as unmatched, coalesce(sum(amount) filter (where status = 'unmatched'), 0)::float8 as "unmatchedAmount",
+         count(*) filter (where status = 'pending' and created_at > now() - interval '1 hour')::int as "pendingStk"
+       from payments`,
+    ),
+    one(`select p.name, y.name as year from academic_periods p join academic_years y on y.id = p.academic_year_id where p.is_current limit 1`),
+  ]);
+  const byClass = byClassRows.map((r: any) => ({ ...r, rate: r.billed ? Math.round((100 * Math.min(r.collected, r.billed)) / r.billed) : null }));
+  return c.json({
+    term: term ? `${term.name} ${term.year}` : null,
+    ...totals,
+    collectionRate: totals.billed ? Math.round((1000 * Math.min(totals.collected, totals.billed)) / totals.billed) / 10 : null,
+    collectedToday: recent.today,
+    paymentsToday: recent.todayCount,
+    collectedThisWeek: recent.week,
+    byMethod,
+    byClass,
+    trend,
+    expenses: { total: exp.total, last30: exp.last30, byCategory: expByCategory },
+    net: round2(totals.collected - exp.total),
+    arrears,
+    ...queue,
+    mpesa: mpesaMode(),
   });
-  return c.json(r);
 });
 
 // ───────────────────────── Fee reminders (SMS)

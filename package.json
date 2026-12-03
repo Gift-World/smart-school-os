@@ -13,7 +13,8 @@
     "db:reset": "tsx --env-file-if-exists=.env server/src/core/db/reset.ts",
     "db:migrate": "tsx --env-file-if-exists=.env server/src/core/db/migrate.ts",
     "start": "tsx server/src/index.ts",
-    "test": "node --import tsx --test --test-concurrency=1 server/tests/*.test.ts"
+    "test": "node --import tsx --test --test-concurrency=1 server/tests/*.test.ts",
+    "db:export-sql": "tsx server/src/core/db/export-sql.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

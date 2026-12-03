@@ -40,12 +40,26 @@ export const PERMISSIONS = {
   'network.manage': 'EduOS Network: opt in, edit the school profile, send and answer connection requests',
   'children.view': 'Guardian: view linked learners',
   'self.view': 'Learner: view own records',
+  'calendar.view': 'See the school calendar and my own schedule',
+  'calendar.manage': 'Add school events, holidays and exam dates to the calendar',
+  'reports.analytics': 'Open the reports centre (attendance, fees, academics, staff)',
+  'ai.use': 'Use the EduOS AI assistant (answers only from what you can already see)',
+  'transport.view': 'See bus routes, vehicles and which learners ride',
+  'transport.manage': 'Manage routes, vehicles, stops and rider lists',
+  'transport.operate': 'Driver: run trips and mark learners boarding and alighting',
+  'meals.view': 'See meal numbers, menus and dietary needs',
+  'meals.manage': 'Kitchen: plan menus, record meals served and stock',
+  'gate.operate': 'Security: log visitors and learner pick-ups at the gate',
+  'health.manage': 'Nurse: record sick-bay visits and medical notes',
+  'library.manage': 'Librarian: catalogue books and record loans',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
 export type Dashboard = 'principal' | 'teacher' | 'student' | 'parent' | 'staff';
 
-const ALL = Object.keys(PERMISSIONS).filter((p) => p !== 'children.view' && p !== 'self.view') as Permission[];
+const ALL = Object.keys(PERMISSIONS).filter((p) => p !== 'children.view' && p !== 'self.view' && p !== 'transport.operate') as Permission[];
+/** Every signed-in staff member gets these. */
+const STAFF_BASE: Permission[] = ['attendance.clock', 'announcements.view', 'calendar.view', 'leave.request', 'ai.use'];
 const without = (...ex: Permission[]) => ALL.filter((p) => !ex.includes(p));
 
 export interface RoleTemplate {
@@ -68,28 +82,33 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     key: 'teacher',
     name: 'Teacher',
     dashboard: 'teacher',
-    permissions: ['classes.view', 'students.view.assigned', 'attendance.record', 'attendance.clock', 'announcements.view', 'assessments.record', 'reports.view', 'timetable.view', 'leave.request'],
+    permissions: ['classes.view', 'students.view.assigned', 'attendance.record', 'attendance.clock', 'announcements.view', 'assessments.record', 'reports.view', 'timetable.view', 'leave.request', 'calendar.view', 'ai.use', 'transport.view', 'meals.view'],
   },
   {
     key: 'finance',
     name: 'Finance / Bursar',
     dashboard: 'staff',
-    permissions: ['students.view', 'classes.view', 'attendance.clock', 'announcements.view', 'subscription.view', 'finance.view', 'finance.manage', 'finance.collect', 'messages.view', 'messages.send', 'leave.request', 'timetable.view'],
+    permissions: ['students.view', 'classes.view', 'attendance.clock', 'announcements.view', 'subscription.view', 'finance.view', 'finance.manage', 'finance.collect', 'messages.view', 'messages.send', 'leave.request', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'transport.view', 'meals.view'],
   },
   {
     key: 'hr',
     name: 'HR Officer',
     dashboard: 'staff',
-    permissions: ['staff.view', 'staff.manage', 'attendance.staff.view', 'attendance.clock', 'announcements.view', 'users.invite', 'leave.request', 'leave.manage', 'timetable.view'],
+    permissions: ['staff.view', 'staff.manage', 'attendance.staff.view', 'attendance.clock', 'announcements.view', 'users.invite', 'leave.request', 'leave.manage', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics'],
   },
   {
     key: 'registrar',
     name: 'Registrar',
     dashboard: 'staff',
-    permissions: ['students.view', 'students.manage', 'classes.view', 'attendance.clock', 'announcements.view', 'reports.view', 'leave.request', 'timetable.view'],
+    permissions: ['students.view', 'students.manage', 'classes.view', 'attendance.clock', 'announcements.view', 'reports.view', 'leave.request', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'transport.view'],
   },
-  { key: 'parent', name: 'Parent / Guardian', dashboard: 'parent', permissions: ['children.view', 'announcements.view'] },
-  { key: 'student', name: 'Learner', dashboard: 'student', permissions: ['self.view', 'announcements.view'] },
+  { key: 'driver', name: 'Bus Driver', dashboard: 'staff', permissions: [...STAFF_BASE, 'transport.view', 'transport.operate'] },
+  { key: 'cook', name: 'Cook / Catering', dashboard: 'staff', permissions: [...STAFF_BASE, 'meals.view', 'meals.manage'] },
+  { key: 'security', name: 'Security / Gate', dashboard: 'staff', permissions: [...STAFF_BASE, 'gate.operate', 'transport.view'] },
+  { key: 'nurse', name: 'School Nurse', dashboard: 'staff', permissions: [...STAFF_BASE, 'health.manage', 'students.view', 'meals.view'] },
+  { key: 'librarian', name: 'Librarian', dashboard: 'staff', permissions: [...STAFF_BASE, 'library.manage', 'students.view'] },
+  { key: 'parent', name: 'Parent / Guardian', dashboard: 'parent', permissions: ['children.view', 'announcements.view', 'calendar.view', 'ai.use'] },
+  { key: 'student', name: 'Learner', dashboard: 'student', permissions: ['self.view', 'announcements.view', 'calendar.view', 'ai.use'] },
 ];
 
 /** When a user holds several roles, the first match here picks the default dashboard. */

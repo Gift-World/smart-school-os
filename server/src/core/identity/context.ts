@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { withSystem, withTenant, dbKind, type Tx } from '../db/client.js';
+import { withSystem, withTenant, systemRead, dbKind, type Tx } from '../db/client.js';
 import { sha256, newToken } from './crypto.js';
 import { HttpError, forbidden } from '../lib/http.js';
 import { runWithLocale, platformDefaultLocale, type RequestLocale } from '../locale/context.js';
@@ -64,41 +64,27 @@ export const loadAuth: MiddlewareHandler<Env> = async (c, next) => {
   c.set('auth', null);
   const token = getCookie(c, SESSION_COOKIE);
   if (token) {
-    const auth = await withSystem(async (tx) => {
+    const auth = await (async () => {
+      // One round trip: session, user, the school's locale, this user's roles there and the plan's modules.
       const s = (
-        await tx.query<any>(
+        await systemRead<any>(
           `select s.id, s.institution_id, s.active_role_id, u.id as user_id, u.email, u.full_name, u.is_platform_admin,
-             i.country, i.timezone, i.currency, i.locale
+             i.country, i.timezone, i.currency, i.locale,
+             coalesce((select json_agg(json_build_object('id', r.id, 'key', r.key, 'name', r.name, 'dashboard', r.dashboard, 'permissions', r.permissions))
+                       from memberships m join roles r on r.id = m.role_id
+                       where m.user_id = u.id and m.institution_id = s.institution_id and m.status = 'active' and i.status = 'active'), '[]') as roles,
+             coalesce((select p.modules from subscriptions sub join plans p on p.id = sub.plan_id
+                       where sub.institution_id = s.institution_id and sub.status <> 'cancelled' order by sub.created_at desc limit 1), '{}') as modules
            from sessions s join users u on u.id = s.user_id
            left join institutions i on i.id = s.institution_id
            where s.token_hash = $1 and s.expires_at > now()`,
           [sha256(token)],
         )
-      ).rows[0];
+      )[0];
       if (!s) return null;
-      let roles: (RoleRef & { permissions: string[] })[] = [];
-      if (s.institution_id) {
-        roles = (
-          await tx.query<any>(
-            `select r.id, r.key, r.name, r.dashboard, r.permissions
-             from memberships m join roles r on r.id = m.role_id
-             join institutions i on i.id = m.institution_id
-             where m.user_id = $1 and m.institution_id = $2 and m.status = 'active' and i.status = 'active'`,
-            [s.user_id, s.institution_id],
-          )
-        ).rows;
-      }
+      const roles: (RoleRef & { permissions: string[] })[] = typeof s.roles === 'string' ? JSON.parse(s.roles) : s.roles;
       const permissions = new Set<string>(roles.flatMap((r) => r.permissions));
-      let modules: string[] = [];
-      if (roles.length) {
-        modules = (
-          await tx.query<{ modules: string[] }>(
-            `select p.modules from subscriptions s join plans p on p.id = s.plan_id
-             where s.institution_id = $1 and s.status <> 'cancelled' order by s.created_at desc limit 1`,
-            [s.institution_id],
-          )
-        ).rows[0]?.modules ?? [];
-      }
+      const modules: string[] = roles.length ? s.modules : [];
       const byPriority = [...roles].sort((a, b) => DASHBOARD_PRIORITY.indexOf(a.dashboard) - DASHBOARD_PRIORITY.indexOf(b.dashboard));
       const activeRole = roles.find((r) => r.id === s.active_role_id) ?? byPriority[0] ?? null;
       const strip = ({ permissions: _p, ...r }: RoleRef & { permissions: string[] }) => r;
@@ -114,7 +100,7 @@ export const loadAuth: MiddlewareHandler<Env> = async (c, next) => {
           ? { country: s.country, timezone: s.timezone, currency: s.currency, locale: s.locale }
           : platformDefaultLocale(),
       } satisfies Auth;
-    });
+    })();
     c.set('auth', auth);
     // Every date ("today"), lateness rule and phone format in this request follows the school's locale.
     if (auth) return runWithLocale(auth.locale, () => next());

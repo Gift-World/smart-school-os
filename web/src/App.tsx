@@ -48,6 +48,14 @@ const CorrectionsPage = named(timetable, 'CorrectionsPage');
 const MessagesPage = named(() => import('./pages/messages'), 'MessagesPage');
 const BillingPage = named(() => import('./pages/billing'), 'BillingPage');
 const RolesPage = named(() => import('./pages/roles'), 'RolesPage');
+const campus = () => import('./pages/campus');
+const TransportPage = named(campus, 'TransportPage');
+const MealsPage = named(campus, 'MealsPage');
+const GatePage = named(campus, 'GatePage');
+const HealthPage = named(campus, 'HealthPage');
+const LibraryPage = named(campus, 'LibraryPage');
+const CalendarPage = named(() => import('./pages/calendar'), 'CalendarPage');
+const ReportsPage = named(() => import('./pages/reports'), 'ReportsPage');
 
 function RequireAuth() {
   const { me, loading } = useAuth();
@@ -159,6 +167,27 @@ export default function App() {
           </Route>
           <Route element={<RequirePerm perms={['roles.manage']} />}>
             <Route path="roles" element={<RolesPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['calendar.view', 'calendar.manage']} />}>
+            <Route path="calendar" element={<CalendarPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['reports.analytics']} />}>
+            <Route path="reports" element={<ReportsPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['transport.view', 'transport.manage', 'transport.operate']} />}>
+            <Route path="transport" element={<TransportPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['meals.view', 'meals.manage']} />}>
+            <Route path="meals" element={<MealsPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['gate.operate']} />}>
+            <Route path="gate" element={<GatePage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['health.manage']} />}>
+            <Route path="health" element={<HealthPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['library.manage']} />}>
+            <Route path="library" element={<LibraryPage />} />
           </Route>
           <Route element={<RequirePerm perms={['classes.view', 'classes.manage']} />}>
             <Route path="classes" element={<ClassesPage />} />

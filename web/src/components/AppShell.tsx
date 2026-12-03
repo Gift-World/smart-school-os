@@ -10,6 +10,8 @@ import { api } from '../lib/api';
 import { fmtDate } from '../lib/format';
 import { Avatar, Badge, Logo } from './ui';
 import { ViewAsMenu } from './DemoSwitcher';
+import { Assistant } from './Assistant';
+import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books } from '@phosphor-icons/react';
 
 interface NavItem { to: string; label: string; icon: ReactNode; perms?: string[]; end?: boolean }
 
@@ -18,6 +20,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Overview',
     items: [
       { to: '/app', label: 'Dashboard', icon: <LayoutDashboard />, end: true },
+      { to: '/app/calendar', label: 'Calendar', icon: <CalendarBlank />, perms: ['calendar.view', 'calendar.manage'] },
+      { to: '/app/reports', label: 'Reports', icon: <ChartLine />, perms: ['reports.analytics'] },
       { to: '/app/attendance', label: 'Attendance', icon: <CalendarCheck2 />, perms: ['attendance.view', 'attendance.record', 'attendance.record.any'], end: true },
       { to: '/app/attendance/corrections', label: 'Register corrections', icon: <Check />, perms: ['attendance.record', 'attendance.record.any'] },
     ],
@@ -43,6 +47,16 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Finance',
     items: [{ to: '/app/finance', label: 'Fees & payments', icon: <Wallet />, perms: ['finance.view', 'finance.collect'] }],
+  },
+  {
+    group: 'Campus',
+    items: [
+      { to: '/app/transport', label: 'Transport', icon: <Bus />, perms: ['transport.view', 'transport.manage', 'transport.operate'] },
+      { to: '/app/meals', label: 'Meals & kitchen', icon: <ForkKnife />, perms: ['meals.view', 'meals.manage'] },
+      { to: '/app/gate', label: 'Gate & visitors', icon: <DoorOpen />, perms: ['gate.operate'] },
+      { to: '/app/health', label: 'Sick bay', icon: <FirstAidKit />, perms: ['health.manage'] },
+      { to: '/app/library', label: 'Library', icon: <Books />, perms: ['library.manage'] },
+    ],
   },
   {
     group: 'Communication',
@@ -334,6 +348,7 @@ export function AppShell() {
         </main>
       </div>
       <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} />
+      <Assistant />
     </div>
   );
 }
@@ -355,6 +370,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
       </header>
       <main className="mx-auto max-w-2xl px-4 py-6 pb-16">{children}</main>
       <footer className="pb-8 text-center"><Logo className="opacity-60" /></footer>
+      <Assistant />
     </div>
   );
 }

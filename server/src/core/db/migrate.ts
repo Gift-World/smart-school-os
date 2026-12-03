@@ -8,7 +8,7 @@ if (!process.env.DATABASE_URL) {
   console.error('[db] Set DATABASE_URL in .env (Supabase → Connect → Session pooler) and run again.');
   process.exit(1);
 }
-const kind = await initDb();
+const kind = await initDb({ migrate: true });
 const report = await withSystem(async (tx) => {
   const migrations = (await tx.query<{ name: string }>('select name from schema_migrations order by name')).rows.map((r) => r.name);
   const unprotected = (
