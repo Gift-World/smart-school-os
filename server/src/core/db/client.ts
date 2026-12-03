@@ -102,12 +102,15 @@ async function postgresDriver(connectionString: string): Promise<Driver> {
   const url = new URL(connectionString);
   // TLS is configured explicitly below; a sslmode in the URL would silently override it.
   url.searchParams.delete('sslmode');
+  // Transaction pooling (Supabase port 6543, PgBouncer/Supavisor transaction mode) hands each
+  // transaction to any server connection, so nothing session-level may be relied on outside one.
+  const transactionPooler = url.port === '6543' || process.env.DATABASE_POOL_MODE === 'transaction';
   const pool = new pg.Pool({
     connectionString: url.toString(),
     ssl: sslConfig(url),
     max: Number(process.env.DATABASE_POOL_MAX || 10),
     idleTimeoutMillis: 300_000, // keep connections warm: opening one to a remote database takes ~1 s
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: Number(process.env.DATABASE_CONNECT_TIMEOUT_MS || 30_000), // also the wait for a free pooled client
     application_name: 'eduos-api',
   });
   pool.on('error', (e) => console.error('[db] idle client error', e.message));
@@ -139,7 +142,21 @@ async function postgresDriver(connectionString: string): Promise<Driver> {
         client.release();
       }
     },
-    read: async (sql, params) => (await pool.query(sql, params as any[])).rows,
+    read: async (sql, params, setup) => {
+      if (!transactionPooler) return (await pool.query(sql, params as any[])).rows; // session default search_path
+      const client = await pool.connect();
+      try {
+        await client.query(`begin; select ${setup}`);
+        const r = await client.query(sql, params as any[]);
+        await client.query('commit');
+        return r.rows;
+      } catch (e) {
+        await client.query('rollback').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
+    },
     exec: (sql) => pool.query(sql),
     close: () => pool.end(),
   };

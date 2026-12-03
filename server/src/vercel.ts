@@ -7,8 +7,22 @@ import { getRequestListener } from '@hono/node-server';
  * The web app is served as static files; every /api/* request lands here.
  */
 process.env.COOKIE_SECURE ??= 'true'; // HTTPS only on Vercel
-process.env.DATABASE_POOL_MAX ??= '3'; // many small instances share Supabase's connection limit
+process.env.DATABASE_POOL_MAX ??= '5'; // per instance; Supabase's transaction pooler shares its server connections
 process.env.EDUOS_MIGRATIONS_DIR ??= fileURLToPath(new URL('./migrations/', import.meta.url));
+
+// Serverless opens many short-lived instances; Supabase's session pooler (port 5432) allows only
+// a handful of clients on small plans. Use its transaction pooler (port 6543), built for this.
+if (process.env.DATABASE_URL && process.env.DATABASE_POOL_MODE !== 'session') {
+  try {
+    const u = new URL(process.env.DATABASE_URL);
+    if (u.hostname.endsWith('.pooler.supabase.com') && u.port === '5432') {
+      u.port = '6543';
+      process.env.DATABASE_URL = u.toString();
+    }
+  } catch {
+    /* leave it as configured */
+  }
+}
 
 type Listener = (req: IncomingMessage, res: ServerResponse) => void;
 let ready: Promise<Listener> | null = null;
