@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useAuth, type Dashboard } from '../lib/auth';
 import { Avatar, Badge, Button, Select } from './ui';
 import { ChevronDown, ShieldCheck, ArrowRight, Check, Eye } from './icons';
+import { TYPE_NAME, TYPE_ORDER, type InstitutionType } from '../lib/terms';
 
 /**
  * Demo "explore as anyone" switcher. Only rendered when the API reports demoMode
@@ -65,18 +66,43 @@ function personLabel(p: Person) {
   return `${p.fullName} — ${detail}`;
 }
 
-/** Full picker for the sign-in page: choose a school, then a person. */
+/** Institution types present in the demo, in a sensible order. */
+function typesOf(data: Accounts | null) {
+  const present = new Set((data?.institutions ?? []).filter((i) => i.people.length).map((i) => i.type));
+  return TYPE_ORDER.filter((t) => present.has(t));
+}
+const schoolsOfType = (data: Accounts | null, type: string) => (data?.institutions ?? []).filter((i) => i.type === type && i.people.length);
+
+function TypeSelect({ data, value, onChange }: { data: Accounts | null; value: string; onChange: (t: string) => void }) {
+  return (
+    <Select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Institution type">
+      {typesOf(data).map((t) => (
+        <option key={t} value={t}>{TYPE_NAME[t as InstitutionType] ?? t} ({schoolsOfType(data, t).length})</option>
+      ))}
+    </Select>
+  );
+}
+
+/** Full picker for the sign-in page: choose an institution type, a school, then a person. */
 export function DemoPicker() {
   const { data, error } = useAccounts(true);
   const switchTo = useSwitchTo();
+  const [type, setType] = useState('');
   const [instId, setInstId] = useState('');
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (data && !instId) setInstId(data.institutions[0]?.id ?? '');
+    if (data && !instId) {
+      setType(data.institutions[0]?.type ?? '');
+      setInstId(data.institutions[0]?.id ?? '');
+    }
   }, [data, instId]);
+  const pickType = (t: string) => {
+    setType(t);
+    setInstId(schoolsOfType(data, t)[0]?.id ?? '');
+  };
   const inst = data?.institutions.find((i) => i.id === instId);
   useEffect(() => setKey(inst?.people[0] ? `${inst.people[0].userId}|${inst.people[0].roleId}` : ''), [instId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -101,10 +127,14 @@ export function DemoPicker() {
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block sm:col-span-2">
+          <span className="label">Institution type</span>
+          <TypeSelect data={data} value={type} onChange={pickType} />
+        </label>
         <label className="block">
           <span className="label">School</span>
           <Select value={instId} onChange={(e) => setInstId(e.target.value)}>
-            {data.institutions.map((i) => (
+            {schoolsOfType(data, type).map((i) => (
               <option key={i.id} value={i.id}>{i.name} ({i.people.length} {i.people.length === 1 ? 'person' : 'people'})</option>
             ))}
           </Select>
@@ -162,16 +192,19 @@ export function ViewAsMenu({ dark }: { dark?: boolean }) {
   const switchTo = useSwitchTo();
   const [open, setOpen] = useState(false);
   const [instId, setInstId] = useState<string>('');
+  const [type, setType] = useState<string>('');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
-      setInstId(me?.institution?.id ?? data?.institutions[0]?.id ?? '');
+      const id = me?.institution?.id ?? data?.institutions[0]?.id ?? '';
+      setInstId(id);
+      setType(data?.institutions.find((i) => i.id === id)?.type ?? me?.institution?.type ?? '');
       setQ('');
     }
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const inst = data?.institutions.find((i) => i.id === instId);
   const groups = useMemo(() => {
@@ -223,9 +256,12 @@ export function ViewAsMenu({ dark }: { dark?: boolean }) {
           <div className="absolute right-0 z-40 mt-2 w-[min(92vw,380px)] animate-rise overflow-hidden rounded-2xl border border-surface-line bg-white text-ink shadow-pop">
             <div className="space-y-2 border-b border-surface-line bg-surface-sunken/60 p-3">
               <p className="eyebrow text-amber-700">Demo mode · switch person</p>
-              <Select value={instId} onChange={(e) => setInstId(e.target.value)} aria-label="School">
-                {data?.institutions.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-              </Select>
+              <div className="grid grid-cols-2 gap-2">
+                <TypeSelect data={data} value={type} onChange={(t) => { setType(t); setInstId(schoolsOfType(data, t)[0]?.id ?? ''); }} />
+                <Select value={instId} onChange={(e) => setInstId(e.target.value)} aria-label="School">
+                  {schoolsOfType(data, type).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+                </Select>
+              </div>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a person or role…" className="input h-9" autoFocus />
             </div>
             <div className="max-h-[60vh] overflow-y-auto p-1.5">

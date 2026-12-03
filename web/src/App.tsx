@@ -55,6 +55,7 @@ const GatePage = named(campus, 'GatePage');
 const HealthPage = named(campus, 'HealthPage');
 const LibraryPage = named(campus, 'LibraryPage');
 const CalendarPage = named(() => import('./pages/calendar'), 'CalendarPage');
+const MyProfilePage = named(() => import('./pages/calendar'), 'MyProfilePage');
 const ReportsPage = named(() => import('./pages/reports'), 'ReportsPage');
 
 function RequireAuth() {
@@ -168,6 +169,7 @@ export default function App() {
           <Route element={<RequirePerm perms={['roles.manage']} />}>
             <Route path="roles" element={<RolesPage />} />
           </Route>
+          <Route path="profile" element={<MyProfilePage />} />
           <Route element={<RequirePerm perms={['calendar.view', 'calendar.manage']} />}>
             <Route path="calendar" element={<CalendarPage />} />
           </Route>

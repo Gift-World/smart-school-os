@@ -262,7 +262,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed bottom-20 left-1/2 z-[60] flex w-full max-w-sm -translate-x-1/2 flex-col gap-2 px-4 lg:bottom-6" aria-live="polite">
+      <div className="pointer-events-none fixed bottom-20 left-1/2 z-[60] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 flex-col gap-2 px-4 lg:bottom-6" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className="pointer-events-auto flex animate-rise items-start gap-2 rounded-2xl bg-navy px-4 py-3 text-sm text-white shadow-pop">
             {t.tone === 'ok' ? <CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> : <AlertTriangle weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />}

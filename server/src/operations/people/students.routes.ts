@@ -131,22 +131,64 @@ studentRoutes.get('/students/:id', async (c) => {
     const s = (
       await tx.query<any>(
         `select s.id, s.admission_no as "admissionNo", s.upi, s.first_name as "firstName", s.last_name as "lastName", s.other_names as "otherNames",
-           s.gender, s.date_of_birth as "dateOfBirth", s.status, s.admitted_on as "admittedOn", c.name as "className", c.id as "classId"
-         from students s left join classes c on c.id = s.class_id where s.id = $${sc.params.length + 1} and ${sc.where.replaceAll('$SID', '$1')}`,
+           s.gender, s.date_of_birth as "dateOfBirth", s.status, s.admitted_on as "admittedOn", c.name as "className", c.id as "classId",
+           c.room, l.name as "levelName", t.id as "classTeacherId", t.full_name as "classTeacher", t.phone as "classTeacherPhone",
+           s.user_id is not null as "hasAccount"
+         from students s left join classes c on c.id = s.class_id left join levels l on l.id = c.level_id
+         left join staff t on t.id = c.class_teacher_id where s.id = $${sc.params.length + 1} and ${sc.where.replaceAll('$SID', '$1')}`,
         [...sc.params, id],
       )
     ).rows[0];
     if (!s) throw new HttpError(404, 'Learner not found');
     const guardians = (
       await tx.query(
-        `select g.id, g.full_name as "fullName", g.phone, g.email, g.relationship, sg.is_primary as "isPrimary", g.user_id is not null as "hasPortal"
-         from student_guardians sg join guardians g on g.id = sg.guardian_id where sg.student_id = $1`,
+        `select g.id, g.full_name as "fullName", g.phone, g.email, g.relationship, sg.is_primary as "isPrimary", g.user_id is not null as "hasPortal",
+           sg.can_pickup as "canPickup", sg.receives_notifications as "receivesNotifications"
+         from student_guardians sg join guardians g on g.id = sg.guardian_id where sg.student_id = $1 order by sg.is_primary desc`,
         [id],
       )
     ).rows;
     const consents = (await tx.query(`select distinct on (purpose) purpose, granted, recorded_at as "recordedAt" from consents where student_id = $1 order by purpose, recorded_at desc`, [id])).rows;
-    const attendance = (await tx.query(`select date, status from attendance_records where student_id = $1 order by date desc limit 30`, [id])).rows;
-    return { ...s, guardians, consents, attendance };
+    const attendance = (await tx.query(`select date, status, note from attendance_records where student_id = $1 order by date desc limit 30`, [id])).rows;
+    const siblings = (
+      await tx.query(
+        `select distinct s2.id, s2.first_name || ' ' || s2.last_name as name, c2.name as "className"
+         from student_guardians a join student_guardians b on b.guardian_id = a.guardian_id and b.student_id <> a.student_id
+         join students s2 on s2.id = b.student_id left join classes c2 on c2.id = s2.class_id
+         where a.student_id = $1 and s2.status = 'active'`,
+        [id],
+      )
+    ).rows;
+    const term = (
+      await tx.query(
+        `select p.name, count(a.id)::int as marked, count(a.id) filter (where a.status in ('present','late'))::int as present,
+           count(a.id) filter (where a.status = 'absent')::int as absent, count(a.id) filter (where a.status = 'late')::int as late
+         from academic_periods p left join attendance_records a on a.student_id = $1 and a.date between p.starts_on and p.ends_on
+         where p.is_current group by p.id`,
+        [id],
+      )
+    ).rows[0] ?? null;
+    return { ...s, guardians, consents, attendance, siblings, term };
   });
   return c.json(data);
+});
+
+// Guardian settings for one learner: who may pick them up, who gets alerts, who is primary.
+studentRoutes.patch('/students/:id/guardians/:guardianId', async (c) => {
+  const auth = requirePerm(c, 'students.manage');
+  const id = zUuid.parse(c.req.param('id'));
+  const guardianId = zUuid.parse(c.req.param('guardianId'));
+  const input = await body(c, z.object({ canPickup: z.boolean().optional(), receivesNotifications: z.boolean().optional(), isPrimary: z.literal(true).optional() }));
+  await tenant(auth, async (tx) => {
+    const link = (await tx.query('select 1 from student_guardians where student_id = $1 and guardian_id = $2', [id, guardianId])).rows[0];
+    if (!link) throw new HttpError(404, 'Guardian not linked to this learner');
+    if (input.isPrimary) await tx.query('update student_guardians set is_primary = (guardian_id = $2) where student_id = $1', [id, guardianId]);
+    if (input.canPickup !== undefined || input.receivesNotifications !== undefined)
+      await tx.query(
+        `update student_guardians set can_pickup = coalesce($3, can_pickup), receives_notifications = coalesce($4, receives_notifications) where student_id = $1 and guardian_id = $2`,
+        [id, guardianId, input.canPickup ?? null, input.receivesNotifications ?? null],
+      );
+    await audit(tx, auth, 'student.guardian_updated', 'student', id, { guardianId, ...input });
+  });
+  return c.json({ ok: true });
 });

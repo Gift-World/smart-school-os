@@ -9,9 +9,9 @@ export default defineConfig({
   plugins: [react()],
   css: { postcss: root },
   server: {
-    port: 5180,
+    port: Number(process.env.WEB_PORT || 5180),
     strictPort: true,
-    proxy: { '/api': { target: 'http://localhost:8787', changeOrigin: false } },
+    proxy: { '/api': { target: `http://localhost:${process.env.API_PORT || 8787}`, changeOrigin: false } },
   },
   build: { outDir: fileURLToPath(new URL('../dist/web', import.meta.url)), emptyOutDir: true },
 });

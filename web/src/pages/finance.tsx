@@ -517,7 +517,7 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
           </div>
         </Card>
       </div>
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
         <Card title="By class">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[460px]">

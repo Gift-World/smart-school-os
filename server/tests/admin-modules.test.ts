@@ -63,7 +63,7 @@ test('compose respects SMS consent and sends one message per guardian even with 
     await q<{ n: number }>(
       `select count(*)::int as n from (
          select g.id, (select c.granted from consents c where c.guardian_id = g.id and c.purpose = 'sms_notifications' order by c.recorded_at desc limit 1) as ok
-         from guardians g where exists (select 1 from student_guardians sg join students s on s.id = sg.student_id where sg.guardian_id = g.id and s.class_id = any($1::uuid[]) and s.status = 'active')
+         from guardians g where exists (select 1 from student_guardians sg join students s on s.id = sg.student_id where sg.guardian_id = g.id and sg.receives_notifications and s.class_id = any($1::uuid[]) and s.status = 'active')
        ) x where ok is not true`,
       [[g4, g8]],
     )

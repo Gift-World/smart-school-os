@@ -1,4 +1,5 @@
 import type { Tx } from '../../core/db/client.js';
+import { localiseDeep } from '../../core/locale/terms.js';
 import { localDate, localMinutes, timeToMinutes, lastSchoolDays, isWeekend } from '../../core/lib/time.js';
 import { getPolicy } from '../../operations/attendance/routes.js';
 
@@ -332,13 +333,15 @@ export async function computeInsights(run: TenantRunner, date = localDate()): Pr
 
     },
   ];
-  const [results, states] = await Promise.all([
+  const [results, states, instType] = await Promise.all([
     Promise.all(rules.map((rule) => run(async (tx) => { const out: Draft[] = []; await rule(tx, out); return out; }))),
     run(async (tx) => new Map(
       (await tx.query<any>(`select insight_key, status from insight_states where for_date = $1`, [date])).rows.map((r) => [r.insight_key, r.status] as [string, string]),
     )),
+    run(async (tx) => (await tx.query<{ t: string }>(`select institution_type as t from institutions where id = app_institution_id()`)).rows[0]?.t ?? null),
   ]);
-  const out = results.flat();
+  // Rules are written in school words; universities, colleges and TVETs get their own.
+  const out = localiseDeep(results.flat(), instType);
   return out
     .map((i) => ({ ...i, status: (states.get(i.key) ?? 'open') as Insight['status'], source: 'rule' as const }))
     .sort((a, b) => Number(a.status === 'resolved') - Number(b.status === 'resolved') || b.severity - a.severity);

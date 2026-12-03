@@ -5,7 +5,11 @@ import { Plus, Search, UserPlus, Mail, CalendarCheck2, ShieldCheck, Phone, Arrow
 import { useApi } from '../lib/hooks';
 import { api, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fmtDate } from '../lib/format';
+import { fmtDate, fmtMoney } from '../lib/format';
+import { useTerms } from '../lib/terms';
+import { ReportCardView } from './assessments';
+import { LearnerCampusPanel, StaffCampusPanel } from './campus';
+import { PersonCalendarPanel } from './calendar';
 import { Alert, Avatar, Badge, Button, Card, Checkbox, CopyField, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Spinner, useToast } from '../components/ui';
 
 // ═════════════ Staff
@@ -439,58 +443,186 @@ function RegisterStudentModal({ open, onClose, onCreated, classes, defaultClassI
 export function StudentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const t = useTerms();
+  const toast = useToast();
   const { data, error, reload } = useApi<any>(`/students/${id}`);
+  const fees = useApi<any>(can('finance.view', 'finance.collect') ? `/finance/learners/${id}` : null);
+  const [tab, setTab] = useState<'overview' | 'attendance' | 'academics' | 'fees' | 'campus' | 'calendar'>('overview');
   const summary = useMemo(() => {
     if (!data) return null;
     const c = { present: 0, late: 0, absent: 0, excused: 0 } as Record<string, number>;
     data.attendance.forEach((a: any) => c[a.status]++);
     return c;
   }, [data]);
+  const updateGuardian = async (guardianId: string, patch: object) => {
+    try {
+      await api.patch(`/students/${id}/guardians/${guardianId}`, patch);
+      reload();
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <Spinner />;
   const PURPOSE: Record<string, string> = { core_records: 'School records', parent_portal: 'Parent portal', sms_notifications: 'SMS notifications', photos: 'Photos', location_attendance: 'Location attendance', ai_assistance: 'AI assistance' };
+  const age = data.dateOfBirth ? Math.floor((Date.now() - new Date(data.dateOfBirth).getTime()) / (365.25 * 86400000)) : null;
+  const termRate = data.term?.marked ? Math.round((100 * data.term.present) / data.term.marked) : null;
+  const balance = fees.data?.balance ?? fees.data?.summary?.balance;
+  const tabs = [
+    ['overview', 'Overview'],
+    ['attendance', 'Attendance'],
+    ['academics', 'Results'],
+    ...(can('finance.view', 'finance.collect') ? [['fees', 'Fees']] : []),
+    ['campus', 'Transport & health'],
+    ['calendar', 'Calendar'],
+  ] as [typeof tab, string][];
+  const facts: [string, string][] = [
+    ['Admission no.', data.admissionNo],
+    ['UPI / assessment no.', data.upi ?? '—'],
+    [t.Class, data.className ?? 'Not placed'],
+    [t.Level, data.levelName ?? '—'],
+    ['Room', data.room ?? '—'],
+    ['Gender', data.gender ? data.gender[0].toUpperCase() + data.gender.slice(1) : '—'],
+    ['Date of birth', data.dateOfBirth ? `${fmtDate(data.dateOfBirth, { day: 'numeric', month: 'short', year: 'numeric' })}${age != null ? ` (${age} yrs)` : ''}` : '—'],
+    ['Admitted', data.admittedOn ? fmtDate(data.admittedOn, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'],
+    ['Status', data.status[0].toUpperCase() + data.status.slice(1)],
+    ['EduOS account', data.hasAccount ? 'Yes, signs in' : 'No'],
+  ];
   return (
     <div>
       <button onClick={() => navigate(-1)} className="mb-3 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" /> Back</button>
-      <div className="mb-6 flex items-center gap-4">
-        <Avatar name={`${data.firstName} ${data.lastName}`} size={56} />
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{data.firstName} {data.otherNames ? `${data.otherNames} ` : ''}{data.lastName}</h1>
-          <p className="text-sm text-ink-soft">Adm. {data.admissionNo}{data.upi && ` · UPI ${data.upi}`} · {data.className ?? 'No class'}{data.dateOfBirth && ` · Born ${fmtDate(data.dateOfBirth, { day: 'numeric', month: 'short', year: 'numeric' })}`}</p>
+      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-4">
+          <Avatar name={`${data.firstName} ${data.lastName}`} size={56} />
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-semibold tracking-tight">{data.firstName} {data.otherNames ? `${data.otherNames} ` : ''}{data.lastName}</h1>
+            <p className="text-sm text-ink-soft">Adm. {data.admissionNo} · {data.className ?? `No ${t.klass}`}{age != null && ` · ${age} yrs`}</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <Badge tone={data.status === 'active' ? 'ok' : 'neutral'}>{data.status}</Badge>
+              {termRate != null && <Badge tone={termRate >= 90 ? 'ok' : termRate >= 80 ? 'warn' : 'bad'}>{termRate}% attendance this {t.period}</Badge>}
+              {typeof balance === 'number' && <Badge tone={balance > 0 ? 'warn' : 'ok'}>{balance > 0 ? `${fmtMoney(balance)} fees due` : 'Fees cleared'}</Badge>}
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {data.guardians[0]?.phone && <a href={`tel:${data.guardians[0].phone}`}><Button variant="secondary"><Phone className="h-4 w-4" /> Call {t.guardian}</Button></a>}
+          <Link to={`/app/report-cards/${data.id}`}><Button variant="secondary">{t.ReportCard}</Button></Link>
+          {can('finance.view', 'finance.collect') && <Link to={`/app/finance/learners/${data.id}`}><Button variant="secondary">Fee statement</Button></Link>}
         </div>
       </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Attendance" subtitle="Last 30 recorded days">
+
+      <div className="mb-4 -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <div className="flex w-max gap-1 rounded-xl bg-surface-sunken p-1">
+          {tabs.map(([k, label]) => (
+            <button key={k} onClick={() => setTab(k)} className={clsx('whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition', tab === k ? 'bg-white text-ink shadow-sm' : 'text-ink-soft hover:text-ink')}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      {tab === 'overview' && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="space-y-4 lg:col-span-2">
+            <Card title="Personal details">
+              <dl className="grid divide-y divide-surface-line text-sm sm:grid-cols-2 sm:divide-y-0">
+                {facts.map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-3 border-surface-line px-5 py-2.5 sm:border-b"><dt className="text-ink-soft">{k}</dt><dd className="truncate text-right font-medium">{v}</dd></div>
+                ))}
+              </dl>
+            </Card>
+            <Card title={`${t.Guardian}s & emergency contacts`} subtitle="Who to call, who may pick up, who gets SMS">
+              <ul className="divide-y divide-surface-line">
+                {data.guardians.map((g: any) => (
+                  <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{g.fullName} {g.isPrimary && <Badge tone="brand">Primary</Badge>}</p>
+                      <p className="text-xs capitalize text-ink-soft">{g.relationship} · {g.phone}{g.email && ` · ${g.email}`}</p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {can('students.manage') ? (
+                          <>
+                            <GuardianToggle on={g.canPickup} label={g.canPickup ? 'May pick up' : 'Not authorised to pick up'} onChange={(v) => updateGuardian(g.id, { canPickup: v })} />
+                            <GuardianToggle on={g.receivesNotifications} label={g.receivesNotifications ? 'Gets alerts' : 'No alerts'} onChange={(v) => updateGuardian(g.id, { receivesNotifications: v })} />
+                            {!g.isPrimary && <button onClick={() => updateGuardian(g.id, { isPrimary: true })} className="rounded-full px-2 py-0.5 text-xs font-semibold text-brand hover:bg-brand-soft">Make primary</button>}
+                          </>
+                        ) : (
+                          <>
+                            <Badge tone={g.canPickup ? 'ok' : 'bad'}>{g.canPickup ? 'May pick up' : 'Not authorised to pick up'}</Badge>
+                            {g.receivesNotifications && <Badge>Gets alerts</Badge>}
+                          </>
+                        )}
+                        {g.hasPortal && <Badge tone="brand">Uses parent portal</Badge>}
+                      </div>
+                    </div>
+                    <a href={`tel:${g.phone}`} className="rounded-lg p-2 text-ink-soft hover:bg-surface-sunken" aria-label={`Call ${g.fullName}`}><Phone className="h-4 w-4" /></a>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </div>
+          <div className="space-y-4">
+            <Card title={`${t.Class} ${t.teacher}`}>
+              <div className="flex items-center justify-between gap-3 px-5 py-3">
+                {data.classTeacherId ? <Link to={`/app/staff/${data.classTeacherId}`} className="text-sm font-medium hover:text-brand">{data.classTeacher}</Link> : <span className="text-sm text-ink-soft">Not yet assigned</span>}
+                {data.classTeacherPhone && <a href={`tel:${data.classTeacherPhone}`} className="rounded-lg p-2 text-ink-soft hover:bg-surface-sunken" aria-label="Call class teacher"><Phone className="h-4 w-4" /></a>}
+              </div>
+            </Card>
+            {data.siblings.length > 0 && (
+              <Card title="Siblings in this school">
+                <ul className="divide-y divide-surface-line">
+                  {data.siblings.map((s: any) => (
+                    <li key={s.id}><Link to={`/app/students/${s.id}`} className="flex items-center justify-between px-5 py-2.5 text-sm hover:bg-surface-sunken"><span className="font-medium">{s.name}</span><span className="text-xs text-ink-soft">{s.className}</span></Link></li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+            <Card title="Consent on record" subtitle="Kenya Data Protection Act 2019">
+              <ul className="divide-y divide-surface-line">
+                {data.consents.map((c: any) => (
+                  <li key={c.purpose} className="flex items-center justify-between px-5 py-2 text-sm"><span>{PURPOSE[c.purpose] ?? c.purpose}</span><Badge tone={c.granted ? 'ok' : 'neutral'}>{c.granted ? 'Granted' : 'Declined'}</Badge></li>
+                ))}
+              </ul>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {tab === 'attendance' && (
+        <Card title="Attendance" subtitle={data.term ? `${data.term.name}: ${data.term.present} of ${data.term.marked} days present · ${data.term.absent} absent · ${data.term.late} late` : 'Last 30 recorded days'}>
           <div className="grid grid-cols-4 gap-3 border-b border-surface-line p-5 text-center">
             {(['present', 'late', 'absent', 'excused'] as const).map((k) => <div key={k}><p className={clsx('text-xl font-semibold', k === 'absent' && summary![k] >= 3 && 'text-bad')}>{summary![k]}</p><p className="text-xs capitalize text-ink-soft">{k}</p></div>)}
           </div>
           <div className="flex flex-wrap gap-1.5 p-5">
             {[...data.attendance].reverse().map((a: any) => (
-              <span key={a.date} title={`${fmtDate(a.date)}: ${a.status}`} className={clsx('h-6 w-6 rounded', { present: 'bg-growth', late: 'bg-amber-400', absent: 'bg-red-500', excused: 'bg-sky-400' }[a.status as string])} />
+              <span key={a.date} title={`${fmtDate(a.date)}: ${a.status}${a.note ? ` (${a.note})` : ''}`} className={clsx('h-6 w-6 rounded', { present: 'bg-growth', late: 'bg-amber-400', absent: 'bg-red-500', excused: 'bg-sky-400' }[a.status as string])} />
             ))}
             {data.attendance.length === 0 && <p className="text-sm text-ink-soft">No attendance recorded yet.</p>}
           </div>
+          {data.attendance.some((a: any) => a.note) && (
+            <ul className="divide-y divide-surface-line border-t border-surface-line">
+              {data.attendance.filter((a: any) => a.note).slice(0, 6).map((a: any) => (
+                <li key={a.date} className="flex justify-between gap-3 px-5 py-2 text-sm"><span>{fmtDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span><span className="text-ink-soft">{a.note}</span></li>
+              ))}
+            </ul>
+          )}
         </Card>
-        <div className="space-y-4">
-          <Card title="Guardians">
-            <ul className="divide-y divide-surface-line">
-              {data.guardians.map((g: any) => (
-                <li key={g.id} className="flex items-center justify-between px-5 py-3">
-                  <div><p className="text-sm font-medium">{g.fullName} {g.isPrimary && <Badge tone="brand">Primary</Badge>}</p><p className="text-xs capitalize text-ink-soft">{g.relationship}{g.hasPortal && ' · uses parent portal'}</p></div>
-                  <a href={`tel:${g.phone}`} className="rounded-lg p-2 text-ink-soft hover:bg-surface-sunken" aria-label={`Call ${g.fullName}`}><Phone className="h-4 w-4" /></a>
-                </li>
-              ))}
-            </ul>
-          </Card>
-          <Card title="Consent on record">
-            <ul className="divide-y divide-surface-line">
-              {data.consents.map((c: any) => (
-                <li key={c.purpose} className="flex items-center justify-between px-5 py-2 text-sm"><span>{PURPOSE[c.purpose] ?? c.purpose}</span><Badge tone={c.granted ? 'ok' : 'neutral'}>{c.granted ? 'Granted' : 'Declined'}</Badge></li>
-              ))}
-            </ul>
-          </Card>
-        </div>
-      </div>
+      )}
+
+      {tab === 'academics' && <ReportCardView studentId={data.id} compact />}
+
+      {tab === 'fees' && (
+        <Card title="Fees" action={<Link to={`/app/finance/learners/${data.id}`} className="text-xs font-medium text-brand">Full statement →</Link>}>
+          {fees.error ? <p className="px-5 py-6 text-sm text-ink-soft">Fee details are not available.</p> : !fees.data ? <div className="p-5"><Spinner /></div> : (
+            <div className="grid grid-cols-3 gap-3 p-5 text-center">
+              <div><p className="text-xs text-ink-soft">Billed</p><p className="text-lg font-semibold">{fmtMoney(fees.data.billed ?? fees.data.summary?.billed ?? 0)}</p></div>
+              <div><p className="text-xs text-ink-soft">Paid</p><p className="text-lg font-semibold text-growth">{fmtMoney(fees.data.paid ?? fees.data.summary?.paid ?? 0)}</p></div>
+              <div><p className="text-xs text-ink-soft">Balance</p><p className={clsx('text-lg font-semibold', (balance ?? 0) > 0 && 'text-bad')}>{fmtMoney(balance ?? 0)}</p></div>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {tab === 'campus' && <LearnerCampusPanel studentId={data.id} />}
+      {tab === 'calendar' && <PersonCalendarPanel studentId={data.id} />}
     </div>
   );
 }
@@ -558,7 +690,7 @@ export function StaffDetail() {
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="card p-4"><p className="text-xs text-ink-soft">Class teacher of</p><p className="mt-1 text-2xl font-semibold">{data.classTeacherOf.length}</p></div>
         <div className="card p-4"><p className="text-xs text-ink-soft">Learning areas taught</p><p className="mt-1 text-2xl font-semibold">{data.teaching.length}</p></div>
-        <div className="card p-4"><p className="text-xs text-ink-soft">Learners taught</p><p className="mt-1 text-2xl font-semibold">{data.learnersTaught}</p></div>
+        <div className="card p-4"><p className="text-xs text-ink-soft">Learners taught · lessons/week</p><p className="mt-1 text-2xl font-semibold">{data.learnersTaught} <span className="text-base font-normal text-ink-soft">· {data.lessonsPerWeek ?? 0}</span></p></div>
         <div className="card p-4"><p className="text-xs text-ink-soft">On time (last 30 days)</p><p className={clsx('mt-1 text-2xl font-semibold', summary?.onTime != null && summary.onTime < 80 && 'text-bad')}>{summary?.onTime != null ? `${summary.onTime}%` : '—'}</p></div>
       </div>
 
@@ -588,6 +720,7 @@ export function StaffDetail() {
               </ul>
             )}
           </Card>
+          <PersonCalendarPanel staffId={data.id} />
           <Card title="Clock-in history" subtitle="Last 30 recorded days">
             {data.attendance.length === 0 ? (
               <p className="px-5 py-6 text-sm text-ink-soft">No clock-ins recorded yet.</p>
@@ -614,6 +747,19 @@ export function StaffDetail() {
           </Card>
         </div>
         <div className="space-y-4">
+          <Card title="Leave this year" subtitle={data.leaveUsed?.length ? data.leaveUsed.map((l: any) => `${l.kind}: ${l.days} day${l.days === 1 ? '' : 's'}`).join(' · ') : 'No leave taken this year'}>
+            {data.leave?.length ? (
+              <ul className="divide-y divide-surface-line">
+                {data.leave.slice(0, 5).map((l: any) => (
+                  <li key={l.id} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                    <span className="min-w-0"><span className="font-medium capitalize">{l.kind}</span><span className="block truncate text-xs text-ink-soft">{fmtDate(l.startsOn)} – {fmtDate(l.endsOn)} · {l.days} day{l.days === 1 ? '' : 's'}</span></span>
+                    <Badge tone={l.status === 'approved' ? 'ok' : l.status === 'pending' ? 'warn' : 'neutral'}>{l.status}</Badge>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="px-5 py-4 text-sm text-ink-soft">No leave requests.</p>}
+          </Card>
+          <StaffCampusPanel staffId={data.id} />
           <Card title="Contact & employment">
             <dl className="divide-y divide-surface-line text-sm">
               {facts.map(([k, v]) => (
@@ -691,5 +837,20 @@ function EditStaff({ staff, onClose, onSaved }: { staff: any; onClose: () => voi
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={save}>Save changes</Button></div>
       </div>
     </Modal>
+  );
+}
+
+/** Small pill switch used for guardian permissions on the learner profile. */
+function GuardianToggle({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className={clsx('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold transition', on ? 'bg-growth-soft text-growth' : 'bg-red-50 text-red-700')}
+    >
+      <span className={clsx('h-2 w-2 rounded-full', on ? 'bg-growth' : 'bg-red-500')} />
+      {label}
+    </button>
   );
 }

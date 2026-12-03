@@ -5,6 +5,9 @@ import { AlertOctagon, AlertTriangle, ArrowUpRight, Check, ChevronDown, Info, Us
 import { clsx } from 'clsx';
 import { useApi } from '../../lib/hooks';
 import { FeeSummaryCard } from './Others';
+import { MyCalendarCard } from '../calendar';
+import { useTerms } from '../../lib/terms';
+import { AiBriefCard } from '../../components/Assistant';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtLongDate, fmtNum, greeting, pct, timeAgo } from '../../lib/format';
@@ -25,6 +28,7 @@ export interface Insight {
 
 export default function PrincipalDashboard() {
   const { me, can } = useAuth();
+  const t = useTerms();
   const { data, error, loading, reload } = useApi<any>('/dashboard/principal');
 
   if (error) return <ErrorState error={error} onRetry={reload} />;
@@ -46,7 +50,7 @@ export default function PrincipalDashboard() {
             <p className="body-6 mt-2 max-w-xl text-navy-400">
               {top.length
                 ? `${top.length} thing${top.length > 1 ? 's' : ''} need${top.length > 1 ? '' : 's'} your attention today. Everything else looks normal.`
-                : 'Nothing needs your attention right now. EduOS will flag anything unusual as registers come in.'}
+                : `Nothing needs your attention right now. EduOS will flag anything unusual as ${t.register}s come in.`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -66,18 +70,18 @@ export default function PrincipalDashboard() {
       {/* ── KPIs: each answers "is today normal?" */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
-          label="Learners present today"
+          label={`${t.Learners} present today`}
           icon={<GraduationCap className="h-4 w-4" />}
           value={rate == null ? '—' : `${rate}%`}
           tone={rate == null ? undefined : rate >= 92 ? 'ok' : rate >= 85 ? 'warn' : 'bad'}
-          sub={marked ? `${fmtNum(d.students.present + d.students.late)} of ${fmtNum(marked)} marked · ${d.students.late} late` : 'No registers yet today'}
+          sub={marked ? `${fmtNum(d.students.present + d.students.late)} of ${fmtNum(marked)} marked · ${d.students.late} late` : `No ${t.register}s yet today`}
         />
         <Stat
-          label="Registers taken"
+          label={`${t.register[0].toUpperCase() + t.register.slice(1)}s taken`}
           icon={<CalendarCheck2 className="h-4 w-4" />}
           value={`${d.students.registers}/${d.students.registersExpected}`}
           tone={d.students.registers < d.students.registersExpected ? 'warn' : 'ok'}
-          sub={d.students.registers < d.students.registersExpected ? `${d.students.registersExpected - d.students.registers} class(es) outstanding` : 'All classes accounted for'}
+          sub={d.students.registers < d.students.registersExpected ? `${d.students.registersExpected - d.students.registers} ${d.students.registersExpected - d.students.registers === 1 ? t.klass : t.classes} outstanding` : `All ${t.classes} accounted for`}
         />
         <Stat
           label="Staff clocked in"
@@ -86,8 +90,10 @@ export default function PrincipalDashboard() {
           tone={d.staff.pastClockInDeadline && d.staff.clocked_in < d.staff.total - d.staff.on_leave ? 'warn' : undefined}
           sub={`${d.staff.late} late · clock-in by ${d.staff.clockInBy.slice(0, 5)}`}
         />
-        <Stat label="Enrolment" icon={<Users className="h-4 w-4" />} value={fmtNum(d.counts.learners)} sub={`${d.counts.classes} classes · ${d.counts.teachers} teachers · ${pct(d.counts.girls, d.counts.learners) ?? 0}% girls`} />
+        <Stat label="Enrolment" icon={<Users className="h-4 w-4" />} value={fmtNum(d.counts.learners)} sub={`${d.counts.classes} ${t.classes} · ${d.counts.teachers} ${t.teachers} · ${pct(d.counts.girls, d.counts.learners) ?? 0}% girls`} />
       </div>
+
+      <AiBriefCard />
 
       {/* ── Three things requiring attention */}
       <section aria-labelledby="attn">
@@ -129,12 +135,12 @@ export default function PrincipalDashboard() {
             </ResponsiveContainer>
           </div>
           <div className="flex gap-4 border-t border-surface-line px-5 py-2.5 text-xs text-ink-soft">
-            <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-brand" /> Learners present</span>
+            <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-brand" /> {t.Learners} present</span>
             <span className="flex items-center gap-1.5"><span className="h-0.5 w-3 bg-sky-500" /> Staff clocked in</span>
           </div>
         </Card>
 
-        <Card className="lg:col-span-2" title="Which classes are below target today?" subtitle="Share of learners present, by class">
+        <Card className="lg:col-span-2" title={`Which ${t.classes} are below target today?`} subtitle={`Share of ${t.learners} present, by ${t.klass}`}>
           {d.byClass.length === 0 ? (
             <EmptyState title="No classes yet" action={<Link to="/app/classes"><Button size="sm">Create classes</Button></Link>} />
           ) : (
@@ -159,9 +165,9 @@ export default function PrincipalDashboard() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Absent today" subtitle={`${d.students.absent} learner${d.students.absent === 1 ? '' : 's'} marked absent`} action={<Link to="/app/attendance" className="text-xs font-medium text-brand">Attendance →</Link>}>
+        <Card title="Absent today" subtitle={`${d.students.absent} ${d.students.absent === 1 ? t.learner : t.learners} marked absent`} action={<Link to="/app/attendance" className="text-xs font-medium text-brand">Attendance →</Link>}>
           {d.absentToday.length === 0 ? (
-            <EmptyState title="No absences recorded yet" description="Absences appear as class registers come in." />
+            <EmptyState title="No absences recorded yet" description={`Absences appear as ${t.register}s come in.`} />
           ) : (
             <ul className="divide-y divide-surface-line">
               {d.absentToday.map((s: any) => (
@@ -180,6 +186,7 @@ export default function PrincipalDashboard() {
         </Card>
 
         <FeeSummaryCard compact />
+        <MyCalendarCard />
 
         <Card title="Announcements" action={<Link to="/app/announcements" className="text-xs font-medium text-brand">All →</Link>}>
           {d.announcements.length === 0 ? (

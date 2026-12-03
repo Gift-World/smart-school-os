@@ -37,6 +37,13 @@ a live command center. Teachers, parents and learners each get their own dashboa
 | Plan & billing page, plan changes, module gating (402) | ✅ tested |
 | Roles & permissions editor with lock-out protection | ✅ tested |
 | Insights: uncovered lessons, approvals waiting, learners below expectation, fees overdue | ✅ |
+| Sample institution per type (primary, comprehensive, CBE senior, 8-4-4, TVET, university), terminology per type | ✅ tested |
+| Charles super admin across all sample schools; institution-type switcher in demo mode | ✅ tested |
+| Campus: transport (driver trips, boarding SMS), meals & allergies, gate & pick-ups, sick bay, library | ✅ tested |
+| Calendar (personal + school events, .ics), My profile for every role, complete learner/staff profiles | ✅ tested |
+| Reports centre: attendance, punctuality, fees ageing, academics, enrolment (CSV + print) | ✅ tested |
+| AI assistant: built-in engine + optional Claude, permission-scoped, confirm-before-write, daily brief | ✅ tested (Claude path mocked) |
+| New landing page with product mock-ups and 3D hero; every app page fits a 375 px phone | ✅ |
 
 ## Highest-priority next work (recommended order)
 1. **Go live with integrations**: Daraja production approval and C2B URL registration, Africa's Talking
@@ -45,8 +52,8 @@ a live command center. Teachers, parents and learners each get their own dashboa
 3. **Subscription collection**: take EduOS plan payments (M-Pesa) and enforce grace periods.
 4. **Gaps in built modules**: payment reversals, bulk report-card printing, rubric editor UI,
    public holidays in leave, per-stage bell schedules.
-5. **Phase 5 AI assistant** over permission-scoped data, with every call audited.
-6. **Phase 6+**: transport, boarding, library, inventory, HR/payroll, admissions; higher education (Phase 7);
+5. **AI assistant, next steps**: streaming answers, a real Claude run with a school's consent, more write actions.
+6. **Phase 6+**: boarding, inventory, HR/payroll, admissions; deeper higher education (registration, GPA/transcripts) (Phase 7);
    offline PWA and native apps (Phase 8).
 
 ## Phases

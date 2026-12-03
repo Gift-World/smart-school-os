@@ -20,8 +20,9 @@ async function seedPlanPrices(tx: Tx) {
 }
 
 /**
- * A realistic outbox for Mwangaza over the past school days: absence alerts, a parents' day
- * reminder, a few fee reminders and one failed message. Nothing here was ever sent: every row
+ * A realistic outbox for a sample school over the past school days: absence alerts (not at a
+ * university, where students are adults), a parents' day reminder, a few fee reminders and one
+ * failed message. Nothing here was ever sent: every row
  * is "simulated" or "failed". Deterministic (no shared PRNG draws, so later seeds are unaffected).
  */
 export const seedMessaging: DemoSeed = async (tx, ctx) => {
@@ -35,7 +36,7 @@ export const seedMessaging: DemoSeed = async (tx, ctx) => {
     rows.push([A, 'sms', r.to, r.name, r.userId ?? null, r.template, r.body, r.status ?? 'simulated', 'simulated', r.error ?? null, r.entity ?? null, r.entityId ?? null, r.by ?? null, r.when, r.status === 'failed' ? null : r.when]);
 
   // Absence alerts for every past absence whose primary guardian consented to SMS.
-  const absences = (
+  const absences = ctx.type === 'university' ? [] : (
     await tx.query<any>(
       `select a.date, s.id as sid, s.first_name, g.full_name, g.phone, g.user_id, a.recorded_by
        from attendance_records a join students s on s.id = a.student_id

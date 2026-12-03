@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { clsx } from 'clsx';
 import {
   LayoutDashboard, CalendarCheck2, GraduationCap, School, Users, BookOpen, Megaphone, Settings, ScrollText, ShieldCheck,
-  Search, LogOut, ChevronsUpDown, Menu, X, Wallet, ClipboardList, CalendarClock, Check, Command, Network, Sun, Mail, Star,
+  Search, LogOut, UserRound, ChevronsUpDown, Menu, X, Wallet, ClipboardList, CalendarClock, Check, Command, Network, Sun, Mail, Star,
 } from './icons';
 import { useAuth } from '../lib/auth';
 import { api } from '../lib/api';
@@ -11,6 +11,7 @@ import { fmtDate } from '../lib/format';
 import { Avatar, Badge, Logo } from './ui';
 import { ViewAsMenu } from './DemoSwitcher';
 import { Assistant } from './Assistant';
+import { useTerms } from '../lib/terms';
 import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books } from '@phosphor-icons/react';
 
 interface NavItem { to: string; label: string; icon: ReactNode; perms?: string[]; end?: boolean }
@@ -82,7 +83,10 @@ const NAV: { group: string; items: NavItem[] }[] = [
 
 function useVisibleNav() {
   const { can } = useAuth();
-  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.perms || can(...i.perms)) })).filter((g) => g.items.length);
+  const t = useTerms();
+  // Page names follow the institution's words (Students / Cohorts at a university…).
+  const rename: Record<string, string> = { Learners: t.Learners, Classes: t.Classes, 'Register corrections': `${t.register[0].toUpperCase()}${t.register.slice(1)} corrections` };
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.perms || can(...i.perms)).map((i) => ({ ...i, label: rename[i.label] ?? i.label })) })).filter((g) => g.items.length);
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -204,6 +208,9 @@ function UserMenu() {
               <p className="truncate text-xs text-ink-soft">{me.user.email}</p>
             </div>
             <div className="my-1 h-px bg-surface-line" />
+            <Link to="/app/profile" onClick={() => setOpen(false)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-soft hover:bg-surface-sunken hover:text-ink">
+              <UserRound className="h-4 w-4" /> My profile & calendar
+            </Link>
             <button
               onClick={async () => {
                 await logout();
@@ -312,7 +319,7 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[272px_1fr]">
-      <aside className="sticky top-0 hidden h-screen bg-navy pt-4 lg:block">
+      <aside className="sticky top-0 hidden h-screen bg-navy pt-4 print:hidden lg:block">
         <Sidebar />
       </aside>
       {mobileOpen && (
@@ -327,18 +334,18 @@ export function AppShell() {
         </div>
       )}
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-surface-line bg-white/80 px-4 backdrop-blur-xl sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-surface-line bg-white/80 px-3 backdrop-blur-xl print:hidden sm:gap-3 sm:px-6">
           <button className="rounded-lg p-2 text-ink-soft hover:bg-navy/5 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>
-          <button onClick={() => setCmdOpen(true)} className="flex h-10 max-w-md flex-1 items-center gap-2 rounded-xl border border-surface-line bg-surface-sunken px-3 text-sm text-ink-faint transition duration-300 ease-out hover:border-brand/30 hover:bg-white">
+          <button onClick={() => setCmdOpen(true)} className="flex h-10 min-w-0 max-w-md flex-1 items-center gap-2 rounded-xl border border-surface-line bg-surface-sunken px-3 text-sm text-ink-faint transition duration-300 ease-out hover:border-brand/30 hover:bg-white">
             <Search className="h-4 w-4" />
             <span className="flex-1 truncate text-left">Search learners, pages…</span>
             <kbd className="caption-4 hidden items-center gap-0.5 rounded-md border border-surface-line bg-white px-2 sm:flex">
               <Command className="h-3 w-3" />K
             </kbd>
           </button>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ViewAsMenu />
             <UserMenu />
           </div>

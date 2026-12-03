@@ -2,15 +2,31 @@
  * Starter academic structures per institution type. These are *suggestions*
  * applied once during onboarding and fully editable afterwards. CBE learning areas
  * reflect the rationalised KICD structure as understood at build time; schools must
- * verify against current KICD curriculum designs.
+ * verify against current KICD curriculum designs, the KNQF / TVET CDACC occupational
+ * standards (TVET) and their senate-approved programmes (universities).
  */
 export type Stage = 'pre_primary' | 'lower_primary' | 'upper_primary' | 'junior' | 'senior' | 'secondary' | 'tertiary';
 export type InstitutionType = 'primary' | 'comprehensive' | 'junior' | 'senior' | 'secondary' | 'tvet' | 'college' | 'university';
 
+/** CBE Senior School pathways (Grade 10–12). */
+export type Pathway = 'STEM' | 'Social Sciences' | 'Arts & Sports Science';
+
+export interface PresetSubject {
+  name: string;
+  kind: 'learning_area' | 'subject' | 'unit' | 'course';
+  stages: Stage[];
+  /** Unit / course code, e.g. "CSC 211" (TVET and university). */
+  code?: string;
+  /** Senior School pathway an elective belongs to; core subjects have none. */
+  pathway?: Pathway;
+  /** Department, trade or school that usually offers it (TVET / university). */
+  department?: string;
+}
+
 export interface Preset {
   periodKind: 'term' | 'semester';
   levels: { name: string; stage: Stage }[];
-  subjects: { name: string; kind: 'learning_area' | 'subject' | 'unit' | 'course'; stages: Stage[] }[];
+  subjects: PresetSubject[];
   departments: string[];
 }
 
@@ -22,11 +38,13 @@ const LOWER = [1, 2, 3].map((g) => ({ name: `Grade ${g}`, stage: 'lower_primary'
 const UPPER = [4, 5, 6].map((g) => ({ name: `Grade ${g}`, stage: 'upper_primary' as const }));
 const JUNIOR = [7, 8, 9].map((g) => ({ name: `Grade ${g}`, stage: 'junior' as const }));
 const SENIOR = [10, 11, 12].map((g) => ({ name: `Grade ${g}`, stage: 'senior' as const }));
+const FORMS = [1, 2, 3, 4].map((f) => ({ name: `Form ${f}`, stage: 'secondary' as const }));
 
-const LA = (name: string, ...stages: Stage[]) => ({ name, kind: 'learning_area' as const, stages });
-const SUB = (name: string, ...stages: Stage[]) => ({ name, kind: 'subject' as const, stages });
+const LA = (name: string, ...stages: Stage[]): PresetSubject => ({ name, kind: 'learning_area', stages });
+const SUB = (name: string, ...stages: Stage[]): PresetSubject => ({ name, kind: 'subject', stages });
+const ELECTIVE = (name: string, pathway: Pathway): PresetSubject => ({ name, kind: 'subject', stages: ['senior'], pathway });
 
-const CBE_AREAS = [
+const CBE_AREAS: PresetSubject[] = [
   LA('Language Activities', 'pre_primary'),
   LA('Mathematical Activities', 'pre_primary'),
   LA('Environmental Activities', 'pre_primary', 'lower_primary'),
@@ -44,24 +62,94 @@ const CBE_AREAS = [
   LA('Integrated Science', 'junior'),
   LA('Pre-Technical Studies', 'junior'),
   LA('Creative Arts & Sports', 'junior'),
+  // Senior School core (every pathway)
   LA('Community Service Learning', 'senior'),
   LA('Physical Education', 'senior'),
-  SUB('Biology', 'senior'),
-  SUB('Chemistry', 'senior'),
-  SUB('Physics', 'senior'),
-  SUB('Computer Science', 'senior'),
-  SUB('History & Citizenship', 'senior'),
-  SUB('Geography', 'senior'),
-  SUB('Business Studies', 'senior'),
-  SUB('Literature in English', 'senior'),
-  SUB('Fine Arts', 'senior'),
-  SUB('Music & Dance', 'senior'),
-  SUB('Sports & Recreation', 'senior'),
+  // Senior School electives by pathway (learners take three)
+  ELECTIVE('Biology', 'STEM'),
+  ELECTIVE('Chemistry', 'STEM'),
+  ELECTIVE('Physics', 'STEM'),
+  ELECTIVE('Computer Science', 'STEM'),
+  ELECTIVE('Agriculture', 'STEM'),
+  ELECTIVE('History & Citizenship', 'Social Sciences'),
+  ELECTIVE('Geography', 'Social Sciences'),
+  ELECTIVE('Business Studies', 'Social Sciences'),
+  ELECTIVE('Christian Religious Education', 'Social Sciences'),
+  ELECTIVE('Literature in English', 'Social Sciences'),
+  ELECTIVE('Fine Arts', 'Arts & Sports Science'),
+  ELECTIVE('Music & Dance', 'Arts & Sports Science'),
+  ELECTIVE('Theatre & Film', 'Arts & Sports Science'),
+  ELECTIVE('Sports & Recreation', 'Arts & Sports Science'),
 ];
 
 const pick = (stages: Stage[]) => CBE_AREAS.filter((s) => s.stages.some((st) => stages.includes(st)));
 
 const K12_DEPARTMENTS = ['Languages', 'Mathematics', 'Sciences', 'Humanities', 'Creative Arts & Sports', 'Administration'];
+const SENIOR_DEPARTMENTS = ['Languages', 'Mathematics', 'Sciences', 'Technical & Applied Sciences', 'Humanities & Social Sciences', 'Creative Arts & Sports', 'Guidance & Counselling', 'Administration'];
+
+/** 8-4-4 (KCSE) subjects. Kenya is phasing 8-4-4 out as CBE reaches Senior School. */
+const KCSE_SUBJECTS = ['English', 'Kiswahili', 'Mathematics', 'Biology', 'Chemistry', 'Physics', 'History & Government', 'Geography', 'CRE', 'IRE', 'Business Studies', 'Agriculture', 'Home Science', 'Computer Studies'].map((n) =>
+  SUB(n, 'secondary'),
+);
+
+const U = (code: string, name: string, department: string, kind: 'unit' | 'course' = 'unit'): PresetSubject => ({ name, code, kind, stages: ['tertiary'], department });
+
+/** KNQF Level 4–6 programmes: common units plus a starter set of trade units per department. */
+const TVET_UNITS: PresetSubject[] = [
+  U('CMS 101', 'Communication Skills', 'Liberal Studies'),
+  U('ENT 102', 'Entrepreneurship', 'Liberal Studies'),
+  U('DLT 103', 'Digital Literacy', 'Liberal Studies'),
+  U('OSH 104', 'Occupational Safety & Health', 'Liberal Studies'),
+  U('ICT 601', 'Computer Networking', 'ICT'),
+  U('ICT 602', 'Database Management', 'ICT'),
+  U('ICT 603', 'Web Design & Development', 'ICT'),
+  U('ICT 604', 'Systems Analysis & Design', 'ICT'),
+  U('EEE 501', 'Electrical Installation Technology', 'Electrical & Electronic Engineering'),
+  U('EEE 502', 'Electrical Principles', 'Electrical & Electronic Engineering'),
+  U('EEE 503', 'Technical Drawing', 'Electrical & Electronic Engineering'),
+  U('EEE 504', 'Workshop Technology', 'Electrical & Electronic Engineering'),
+  U('BCE 501', 'Plumbing Technology', 'Building & Civil Engineering'),
+  U('BCE 502', 'Pipe Fitting & Installation', 'Building & Civil Engineering'),
+  U('BCE 503', 'Building Materials', 'Building & Civil Engineering'),
+  U('HOS 401', 'Food Production', 'Hospitality & Institutional Management'),
+  U('HOS 402', 'Food & Beverage Service', 'Hospitality & Institutional Management'),
+  U('HOS 403', 'Kitchen Hygiene & Safety', 'Hospitality & Institutional Management'),
+  U('BUS 601', 'Principles of Management', 'Business Studies'),
+  U('BUS 602', 'Financial Accounting', 'Business Studies'),
+  U('BUS 603', 'Business Law', 'Business Studies'),
+  U('BUS 604', 'Principles of Marketing', 'Business Studies'),
+];
+
+/** Starter course units for a university (common university units, computing and business). */
+const UNIVERSITY_UNITS: PresetSubject[] = [
+  U('UCU 101', 'Communication Skills', 'Common University Units', 'course'),
+  U('UCU 102', 'HIV/AIDS & Society', 'Common University Units', 'course'),
+  U('UCU 103', 'Entrepreneurship & Innovation', 'Common University Units', 'course'),
+  U('MAT 111', 'Calculus I', 'School of Computing & Informatics', 'course'),
+  U('CSC 111', 'Introduction to Programming', 'School of Computing & Informatics', 'course'),
+  U('CSC 112', 'Discrete Mathematics', 'School of Computing & Informatics', 'course'),
+  U('CSC 113', 'Computer Organisation', 'School of Computing & Informatics', 'course'),
+  U('CSC 211', 'Data Structures & Algorithms', 'School of Computing & Informatics', 'course'),
+  U('CSC 212', 'Object-Oriented Programming', 'School of Computing & Informatics', 'course'),
+  U('CSC 213', 'Database Systems', 'School of Computing & Informatics', 'course'),
+  U('STA 211', 'Probability & Statistics', 'School of Computing & Informatics', 'course'),
+  U('CSC 311', 'Operating Systems', 'School of Computing & Informatics', 'course'),
+  U('CSC 312', 'Computer Networks', 'School of Computing & Informatics', 'course'),
+  U('CSC 313', 'Software Engineering', 'School of Computing & Informatics', 'course'),
+  U('CSC 314', 'Mobile Application Development', 'School of Computing & Informatics', 'course'),
+  U('CSC 411', 'Artificial Intelligence', 'School of Computing & Informatics', 'course'),
+  U('CSC 412', 'Distributed Systems', 'School of Computing & Informatics', 'course'),
+  U('CSC 413', 'Information Security', 'School of Computing & Informatics', 'course'),
+  U('CSC 499', 'Final Year Project', 'School of Computing & Informatics', 'course'),
+  U('BCM 111', 'Principles of Accounting', 'School of Business & Economics', 'course'),
+  U('BCM 112', 'Microeconomics', 'School of Business & Economics', 'course'),
+  U('BCM 113', 'Business Mathematics', 'School of Business & Economics', 'course'),
+  U('BCM 114', 'Introduction to Management', 'School of Business & Economics', 'course'),
+  U('BCM 211', 'Financial Accounting', 'School of Business & Economics', 'course'),
+  U('BCM 212', 'Business Law', 'School of Business & Economics', 'course'),
+  U('BCM 213', 'Principles of Marketing', 'School of Business & Economics', 'course'),
+  U('BCM 214', 'Macroeconomics', 'School of Business & Economics', 'course'),
+];
 
 export function presetFor(type: InstitutionType): Preset {
   switch (type) {
@@ -72,30 +160,39 @@ export function presetFor(type: InstitutionType): Preset {
     case 'junior':
       return { periodKind: 'term', levels: JUNIOR, subjects: pick(['junior']), departments: K12_DEPARTMENTS };
     case 'senior':
-      return { periodKind: 'term', levels: SENIOR, subjects: pick(['senior']), departments: K12_DEPARTMENTS };
-    case 'secondary': {
-      const forms = [1, 2, 3, 4].map((f) => ({ name: `Form ${f}`, stage: 'secondary' as const }));
-      const subs = ['English', 'Kiswahili', 'Mathematics', 'Biology', 'Chemistry', 'Physics', 'History & Government', 'Geography', 'CRE', 'Business Studies', 'Agriculture', 'Computer Studies'].map((n) =>
-        SUB(n, 'secondary', 'senior'),
-      );
-      return { periodKind: 'term', levels: [...SENIOR, ...forms], subjects: subs, departments: K12_DEPARTMENTS };
-    }
+      return { periodKind: 'term', levels: SENIOR, subjects: pick(['senior']), departments: SENIOR_DEPARTMENTS };
+    case 'secondary':
+      // 8-4-4 (Form 1–4, KCSE). Being phased out as CBE learners reach Senior School.
+      return {
+        periodKind: 'term',
+        levels: FORMS,
+        subjects: KCSE_SUBJECTS,
+        departments: ['Languages', 'Mathematics', 'Sciences', 'Humanities', 'Technical & Applied Subjects', 'Guidance & Counselling', 'Administration'],
+      };
     case 'tvet':
     case 'college':
       return {
         periodKind: 'term',
-        levels: ['Level 4 (Artisan)', 'Level 5 (Certificate)', 'Level 6 (Diploma)'].map((name) => ({ name, stage: 'tertiary' as const })),
-        subjects: ['Communication Skills', 'Entrepreneurship', 'Digital Literacy', 'Occupational Safety & Health'].map((n) => ({ name: n, kind: 'unit' as const, stages: ['tertiary' as Stage] })),
-        departments: ['ICT', 'Business', 'Engineering', 'Hospitality', 'Administration'],
+        levels: ['Level 4 (Artisan)', 'Level 5 (Craft Certificate)', 'Level 6 (Diploma)'].map((name) => ({ name, stage: 'tertiary' as const })),
+        subjects: TVET_UNITS,
+        departments: ['ICT', 'Electrical & Electronic Engineering', 'Building & Civil Engineering', 'Hospitality & Institutional Management', 'Business Studies', 'Liberal Studies', 'Administration'],
       };
     case 'university':
       return {
         periodKind: 'semester',
         levels: [1, 2, 3, 4].map((y) => ({ name: `Year ${y}`, stage: 'tertiary' as const })),
-        subjects: ['Communication Skills', 'Introduction to Computing', 'HIV/AIDS & Society', 'Entrepreneurship'].map((n) => ({ name: n, kind: 'course' as const, stages: ['tertiary' as Stage] })),
-        departments: ['School of Business', 'School of Computing', 'School of Education', 'Registry'],
+        subjects: UNIVERSITY_UNITS,
+        departments: ['School of Computing & Informatics', 'School of Business & Economics', 'School of Education', 'Common University Units', 'Registry', 'Finance Office', 'Administration'],
       };
   }
+}
+
+/** Department kind for the departments table (schools and faculties vs offices). */
+export function departmentKind(name: string): 'academic' | 'administrative' | 'faculty' | 'school' {
+  if (/^School of /.test(name)) return 'school';
+  if (/^Faculty of /.test(name)) return 'faculty';
+  if (['Administration', 'Registry', 'Finance Office', 'Guidance & Counselling'].includes(name)) return 'administrative';
+  return 'academic';
 }
 
 /** Suggested calendar for a year. Editable: schools must align with the MoE/senate calendar. */

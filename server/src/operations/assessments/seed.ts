@@ -39,10 +39,27 @@ const PORTFOLIO: Record<string, [string, string][]> = {
   'Agriculture & Nutrition': [['Kitchen garden', 'Planted sukuma wiki and recorded growth weekly.']],
 };
 
-/** Demo results: most learners ME, some EE/AE, a few BE, consistent per learner. */
+/** CBE institutions get rubric-based observations, tasks and projects; the others get scored tests. */
+const CBE_TYPES = new Set(['primary', 'comprehensive', 'junior', 'senior']);
+
+/** Score-based assessment plans (8-4-4, TVET, university): [kind, title, max score, weeks ago]. */
+const SCORED: Record<string, [kind: 'written_test' | 'project' | 'summative', title: string, max: number, weeksAgo: number][]> = {
+  secondary: [['written_test', 'Opener exam', 50, 6], ['written_test', 'Mid-term exam', 100, 3], ['summative', 'End of term exam', 100, 0]],
+  tvet: [['written_test', 'Theory CAT', 30, 5], ['project', 'Practical assessment', 50, 3], ['summative', 'End of term exam', 100, 0]],
+  college: [['written_test', 'CAT 1', 30, 5], ['written_test', 'CAT 2', 30, 2], ['summative', 'End of term exam', 100, 0]],
+  university: [['written_test', 'CAT 1', 30, 5], ['written_test', 'CAT 2', 30, 2], ['summative', 'End of semester examination', 70, 0]],
+};
+
+/**
+ * Demo results: most learners ME, some EE/AE, a few BE, consistent per learner. CBE schools
+ * get observations, tasks, projects and an end-of-term assessment on the CBE rubric; 8-4-4,
+ * TVET and university get scored CATs and exams (levels derived from the percentage).
+ */
 export const seedAssessments: DemoSeed = async (tx, ctx) => {
   const inst = ctx.institutionId;
   const R = ctx.rand;
+  const cbe = CBE_TYPES.has(ctx.type);
+  const scored = SCORED[ctx.type] ?? SCORED.secondary;
   const gauss = () => (R() + R() + R() - 1.5) / 0.5; // ~N(0,1)
   await insertDefaultRubrics(tx, inst);
   const rr = (await tx.query<any>(`select id, name, scale, levels, max_points from rubrics where institution_id = $1 and scale = 'cbe4'`, [inst])).rows[0];
@@ -50,8 +67,8 @@ export const seedAssessments: DemoSeed = async (tx, ctx) => {
   await insertSuggestedStrands(tx, inst);
   const strands = (await tx.query<{ id: string; subject_id: string; parent_id: string | null; name: string }>(`select id, subject_id, parent_id, name from strands where institution_id = $1 order by sort_order`, [inst])).rows;
   const pairs = (
-    await tx.query<{ class_id: string; subject_id: string; name: string; teacher_id: string | null }>(
-      `select cs.class_id, cs.subject_id, s.name, cs.teacher_id from class_subjects cs join subjects s on s.id = cs.subject_id where cs.institution_id = $1 order by s.name`,
+    await tx.query<{ class_id: string; subject_id: string; name: string; code: string | null; teacher_id: string | null }>(
+      `select cs.class_id, cs.subject_id, s.name, s.code, cs.teacher_id from class_subjects cs join subjects s on s.id = cs.subject_id where cs.institution_id = $1 order by s.name`,
       [inst],
     )
   ).rows;
@@ -65,8 +82,8 @@ export const seedAssessments: DemoSeed = async (tx, ctx) => {
     const r = R();
     ability.set(s.id, r < 0.1 ? 3.65 : r < 0.2 ? 1.95 : 3.05 + gauss() * 0.18);
   }
-  ability.set(zawadi, 3.45);
-  ability.set(baraka, 2.95);
+  if (zawadi) ability.set(zawadi, 3.45);
+  if (baraka) ability.set(baraka, 2.95);
   const subjOffset = new Map<string, number>();
   const offsetFor = (sid: string, subj: string) => {
     const k = `${sid}:${subj}`;
@@ -86,7 +103,10 @@ export const seedAssessments: DemoSeed = async (tx, ctx) => {
   const assessmentRows: unknown[][] = [];
   const resultRows: unknown[][] = [];
   const kinds = ['observation', 'formative', 'written_test', 'project', 'formative', 'summative'] as const;
-  let partialDone = false;
+  // The latest assessment in one of the demo teacher's classes is part-recorded (pending demo):
+  // Grade 8 Blue English in Mwangaza, the demo teacher's first allocation elsewhere.
+  const partialPair = pairs.find((p) => !!maryStaff && p.teacher_id === maryStaff && className.get(p.class_id) === 'Grade 8 Blue' && p.name === 'English') ??
+    pairs.find((p) => !!maryStaff && p.teacher_id === maryStaff && (studentsByClass.get(p.class_id)?.length ?? 0) > 6);
   for (const p of pairs) {
     const cname = className.get(p.class_id)!;
     const learners = studentsByClass.get(p.class_id) ?? [];
@@ -97,7 +117,30 @@ export const seedAssessments: DemoSeed = async (tx, ctx) => {
     const isMary = !!maryStaff && p.teacher_id === maryStaff;
     const createdBy = isMary ? ctx.users.teacher : null;
     const tops = strands.filter((s) => s.subject_id === p.subject_id && !s.parent_id);
-    const n = 4 + Math.floor(R() * 3);
+    if (!cbe) {
+      // Scored CATs and exams; a few units have no exam marks yet.
+      for (const [k, [kind, label, maxScore, weeksAgo]] of scored.entries()) {
+        const last = k === scored.length - 1;
+        if (last && p !== partialPair && R() < 0.25) continue;
+        const date = schoolDay(addDays(ctx.today, -weeksAgo * 7 - Math.floor(R() * 3)));
+        const id = randomUUID();
+        assessmentRows.push([id, inst, p.class_id, p.subject_id, ctx.periodId, rubric.id, null, null, kind, `${p.code ? `${p.code} ` : ''}${p.name}: ${label}`, date, maxScore, createdBy]);
+        const partial = last && p === partialPair;
+        let count = 0;
+        for (const sid of learners) {
+          if (partial && !ctx.parentChildren.includes(sid) && count >= Math.ceil(learners.length * 0.6)) continue;
+          count++;
+          const v = (ability.get(sid) ?? 2.9) + offsetFor(sid, p.subject_id) + gauss() * 0.4;
+          const pts = Math.max(1, Math.min(4, Math.round(v)));
+          const band = { 4: [76, 96], 3: [52, 74], 2: [30, 49], 1: [10, 28] }[pts as 1 | 2 | 3 | 4];
+          const score = Math.round(((band[0] + R() * (band[1] - band[0])) * maxScore) / 100);
+          const l = levelForScore(rubric, score, maxScore);
+          resultRows.push([inst, id, sid, l.code, l.points, score, R() < 0.06 ? COMMENTS[l.code as Band][Math.floor(R() * COMMENTS[l.code as Band].length)] : null, createdBy, `${date}T12:00:00Z`]);
+        }
+      }
+      continue;
+    }
+    const n = (ctx.type === 'comprehensive' ? 4 : 2) + Math.floor(R() * 3);
     for (let k = 0; k < n; k++) {
       const kind = k === n - 1 ? 'summative' : kinds[k % (kinds.length - 1)];
       const span = stale ? 22 : 40;
@@ -111,10 +154,8 @@ export const seedAssessments: DemoSeed = async (tx, ctx) => {
       const id = randomUUID();
       assessmentRows.push([id, inst, p.class_id, p.subject_id, ctx.periodId, rubric.id, kind === 'summative' ? null : (strand?.id ?? null), kind === 'summative' ? null : (sub?.id ?? null), kind, title, date, maxScore, createdBy]);
 
-      // The latest assessment in Mary's Grade 8 Blue English is part-recorded (pending demo).
       const last = k === n - 1;
-      const partial = last && isMary && cname === 'Grade 8 Blue' && p.name === 'English' && !partialDone;
-      if (partial) partialDone = true;
+      const partial = last && p === partialPair;
       let count = 0;
       for (const sid of learners) {
         const pc = ctx.parentChildren.includes(sid);
@@ -149,6 +190,7 @@ export const seedAssessments: DemoSeed = async (tx, ctx) => {
       portfolioRows.push([inst, sid, p.subject_id, ctx.periodId, title, note, schoolDay(addDays(ctx.today, -Math.floor(3 + R() * 35))), p.teacher_id === maryStaff ? ctx.users.teacher : ctx.users.deputy]);
     }
   };
+  if (!cbe) return;
   for (const sid of ctx.parentChildren) addEvidence(sid, ctx.students.find((s) => s.id === sid)!.classId, 4);
   for (const s of ctx.students) if (!ctx.parentChildren.includes(s.id) && R() < 0.12) addEvidence(s.id, s.classId, 1);
   await insertMany(tx, 'portfolio_items', ['institution_id', 'student_id', 'subject_id', 'period_id', 'title', 'note', 'evidence_date', 'added_by'], portfolioRows);

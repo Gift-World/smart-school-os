@@ -13,6 +13,34 @@ export function slugify(name: string) {
   );
 }
 
+type RoleNames = Partial<Record<string, string>>;
+const SCHOOL_K12: RoleNames = { principal: 'Principal', deputy: 'Deputy Principal', student: 'Student' };
+/** Role display names that fit each institution type. Role keys never change. */
+const ROLE_NAMES: Partial<Record<InstitutionType, RoleNames>> = {
+  primary: { principal: 'Headteacher', deputy: 'Deputy Headteacher', student: 'Learner' },
+  junior: { principal: 'Principal / Headteacher', deputy: 'Deputy Principal', student: 'Learner' },
+  senior: { ...SCHOOL_K12, owner: 'Owner / Board of Management' },
+  secondary: { ...SCHOOL_K12, owner: 'Owner / Board of Management' },
+  tvet: {
+    owner: 'Owner / Governing Council', principal: 'Principal', deputy: 'Deputy Principal (Academics)', teacher: 'Trainer', finance: 'Finance Officer',
+    registrar: 'Registrar', nurse: 'Institute Nurse', security: 'Security / Gate', student: 'Trainee', parent: 'Parent / Sponsor',
+  },
+  college: {
+    owner: 'Owner / Governing Council', principal: 'Principal', deputy: 'Deputy Principal (Academics)', teacher: 'Lecturer', finance: 'Finance Officer',
+    nurse: 'College Nurse', student: 'Student', parent: 'Parent / Sponsor',
+  },
+  university: {
+    owner: 'University Council / Owner', principal: 'Vice-Chancellor', deputy: 'Deputy Vice-Chancellor / Dean', teacher: 'Lecturer', finance: 'Finance Officer',
+    hr: 'Human Resources', registrar: 'Academic Registrar', driver: 'University Driver', cook: 'Catering Staff', security: 'Campus Security',
+    nurse: 'Health Centre Nurse', librarian: 'University Librarian', student: 'Student', parent: 'Sponsor / Guardian',
+  },
+};
+
+/** The display name for a system role in an institution of this type (comprehensive keeps the defaults). */
+export function roleNameFor(type: InstitutionType, key: string, fallback: string) {
+  return ROLE_NAMES[type]?.[key] ?? fallback;
+}
+
 /**
  * Creates an institution with its system roles, default attendance policy and a
  * trial subscription. Runs in system context (the tenant does not exist yet).
@@ -41,7 +69,7 @@ export async function createInstitution(
     const row = (
       await tx.query<{ id: string }>(
         `insert into roles (institution_id, key, name, dashboard, permissions, is_system) values ($1,$2,$3,$4,$5,true) returning id`,
-        [inst.id, r.key, r.name, r.dashboard, r.permissions],
+        [inst.id, r.key, roleNameFor(input.type, r.key, r.name), r.dashboard, r.permissions],
       )
     ).rows[0];
     roleIds[r.key] = row.id;

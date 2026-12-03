@@ -5,6 +5,8 @@ import { CalendarCheck2, CheckCircle2, Clock, LogIn, QrCode, School, Megaphone, 
 import { useApi } from '../../lib/hooks';
 import { TodayTimetableCard } from '../timetable';
 import { ParentFeesPanel } from '../finance';
+import { MyCalendarCard } from '../calendar';
+import { CampusDutyCards, ParentCampusCard } from '../campus';
 import { ReportCardView } from '../assessments';
 import { fmtMoney } from '../../lib/format';
 import { api } from '../../lib/api';
@@ -94,6 +96,7 @@ export function TeacherDashboard() {
       </div>
       <ClockCard />
       <TodayTimetableCard />
+      <MyCalendarCard />
       {pending.length > 0 && (
         <Alert tone="warn" title={`Register due for ${pending.map((c: any) => c.name).join(', ')}`}>
           Take your class register so guardians of absent learners can be informed.{' '}
@@ -206,7 +209,9 @@ export function StaffDashboard() {
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{greeting()}, {me?.user?.fullName.split(' ')[0]}</h1>
       </div>
       <ClockCard />
+      <CampusDutyCards />
       {can('finance.view') && <FeeSummaryCard />}
+      <MyCalendarCard />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Announcements">{ann.data ? <AnnouncementList items={ann.data.slice(0, 6)} /> : <Spinner />}</Card>
         <Card title="Your tools">
@@ -311,6 +316,7 @@ export function StudentDashboard() {
         </ul>
       </Card>
       <ReportCardView studentId={s.id} compact />
+      <MyCalendarCard />
       <Card title="Announcements"><AnnouncementList items={data.announcements} /></Card>
     </div>
   );
@@ -369,8 +375,10 @@ export function ParentDashboard() {
           {c.classTeacherPhone && <a href={`tel:${c.classTeacherPhone}`}><Button size="sm" variant="secondary"><Phone className="h-3.5 w-3.5" /> Call</Button></a>}
         </div>
       </Card>
+      <ParentCampusCard key={`campus-${c.id}`} studentId={c.id} />
       <ParentFeesPanel key={`fees-${c.id}`} studentId={c.id} studentName={c.firstName} />
       <ReportCardView key={`rc-${c.id}`} studentId={c.id} compact />
+      <MyCalendarCard />
       <Card title="School announcements"><AnnouncementList items={data.announcements} /></Card>
     </div>
   );

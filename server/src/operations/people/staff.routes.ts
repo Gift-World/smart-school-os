@@ -130,7 +130,24 @@ staffRoutes.get('/staff/:id', async (c) => {
         [id],
       )
     ).rows[0].n;
-    return { ...s, roles, classTeacherOf, teaching, attendance, learnersTaught, canEdit: can(auth, 'staff.manage') };
+    const leave = (
+      await tx.query(
+        `select id, kind, starts_on as "startsOn", ends_on as "endsOn", working_days as days, status, reason from leave_requests
+         where staff_id = $1 order by starts_on desc limit 8`,
+        [id],
+      )
+    ).rows;
+    const leaveUsed = (
+      await tx.query(
+        `select kind, sum(working_days)::int as days from leave_requests where staff_id = $1 and status = 'approved'
+           and extract(year from starts_on) = extract(year from current_date) group by kind order by kind`,
+        [id],
+      )
+    ).rows;
+    const lessons = (
+      await tx.query<{ n: number }>(`select count(*)::int as n from timetable_slots where teacher_id = $1`, [id])
+    ).rows[0].n;
+    return { ...s, roles, classTeacherOf, teaching, attendance, learnersTaught, leave, leaveUsed, lessonsPerWeek: lessons, canEdit: can(auth, 'staff.manage') };
   });
   return c.json(data);
 });

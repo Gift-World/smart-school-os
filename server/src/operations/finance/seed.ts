@@ -4,16 +4,28 @@ import { clock } from '../../core/lib/time.js';
 import { formatDocNo } from './ledger.js';
 import { insertRows } from './util.js';
 
-/** Term fees per stage for a Nairobi comprehensive day school (KES). */
+/** Term fees per stage for a Nairobi comprehensive / private primary day school (KES). */
 const FEES: Record<string, [string, number][]> = {
   pre_primary: [['Tuition', 18500], ['Lunch programme', 6500], ['Activity & clubs', 1500], ['Learning materials', 1200]],
   lower_primary: [['Tuition', 21000], ['Lunch programme', 6500], ['Activity & clubs', 1800], ['ICT & digital literacy', 1500]],
   upper_primary: [['Tuition', 24500], ['Lunch programme', 7000], ['Activity & clubs', 2000], ['ICT & digital literacy', 2000]],
   junior: [['Tuition', 28500], ['Lunch programme', 7500], ['Activity & clubs', 2500], ['Science lab & ICT', 3000], ['Assessment materials', 1200]],
-  senior: [['Tuition', 32000], ['Lunch programme', 8000], ['Activity & clubs', 2500], ['Science lab & ICT', 3500], ['Assessment materials', 1500]],
+  // Public boarding Senior School (CBE) and 8-4-4 secondary: per term, after government capitation.
+  senior: [['Boarding & meals', 12000], ['Tuition top-up', 3500], ['Activity & games', 1500], ['Science labs & ICT', 2000], ['Medical cover', 800], ['Development levy', 1700]],
+  secondary: [['Boarding & meals', 11000], ['Tuition top-up', 3000], ['Activity & games', 1500], ['Laboratory & ICT', 1800], ['Medical cover', 800], ['Development & maintenance', 1900]],
 };
+/** Per term at a public TVET institute (KES). */
+const TVET_FEES: [string, number][] = [['Tuition', 18000], ['Workshop & practical materials', 4500], ['Assessment & certification (CDACC)', 3000], ['Student activity', 800], ['Medical & insurance', 1200]];
+/** Per semester at a university (KES, self-sponsored rates); first years also pay registration. */
+const UNIVERSITY_FEES: [string, number][] = [['Tuition', 52500], ['Library & ICT', 3500], ['Examination', 3000], ['Students’ association', 1000], ['Medical services', 2500]];
 
-/** Demo fees for Mwangaza: Term 3 structures, invoices, payments, expenses and two unmatched Paybill payments. */
+function feesFor(type: string, stage: string, levelName: string): [string, number][] {
+  if (type === 'university') return levelName === 'Year 1' ? [...UNIVERSITY_FEES, ['Registration & student ID', 2500]] : UNIVERSITY_FEES;
+  if (type === 'tvet' || type === 'college') return TVET_FEES;
+  return FEES[stage] ?? FEES.upper_primary;
+}
+
+/** Demo fees for a sample school: current term / semester structures, invoices, payments, expenses and two unmatched Paybill payments. */
 export const seedFinance: DemoSeed = async (tx, ctx) => {
   const R = ctx.rand;
   const I = ctx.institutionId;
@@ -25,7 +37,7 @@ export const seedFinance: DemoSeed = async (tx, ctx) => {
   // ── Fee structures per level
   const structByLevel: Record<string, { id: string; name: string; items: [string, number][]; total: number }> = {};
   for (const [levelName, lvl] of Object.entries(ctx.levels)) {
-    const items = FEES[lvl.stage] ?? FEES.upper_primary;
+    const items = feesFor(ctx.type, lvl.stage, levelName);
     const name = `${levelName} · ${period.name} ${year}`;
     const id = (
       await tx.query<{ id: string }>(
@@ -106,18 +118,25 @@ export const seedFinance: DemoSeed = async (tx, ctx) => {
     }),
   );
 
-  // ── Expenses
+  // ── Expenses (Mwangaza's list; scaled and reworded for bigger or tertiary institutions)
+  const inst = (await tx.query<{ region: string | null }>(`select region from institutions where id = $1`, [I])).rows[0];
+  const region = inst?.region ?? 'Nairobi';
+  const tertiary = ctx.type === 'university' || ctx.type === 'tvet' || ctx.type === 'college';
+  const scale = ctx.type === 'university' ? 3 : tertiary ? 1.8 : ctx.type === 'senior' || ctx.type === 'secondary' ? 1.6 : ctx.type === 'primary' ? 0.85 : 1;
+  const amt = (n: number) => (scale === 1 ? n : Math.round((n * scale) / 50) * 50);
   const ex: [string, string, number, string, string | null][] = [
-    ['Utilities', 'Kenya Power (KPLC)', 48600, 'bank', 'Electricity, Term 3'],
-    ['Utilities', 'Nairobi City Water', 12400, 'bank', null],
-    ['Food & catering', 'Wakulima Fresh Produce', 86500, 'mpesa', 'Vegetables and fruit, 2 weeks'],
-    ['Food & catering', 'Unga Millers Ltd', 64200, 'bank', 'Maize flour, rice, beans'],
-    ['Transport & fuel', 'Rubis Ngong Road', 38000, 'mpesa', 'School bus fuel'],
-    ['Stationery & printing', 'Text Book Centre', 27350, 'cheque', 'Exercise books and assessment printing'],
-    ['ICT & internet', 'Safaricom Fibre', 9999, 'mpesa', 'Monthly fibre'],
-    ['Repairs & maintenance', 'Juma Fundi Works', 18500, 'cash', 'Classroom door and window repairs'],
-    ['Cleaning & sanitation', 'Usafi Supplies', 11200, 'mpesa', null],
+    ['Utilities', 'Kenya Power (KPLC)', amt(48600), 'bank', `Electricity, ${period.name}`],
+    ['Utilities', region === 'Nairobi' ? 'Nairobi City Water' : `${region} Water & Sanitation Co.`, amt(12400), 'bank', null],
+    ['Food & catering', 'Wakulima Fresh Produce', amt(86500), 'mpesa', 'Vegetables and fruit, 2 weeks'],
+    ['Food & catering', 'Unga Millers Ltd', amt(64200), 'bank', 'Maize flour, rice, beans'],
+    ['Transport & fuel', region === 'Nairobi' ? 'Rubis Ngong Road' : `Rubis ${region}`, amt(38000), 'mpesa', ctx.type === 'university' ? 'Shuttle and field-trip bus fuel' : 'School bus fuel'],
+    ['Stationery & printing', 'Text Book Centre', amt(27350), 'cheque', tertiary ? 'Examination papers and printing' : 'Exercise books and assessment printing'],
+    ['ICT & internet', 'Safaricom Fibre', amt(9999), 'mpesa', 'Monthly fibre'],
+    ['Repairs & maintenance', 'Juma Fundi Works', amt(18500), 'cash', tertiary ? 'Workshop and lecture hall repairs' : 'Classroom door and window repairs'],
+    ['Cleaning & sanitation', 'Usafi Supplies', amt(11200), 'mpesa', null],
   ];
+  if (ctx.type === 'tvet' || ctx.type === 'college') ex.push(['Teaching materials', 'Mjengo Hardware & Electricals', 73400, 'bank', 'Workshop consumables: cables, pipes, fittings']);
+  if (ctx.type === 'senior' || ctx.type === 'secondary') ex.push(['Teaching materials', 'Kenya Laboratory Supplies', 41800, 'bank', 'Chemistry and Biology reagents']);
   await insertRows(
     tx,
     'expenses',

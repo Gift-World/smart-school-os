@@ -68,12 +68,26 @@ export const DEFAULT_LOADS: Record<string, Record<string, number>> = {
   lower_primary: { English: 5, Kiswahili: 4, 'Indigenous Language': 2, Mathematics: 5, 'Religious Education': 3, 'Environmental Activities': 4, 'Creative Activities': 7 },
   upper_primary: { English: 5, Kiswahili: 4, Mathematics: 5, 'Religious Education': 3, 'Science & Technology': 4, 'Agriculture & Nutrition': 4, 'Social Studies': 3, 'Creative Arts': 6 },
   junior: { English: 5, Kiswahili: 4, Mathematics: 5, 'Integrated Science': 5, 'Pre-Technical Studies': 4, 'Agriculture & Nutrition': 4, 'Social Studies': 3, 'Religious Education': 3, 'Creative Arts & Sports': 5 },
-  senior: { English: 5, Kiswahili: 4, Mathematics: 5, 'Community Service Learning': 2, 'Physical Education': 2 },
+  // CBE Senior School: five core subjects plus three pathway electives (6 lessons each).
+  senior: {
+    English: 5, Kiswahili: 4, Mathematics: 5, 'Community Service Learning': 2, 'Physical Education': 2,
+    Biology: 6, Chemistry: 6, Physics: 6, 'Computer Science': 6, Agriculture: 6, 'History & Citizenship': 6, Geography: 6, 'Business Studies': 6,
+    'Christian Religious Education': 6, 'Literature in English': 6, 'Fine Arts': 6, 'Music & Dance': 6, 'Theatre & Film': 6, 'Sports & Recreation': 6,
+  },
+  // 8-4-4 (KCSE): Forms 1–2 take most subjects; Forms 3–4 drop to 7–8.
+  secondary: {
+    English: 5, Kiswahili: 4, Mathematics: 5, Biology: 3, Chemistry: 3, Physics: 3, 'History & Government': 3, Geography: 3, CRE: 3, IRE: 3,
+    'Business Studies': 3, Agriculture: 3, 'Home Science': 3, 'Computer Studies': 3,
+  },
+  // TVET and university: one period is a two-hour session; common units meet once a week.
+  tertiary: { 'Communication Skills': 1, Entrepreneurship: 1, 'Digital Literacy': 1, 'Occupational Safety & Health': 1, 'HIV/AIDS & Society': 1, 'Entrepreneurship & Innovation': 1 },
 };
 export const FALLBACK_LOAD = 4;
+/** Fallback per stage when a subject has no default of its own (tertiary units: two sessions a week). */
+export const STAGE_FALLBACK_LOAD: Record<string, number> = { tertiary: 2 };
 
 export function defaultLoad(stage: string, subjectName: string) {
-  return DEFAULT_LOADS[stage]?.[subjectName] ?? FALLBACK_LOAD;
+  return DEFAULT_LOADS[stage]?.[subjectName] ?? STAGE_FALLBACK_LOAD[stage] ?? FALLBACK_LOAD;
 }
 
 /** Effective lessons per week: school overrides first, then the defaults. Keyed `${stage}|${subjectId}`. */

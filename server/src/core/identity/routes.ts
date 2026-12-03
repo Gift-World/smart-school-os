@@ -246,12 +246,15 @@ authRoutes.post('/demo/login', async (c) => {
   await withSystem(async (tx) => {
     let { userId, institutionId, roleId } = input;
     if (!userId) {
-      // Default: the principal of the best-populated demo school.
+      // Default: Charles (the overall admin) if the demo has him, otherwise the principal of
+      // the best-populated demo school. Either way, the busiest school first.
       const d = (
         await tx.query<any>(
           `select m.user_id, m.institution_id, m.role_id from memberships m join roles r on r.id = m.role_id join institutions i on i.id = m.institution_id
+           join users u on u.id = m.user_id
            where r.key = 'principal' and m.status = 'active' and i.status = 'active'
-           order by (select count(*) from memberships m2 where m2.institution_id = m.institution_id) desc, i.created_at limit 1`,
+           order by (lower(u.email) = 'charles@eduos.test') desc,
+             (select count(*) from memberships m2 where m2.institution_id = m.institution_id) desc, i.created_at limit 1`,
         )
       ).rows[0];
       if (!d) throw new HttpError(404, 'No demo accounts. Run npm run db:reset to load the demo schools.');

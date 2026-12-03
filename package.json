@@ -14,7 +14,9 @@
     "db:migrate": "tsx --env-file-if-exists=.env server/src/core/db/migrate.ts",
     "start": "tsx server/src/index.ts",
     "test": "node --import tsx --test --test-concurrency=1 server/tests/*.test.ts",
-    "db:export-sql": "tsx server/src/core/db/export-sql.ts"
+    "db:export-sql": "tsx server/src/core/db/export-sql.ts",
+    "dev:local": "node scripts/dev-local.mjs",
+    "db:load-demo": "tsx --env-file-if-exists=.env server/src/core/db/load-remote.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

@@ -7,6 +7,16 @@
 }
 
 @layer base {
+  /* Grid columns may shrink below their content's width, so wide tables scroll inside
+     their own card instead of pushing the whole page sideways on phones. */
+  .grid > * {
+    min-width: 0;
+  }
+  /* Safety net: floating buttons and toasts must never make a phone page scroll sideways. */
+  html,
+  body {
+    overflow-x: clip;
+  }
   html { -webkit-font-smoothing: antialiased; }
   body { @apply bg-surface-sunken text-ink; }
   h1, h2, h3, h4 { text-wrap: balance; }
