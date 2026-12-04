@@ -283,6 +283,38 @@ export async function buildCalendar(auth: TenantAuth, sub: Subject, from: string
         : { id: `fee:${f.id}`, source: 'fee', kind: 'fee', title: `Fees due for ${String(f.child).split(' ')[0]}`, start: f.date, end: f.date, allDay: true, startTime: null, endTime: null, location: null, detail: f.balance > 0 ? `${f.name} · balance ${Math.round(f.balance).toLocaleString('en-KE')}` : `${f.name} · fully paid` },
     );
 
+  // Homework due dates and published exam papers (teacher: work they set + invigilation; learner/parent: their classes).
+  if (sub.staffId || sub.classIds.length) {
+    const [homework, papers] = await Promise.all([
+      all(
+        `select h.id, h.title, h.kind, h.due_on::text as date, to_char(h.due_time, 'HH24:MI') as "dueTime", c.name as "className", s.name as "subjectName"
+         from homework h join classes c on c.id = h.class_id join subjects s on s.id = h.subject_id
+         where h.due_on between $1 and $2 and ((h.teacher_id = $3::uuid) or h.class_id = any($4::uuid[])) order by h.due_on`,
+        [from, to, sub.staffId, sub.classIds],
+      ).catch(() => []),
+      all(
+        `select p.id, p.date::text as date, to_char(p.starts_at, 'HH24:MI') as "startsAt", to_char(p.ends_at, 'HH24:MI') as "endsAt", p.room,
+           s.name as "subjectName", c.name as "className", es.name as "sessionName",
+           exists (select 1 from exam_invigilators iv where iv.paper_id = p.id and iv.staff_id = $3::uuid) as invigilating
+         from exam_papers p join exam_sessions es on es.id = p.session_id and es.status = 'published'
+         join subjects s on s.id = p.subject_id join classes c on c.id = p.class_id
+         where p.date between $1 and $2 and (p.class_id = any($4::uuid[]) or exists (select 1 from exam_invigilators iv where iv.paper_id = p.id and iv.staff_id = $3::uuid))
+         order by p.date, p.starts_at`,
+        [from, to, sub.staffId, sub.classIds],
+      ).catch(() => []),
+    ]);
+    for (const h of homework as any[])
+      items.push({
+        id: `homework:${h.id}`, source: 'assessment', kind: 'assessment', title: `Due: ${h.subjectName} ${String(h.kind)}`, start: h.date, end: h.date, allDay: !h.dueTime,
+        startTime: h.dueTime ?? null, endTime: null, location: null, detail: `${h.title} · ${h.className}`,
+      });
+    for (const p of papers as any[])
+      items.push({
+        id: `exam:${p.id}`, source: 'assessment', kind: 'exam', title: p.invigilating ? `Invigilate: ${p.subjectName}` : `Exam: ${p.subjectName}`, start: p.date, end: p.date, allDay: false,
+        startTime: p.startsAt, endTime: p.endsAt, location: p.room ?? null, detail: `${p.sessionName} · ${p.className}`,
+      });
+  }
+
   items.sort((a, b) => a.start.localeCompare(b.start) || Number(b.allDay) - Number(a.allDay) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.title.localeCompare(b.title));
   return { items, lessonsOmitted: !withLessons && (!!sub.staffId || !!sub.classId) };
 }

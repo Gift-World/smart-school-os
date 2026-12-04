@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth';
 import { useTerms } from '../lib/terms';
 import { fmtDate, fmtLongDate, fmtMoney, schoolToday, timeAgo } from '../lib/format';
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Skeleton, Spinner, Stat, Checkbox, useToast, type Tone } from '../components/ui';
+import { SecurityPanel } from './security';
 
 // ═════════════ Shared model
 export interface CalItem {
@@ -932,6 +933,9 @@ export function MyProfilePage() {
             <Alert tone="brand" title="No linked record">Your account is not linked to a staff, {t.learner} or {t.guardian} record in this institution. Ask the office to link it.</Alert>
           )}
         </div>
+      </div>
+      <div className="mt-4">
+        <SecurityPanel />
       </div>
     </div>
   );

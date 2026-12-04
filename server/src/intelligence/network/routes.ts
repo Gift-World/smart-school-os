@@ -5,6 +5,8 @@
  *   Connections   school-to-school requests (peer visits, resource sharing, joint events,
  *                 teacher exchange); contact details are revealed only after acceptance
  *   Benchmarks    "how do we compare with similar schools?" from anonymised aggregates
+ *   Network 2.0   feed, events, follows and school profiles (feed.ts), chat (chat.ts),
+ *                 notifications and unread counts (below); see migration 0016 for the RLS
  *
  * Trust rules (see docs/STRATEGY.md):
  *   - Everything is opt-in and off by default.
@@ -21,12 +23,18 @@ import { requirePerm, tenant, audit, type Env, type TenantAuth } from '../../cor
 import { withSystem } from '../../core/db/client.js';
 import { body, HttpError, zUuid, isUniqueViolation, notFound } from '../../core/lib/http.js';
 import { localDate, lastSchoolDays, addDays } from '../../core/lib/time.js';
+import { registerFeedRoutes } from './feed.js';
+import { registerChatRoutes, unreadMessages } from './chat.js';
+import { notify, schoolCards, personCards, personKey, mySchoolName } from './shared.js';
 
 export const networkRoutes = new Hono<Env>();
+registerFeedRoutes(networkRoutes);
+registerChatRoutes(networkRoutes);
 
 export const MIN_PEERS = 5;
 const PURPOSES = ['peer_visits', 'resource_sharing', 'joint_events', 'teacher_exchange'] as const;
 const zPurpose = z.enum(PURPOSES);
+const PURPOSE_LABEL: Record<(typeof PURPOSES)[number], string> = { peer_visits: 'a peer visit', resource_sharing: 'resource sharing', joint_events: 'a joint event', teacher_exchange: 'a teacher exchange' };
 
 function band(n: number) {
   if (n < 150) return 'Under 150 learners';
@@ -40,11 +48,11 @@ async function myProfile(auth: TenantAuth) {
   return tenant(auth, async (tx) =>
     (
       await tx.query<any>(
-        `select listed, share_benchmarks as "shareBenchmarks", headline, about, highlights, open_to as "openTo", updated_at as "updatedAt"
+        `select listed, share_benchmarks as "shareBenchmarks", headline, about, highlights, open_to as "openTo", cover_url as "coverUrl", updated_at as "updatedAt"
          from network_profiles where institution_id = $1`,
         [auth.institutionId],
       )
-    ).rows[0] ?? { listed: false, shareBenchmarks: false, headline: null, about: null, highlights: [], openTo: [], updatedAt: null },
+    ).rows[0] ?? { listed: false, shareBenchmarks: false, headline: null, about: null, highlights: [], openTo: [], coverUrl: null, updatedAt: null },
   );
 }
 
@@ -65,17 +73,21 @@ networkRoutes.put('/network/profile', async (c) => {
       about: z.string().trim().max(1200).optional().transform((v) => v || null),
       highlights: z.array(z.string().trim().min(2).max(60)).max(6).default([]),
       openTo: z.array(zPurpose).max(4).default([]),
+      coverUrl: z
+        .union([z.string().trim().url().max(500).refine((v) => v.startsWith('https://'), 'Use a secure link (https://)'), z.literal('')])
+        .optional()
+        .transform((v) => v || null),
     }),
   );
   if (input.listed && !input.headline) throw new HttpError(422, 'Add a one-line headline so other schools know who you are', { headline: ['Required to be listed'] });
   await tenant(auth, async (tx) => {
     await tx.query(
-      `insert into network_profiles (institution_id, listed, share_benchmarks, headline, about, highlights, open_to, updated_by, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8, now())
+        `insert into network_profiles (institution_id, listed, share_benchmarks, headline, about, highlights, open_to, cover_url, updated_by, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$9,$8, now())
        on conflict (institution_id) do update set listed = excluded.listed, share_benchmarks = excluded.share_benchmarks,
          headline = excluded.headline, about = excluded.about, highlights = excluded.highlights, open_to = excluded.open_to,
-         updated_by = excluded.updated_by, updated_at = now()`,
-      [auth.institutionId, input.listed, input.shareBenchmarks, input.headline, input.about, input.highlights, input.openTo, auth.user.id],
+         cover_url = excluded.cover_url, updated_by = excluded.updated_by, updated_at = now()`,
+      [auth.institutionId, input.listed, input.shareBenchmarks, input.headline, input.about, input.highlights, input.openTo, auth.user.id, input.coverUrl ?? null],
     );
     await audit(tx, auth, 'network.profile.updated', 'network_profile', auth.institutionId, { listed: input.listed, shareBenchmarks: input.shareBenchmarks });
   });
@@ -95,7 +107,10 @@ networkRoutes.get('/network/directory', async (c) => {
            (select count(*) from students s where s.institution_id = i.id and s.status = 'active')::int as learners,
            (select nc.status from network_connections nc
               where ((nc.from_institution_id = $1 and nc.to_institution_id = i.id) or (nc.to_institution_id = $1 and nc.from_institution_id = i.id))
-              order by (nc.status = 'accepted') desc, (nc.status = 'pending') desc, nc.created_at desc limit 1) as "connection"
+              order by (nc.status = 'accepted') desc, (nc.status = 'pending') desc, nc.created_at desc limit 1) as "connection",
+           exists (select 1 from network_follows f where f.follower_institution_id = $1 and f.followed_institution_id = i.id) as following,
+           (select count(*) from network_follows f where f.followed_institution_id = i.id)::int as followers,
+           (select count(*) from network_people pp where pp.institution_id = i.id and pp.open_to_chat)::int as contacts
          from institutions i join network_profiles np on np.institution_id = i.id
          where np.listed and i.status = 'active' and i.country = $2
          order by (i.id = $1) desc, i.name`,
@@ -158,6 +173,7 @@ networkRoutes.post('/network/connections', async (c) => {
   if (input.toInstitutionId === auth.institutionId) throw new HttpError(422, 'You cannot connect with your own school');
   const me = await myProfile(auth);
   if (!me.listed) throw new HttpError(409, 'List your school in the directory before reaching out, so the other school can see who you are.');
+  const meName = await mySchoolName(auth);
   const target = await withSystem(async (tx) =>
     (await tx.query<{ name: string; openTo: string[] }>(
       `select i.name, np.open_to as "openTo" from institutions i join network_profiles np on np.institution_id = i.id
@@ -176,6 +192,7 @@ networkRoutes.post('/network/connections', async (c) => {
         )
       ).rows[0].id;
       await audit(tx, auth, 'network.connection.requested', 'network_connection', row, { to: input.toInstitutionId, purpose: input.purpose });
+      await notify(tx, auth, { institutionId: input.toInstitutionId }, 'connection_request', `${meName} would like to connect: ${PURPOSE_LABEL[input.purpose]}`);
       return row;
     });
     return c.json({ id }, 201);
@@ -189,6 +206,7 @@ networkRoutes.post('/network/connections/:id/respond', async (c) => {
   const auth = requirePerm(c, 'network.manage');
   const id = zUuid.parse(c.req.param('id'));
   const { status } = await body(c, z.object({ status: z.enum(['accepted', 'declined', 'withdrawn']) }));
+  const meName = await mySchoolName(auth);
   await tenant(auth, async (tx) => {
     const r = (await tx.query<any>(`select from_institution_id as "fromId", to_institution_id as "toId", status from network_connections where id = $1`, [id])).rows[0];
     if (!r) throw notFound('Request');
@@ -197,6 +215,7 @@ networkRoutes.post('/network/connections/:id/respond', async (c) => {
     if (status === 'withdrawn' ? incoming : !incoming) throw new HttpError(403, status === 'withdrawn' ? 'Only the sending school can withdraw a request' : 'Only the receiving school can answer a request');
     await tx.query(`update network_connections set status = $2, responded_by = $3, responded_at = now() where id = $1`, [id, status, auth.user.id]);
     await audit(tx, auth, `network.connection.${status}`, 'network_connection', id);
+    if (status === 'accepted') await notify(tx, auth, { institutionId: r.fromId }, 'connection_accepted', `${meName} accepted your connection request. You can now chat freely.`);
   });
   return c.json({ ok: true });
 });
@@ -292,4 +311,63 @@ networkRoutes.get('/network/benchmarks', async (c) => {
     window,
     metrics,
   });
+});
+
+// ───── Notifications & unread counts
+networkRoutes.get('/network/notifications', async (c) => {
+  const auth = requirePerm(c, 'network.view');
+  const { rows, seenAt } = await tenant(auth, async (tx) => {
+    const seenAt = (await tx.query<{ at: Date }>(`select notifications_seen_at as at from network_seen where institution_id = $1 and user_id = $2`, [auth.institutionId, auth.user.id])).rows[0]?.at ?? null;
+    const rows = (
+      await tx.query<any>(
+        `select id, kind, text, post_id as "postId", thread_id as "threadId", actor_institution_id as "actorSchoolId", actor_user_id as "actorUserId", created_at as "createdAt"
+         from network_notifications where institution_id = $1 order by created_at desc limit 60`,
+        [auth.institutionId],
+      )
+    ).rows;
+    return { rows, seenAt };
+  });
+  const schools = await schoolCards(rows.map((r) => r.actorSchoolId));
+  const people = await personCards(rows.map((r) => ({ institutionId: r.actorSchoolId, userId: r.actorUserId })));
+  const seen = seenAt ? new Date(seenAt).getTime() : 0;
+  return c.json(
+    rows.map(({ actorSchoolId, actorUserId, ...r }) => ({
+      ...r,
+      createdAt: new Date(r.createdAt).toISOString(),
+      unread: new Date(r.createdAt).getTime() > seen,
+      actor: {
+        school: schools[actorSchoolId] ? { id: actorSchoolId, name: schools[actorSchoolId].name, primaryColor: schools[actorSchoolId].primaryColor } : null,
+        name: people[personKey(actorSchoolId, actorUserId)]?.name ?? null,
+      },
+    })),
+  );
+});
+
+networkRoutes.post('/network/notifications/read', async (c) => {
+  const auth = requirePerm(c, 'network.view');
+  await tenant(auth, (tx) =>
+    tx.query(
+      `insert into network_seen (institution_id, user_id, notifications_seen_at) values ($1,$2, now())
+       on conflict (institution_id, user_id) do update set notifications_seen_at = now()`,
+      [auth.institutionId, auth.user.id],
+    ),
+  );
+  return c.json({ ok: true });
+});
+
+/** Badge counts for the app shell: unread chat messages and unseen network notifications. */
+networkRoutes.get('/network/unread', async (c) => {
+  const auth = requirePerm(c, 'network.view');
+  const counts = await tenant(auth, async (tx) => ({
+    messages: auth.permissions.has('network.chat') ? await unreadMessages(tx, auth) : 0,
+    notifications: (
+      await tx.query<{ n: number }>(
+        `select count(*)::int as n from network_notifications n
+         where n.institution_id = $1 and (n.user_id is null or n.user_id = $2)
+           and n.created_at > coalesce((select s.notifications_seen_at from network_seen s where s.institution_id = $1 and s.user_id = $2), '-infinity'::timestamptz)`,
+        [auth.institutionId, auth.user.id],
+      )
+    ).rows[0].n,
+  }));
+  return c.json(counts);
 });

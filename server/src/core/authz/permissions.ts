@@ -56,6 +56,10 @@ export const PERMISSIONS = {
   'exams.manage': 'Plan exam timetables and invigilation',
   'admissions.manage': 'Review applications, interviews, offers and enrolment',
   'network.chat': 'EduOS Network: chat with staff at connected schools',
+  'boarding.manage': 'Boarding: dormitories, bed allocation, roll call and exeats',
+  'inventory.manage': 'Stores: stock, requisitions, suppliers and purchase orders',
+  'payroll.manage': 'HR & payroll: contracts, salaries, statutory deductions and payslips',
+  'registration.manage': 'Higher education: unit registration, grades, GPA and transcripts',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -80,7 +84,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     key: 'deputy',
     name: 'Deputy Principal',
     dashboard: 'principal',
-    permissions: without('institution.manage', 'roles.manage', 'subscription.view', 'network.manage', 'billing.manage', 'finance.manage', 'finance.collect'),
+    permissions: without('institution.manage', 'roles.manage', 'subscription.view', 'network.manage', 'billing.manage', 'finance.manage', 'finance.collect', 'payroll.manage'),
   },
   {
     key: 'teacher',
@@ -92,19 +96,19 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     key: 'finance',
     name: 'Finance / Bursar',
     dashboard: 'staff',
-    permissions: ['students.view', 'classes.view', 'attendance.clock', 'announcements.view', 'subscription.view', 'finance.view', 'finance.manage', 'finance.collect', 'messages.view', 'messages.send', 'leave.request', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'transport.view', 'meals.view'],
+    permissions: ['students.view', 'classes.view', 'attendance.clock', 'announcements.view', 'subscription.view', 'finance.view', 'finance.manage', 'finance.collect', 'messages.view', 'messages.send', 'leave.request', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'transport.view', 'meals.view', 'payroll.manage', 'inventory.manage'],
   },
   {
     key: 'hr',
     name: 'HR Officer',
     dashboard: 'staff',
-    permissions: ['staff.view', 'staff.manage', 'attendance.staff.view', 'attendance.clock', 'announcements.view', 'users.invite', 'leave.request', 'leave.manage', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics'],
+    permissions: ['staff.view', 'staff.manage', 'attendance.staff.view', 'attendance.clock', 'announcements.view', 'users.invite', 'leave.request', 'leave.manage', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'payroll.manage'],
   },
   {
     key: 'registrar',
     name: 'Registrar',
     dashboard: 'staff',
-    permissions: ['students.view', 'students.manage', 'classes.view', 'attendance.clock', 'announcements.view', 'reports.view', 'leave.request', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'transport.view', 'admissions.manage'],
+    permissions: ['students.view', 'students.manage', 'classes.view', 'attendance.clock', 'announcements.view', 'reports.view', 'leave.request', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'transport.view', 'admissions.manage', 'registration.manage'],
   },
   { key: 'driver', name: 'Bus Driver', dashboard: 'staff', permissions: [...STAFF_BASE, 'transport.view', 'transport.operate'] },
   { key: 'cook', name: 'Cook / Catering', dashboard: 'staff', permissions: [...STAFF_BASE, 'meals.view', 'meals.manage'] },

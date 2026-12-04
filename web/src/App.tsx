@@ -67,6 +67,13 @@ const ApplyPage = named(admissions, 'ApplyPage');
 const security = () => import('./pages/security');
 const ForgotPasswordPage = named(security, 'ForgotPasswordPage');
 const ResetPasswordPage = named(security, 'ResetPasswordPage');
+const BoardingPage = named(() => import('./pages/boarding'), 'BoardingPage');
+const InventoryPage = named(() => import('./pages/inventory'), 'InventoryPage');
+const PayrollPage = named(() => import('./pages/payroll'), 'PayrollPage');
+const registration = () => import('./pages/registration');
+const RegistrationPage = named(registration, 'RegistrationPage');
+const MyUnitsPage = named(registration, 'MyUnitsPage');
+const TranscriptPage = named(registration, 'TranscriptPage');
 
 function RequireAuth() {
   const { me, loading } = useAuth();
@@ -192,6 +199,22 @@ export default function App() {
           </Route>
           <Route element={<RequirePerm perms={['admissions.manage']} />}>
             <Route path="admissions" element={<AdmissionsPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['boarding.manage']} />}>
+            <Route path="boarding" element={<BoardingPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['inventory.manage']} />}>
+            <Route path="inventory" element={<InventoryPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['payroll.manage', 'attendance.clock']} />}>
+            <Route path="payroll" element={<PayrollPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['registration.manage']} />}>
+            <Route path="registration" element={<RegistrationPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['self.view', 'children.view', 'registration.manage', 'reports.view']} />}>
+            <Route path="my-units" element={<MyUnitsPage />} />
+            <Route path="transcripts/:studentId" element={<TranscriptPage />} />
           </Route>
           <Route element={<RequirePerm perms={['calendar.view', 'calendar.manage']} />}>
             <Route path="calendar" element={<CalendarPage />} />

@@ -8,6 +8,7 @@ import { createSession, clearSessionCookie, requireAuth, audit, demoLoginEnabled
 import { body, HttpError, zEmail, zPhone, zUuid } from '../lib/http.js';
 import { createInstitution } from '../tenancy/bootstrap.js';
 import { buildMe } from './me.js';
+import { startTwoFactorChallenge } from './security.js';
 
 export const authRoutes = new Hono<Env>();
 
@@ -93,6 +94,9 @@ authRoutes.post('/login', async (c) => {
   const user = await withSystem(async (tx) => (await tx.query<any>('select id, password_hash from users where lower(email) = $1', [input.email])).rows[0]);
   const ok = await verifyPassword(input.password, user?.password_hash ?? null);
   if (!user || !ok) throw new HttpError(401, 'Email or password is incorrect');
+  // Two-step sign-in: the password was right, but no session until the code (POST /2fa/verify).
+  const challenge = await withSystem((tx) => startTwoFactorChallenge(tx, user.id));
+  if (challenge) return c.json({ twoFactorRequired: true, challenge });
   await withSystem(async (tx) => {
     const inst = (
       await tx.query<{ institution_id: string }>(

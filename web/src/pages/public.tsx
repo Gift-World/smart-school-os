@@ -8,6 +8,7 @@ import { api, ApiError, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Alert, Button, Field, Input, Select, Spinner, Logo } from '../components/ui';
 import { DemoPicker } from '../components/DemoSwitcher';
+import { TwoFactorPrompt } from './security';
 import { LandingPage } from '../components/landing/LandingPage';
 import { TYPE_LABEL, firstNameOf, fmtTime } from '../lib/format';
 
@@ -142,7 +143,8 @@ export function Login() {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/auth/login', { email, password });
+      const r = await api.post<{ twoFactorRequired?: boolean; challenge?: string }>('/auth/login', { email, password });
+      if (r?.twoFactorRequired && r.challenge) return setChallenge(r.challenge);
       await refresh();
     } catch (err) {
       setError(err as Error);
@@ -152,7 +154,11 @@ export function Login() {
   };
 
   const [showPassword, setShowPassword] = useState(false);
-  const passwordForm = (
+  // Two-step sign-in: password accepted, now the code (see pages/security.tsx).
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const passwordForm = challenge ? (
+    <TwoFactorPrompt challenge={challenge} onDone={() => refresh()} onCancel={() => { setChallenge(null); setPassword(''); }} />
+  ) : (
     <form onSubmit={submit} className="space-y-4" noValidate>
       {error && <Alert tone="bad">{error.message}</Alert>}
       <Field label="Email">
@@ -161,6 +167,9 @@ export function Login() {
       <Field label="Password">
         <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       </Field>
+      <div className="-mt-2 text-right">
+        <Link to="/forgot-password" className="text-sm font-semibold text-brand hover:underline">Forgot password?</Link>
+      </div>
       <Button type="submit" size="lg" className="w-full" loading={busy}>Sign in</Button>
     </form>
   );
@@ -179,7 +188,7 @@ export function Login() {
     );
 
   return (
-    <AuthLayout title="Welcome back" subtitle={<>New school? <Link to="/register" className="font-semibold text-brand hover:underline">Register your institution</Link></>}>
+    <AuthLayout title={challenge ? 'Enter your sign-in code' : 'Welcome back'} subtitle={challenge ? 'Two-step sign-in is on for this account.' : <>New school? <Link to="/register" className="font-semibold text-brand hover:underline">Register your institution</Link></>}>
       {passwordForm}
     </AuthLayout>
   );

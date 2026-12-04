@@ -102,11 +102,22 @@ export const loadAuth: MiddlewareHandler<Env> = async (c, next) => {
       } satisfies Auth;
     })();
     c.set('auth', auth);
+    // "Last seen" for the devices list: at most one write per session every 5 minutes, off the request path.
+    if (auth) touchSession(auth.sessionId);
     // Every date ("today"), lateness rule and phone format in this request follows the school's locale.
     if (auth) return runWithLocale(auth.locale, () => next());
   }
   await next();
 };
+
+const lastTouch = new Map<string, number>();
+function touchSession(sessionId: string) {
+  const now = Date.now();
+  if ((lastTouch.get(sessionId) ?? 0) > now - 5 * 60_000) return;
+  lastTouch.set(sessionId, now);
+  if (lastTouch.size > 5000) lastTouch.clear();
+  void withSystem((tx) => tx.query('update sessions set last_seen_at = now() where id = $1', [sessionId])).catch(() => {});
+}
 
 export function requireAuth(c: Context<Env>): Auth {
   const auth = c.get('auth');

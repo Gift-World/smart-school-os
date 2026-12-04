@@ -12,7 +12,7 @@ import { Avatar, Badge, Logo } from './ui';
 import { ViewAsMenu } from './DemoSwitcher';
 import { Assistant } from './Assistant';
 import { useTerms } from '../lib/terms';
-import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus } from '@phosphor-icons/react';
+import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus, Bed, Package, Money, Certificate } from '@phosphor-icons/react';
 
 interface NavItem { to: string; label: string; icon: ReactNode; perms?: string[]; end?: boolean }
 
@@ -33,6 +33,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/students', label: 'Learners', icon: <GraduationCap />, perms: ['students.view', 'students.view.assigned', 'students.manage'] },
       { to: '/app/staff', label: 'Staff', icon: <Users />, perms: ['staff.view', 'staff.manage'] },
       { to: '/app/admissions', label: 'Admissions', icon: <UserPlus />, perms: ['admissions.manage'] },
+      { to: '/app/payroll', label: 'HR & payroll', icon: <Money />, perms: ['payroll.manage'] },
       { to: '/app/leave', label: 'Leave', icon: <Sun />, perms: ['leave.request', 'leave.manage'] },
     ],
   },
@@ -45,6 +46,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/assessments', label: 'Assessments', icon: <ClipboardList />, perms: ['assessments.record', 'assessments.manage', 'reports.view'] },
       { to: '/app/homework', label: 'Homework', icon: <Notebook />, perms: ['homework.manage'] },
       { to: '/app/exams', label: 'Exams', icon: <Exam />, perms: ['exams.manage', 'timetable.view'] },
+      { to: '/app/registration', label: 'Unit registration', icon: <Certificate />, perms: ['registration.manage'] },
       { to: '/app/setup/academics', label: 'Academic structure', icon: <BookOpen />, perms: ['academics.manage'] },
     ],
   },
@@ -60,6 +62,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/gate', label: 'Gate & visitors', icon: <DoorOpen />, perms: ['gate.operate'] },
       { to: '/app/health', label: 'Sick bay', icon: <FirstAidKit />, perms: ['health.manage'] },
       { to: '/app/library', label: 'Library', icon: <Books />, perms: ['library.manage'] },
+      { to: '/app/boarding', label: 'Boarding', icon: <Bed />, perms: ['boarding.manage'] },
+      { to: '/app/inventory', label: 'Stores & inventory', icon: <Package />, perms: ['inventory.manage'] },
     ],
   },
   {
@@ -89,12 +93,39 @@ function useVisibleNav() {
   const t = useTerms();
   // Page names follow the institution's words (Students / Cohorts at a university…).
   const rename: Record<string, string> = { Learners: t.Learners, Classes: t.Classes, 'Register corrections': `${t.register[0].toUpperCase()}${t.register.slice(1)} corrections` };
-  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.perms || can(...i.perms)).map((i) => ({ ...i, label: rename[i.label] ?? i.label })) })).filter((g) => g.items.length);
+  const { me } = useAuth();
+  const tertiary = ['university', 'college', 'tvet'].includes(me?.institution?.type ?? '');
+  const fits = (i: NavItem) => i.to !== '/app/registration' || tertiary; // unit registration is for higher education
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => (!i.perms || can(...i.perms)) && fits(i)).map((i) => ({ ...i, label: rename[i.label] ?? i.label })) })).filter((g) => g.items.length);
+}
+
+/** Unread network messages + notifications, polled every 30 s (only for network users). */
+function useNetworkBadge() {
+  const { can } = useAuth();
+  const enabled = can('network.view');
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let stop = false;
+    const tick = () =>
+      api
+        .get<{ messages: number; notifications: number }>('/network/unread')
+        .then((r) => !stop && setN((r.messages ?? 0) + (r.notifications ?? 0)))
+        .catch(() => {});
+    tick();
+    const t = setInterval(tick, 30_000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [enabled]);
+  return n;
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { me } = useAuth();
   const nav = useVisibleNav();
+  const networkUnread = useNetworkBadge();
   return (
     <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 pb-4" aria-label="Main">
       <div className="px-2 pt-2">
@@ -116,7 +147,10 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   }
                 >
                   {i.icon}
-                  {i.label}
+                  <span className="flex-1">{i.label}</span>
+                  {i.to === '/app/network' && networkUnread > 0 && (
+                    <span className="rounded-full bg-sky px-1.5 py-0.5 text-[11px] font-bold leading-none text-navy" aria-label={`${networkUnread} unread`}>{networkUnread > 99 ? '99+' : networkUnread}</span>
+                  )}
                 </NavLink>
               </li>
             ))}

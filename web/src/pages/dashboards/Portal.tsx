@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 import { Phone, Mail, Check, Star, Sun, UserRound, ShieldCheck } from '../../components/icons';
 import { ForkKnife, ChatCircleText, PaperPlaneRight, Bell } from '@phosphor-icons/react';
 import { useApi } from '../../lib/hooks';
+import { MyHomeworkCard } from '../homework';
 import { api, fieldError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useTerms } from '../../lib/terms';
@@ -307,6 +308,7 @@ export function KidHome({ studentId, firstName, className, attendance, todayStat
       {!day.data ? (day.error ? null : <Skeleton className="h-40" />) : (
         <>
           <TodayLessons day={day.data} kid />
+          <MyHomeworkCard studentId={studentId} />
           <TodayMenu day={day.data} kid />
           <RecentResults day={day.data} kid />
           {day.data.nextEvent && (

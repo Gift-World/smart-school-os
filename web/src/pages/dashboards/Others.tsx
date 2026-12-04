@@ -6,6 +6,7 @@ import { useApi } from '../../lib/hooks';
 import { TodayTimetableCard } from '../timetable';
 import { ParentFeesPanel } from '../finance';
 import { MyCalendarCard } from '../calendar';
+import { MyHomeworkCard, TeacherHomeworkCard } from '../homework';
 import { useTerms } from '../../lib/terms';
 import { firstNameOf } from '../../lib/format';
 import { useChildDay, TodayLessons, TodayMenu, RecentResults, TellTheSchool, SchoolContacts, SafetyAndConsent, RecentAlerts, KidHome, ParentNotesCard, AssessmentsToFinishCard } from './Portal';
@@ -100,6 +101,7 @@ export function TeacherDashboard() {
       </div>
       <ClockCard />
       <TodayTimetableCard />
+      <TeacherHomeworkCard />
       <ParentNotesCard />
       <AssessmentsToFinishCard />
       <MyCalendarCard />
@@ -304,6 +306,7 @@ export function StudentDashboard() {
         </div>
       </div>
       <LearnerToday studentId={s.id} />
+      <MyHomeworkCard studentId={s.id} />
       <ParentCampusCard studentId={s.id} />
       <Card title="Last 10 school days"><div className="p-5"><AttendanceStrip recent={data.recent} /></div></Card>
       <Card title="My subjects">
@@ -376,6 +379,7 @@ function ChildSections({ c, announcements }: { c: any; announcements: any[] }) {
         </div>
       </div>
       {day.data ? <TodayLessons day={day.data} /> : day.error ? null : <Skeleton className="h-32" />}
+      <MyHomeworkCard studentId={c.id} />
       <ParentCampusCard studentId={c.id} />
       <div className="grid grid-cols-3 gap-3">
         {[
