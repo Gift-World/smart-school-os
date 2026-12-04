@@ -57,6 +57,16 @@ const LibraryPage = named(campus, 'LibraryPage');
 const CalendarPage = named(() => import('./pages/calendar'), 'CalendarPage');
 const MyProfilePage = named(() => import('./pages/calendar'), 'MyProfilePage');
 const ReportsPage = named(() => import('./pages/reports'), 'ReportsPage');
+const homework = () => import('./pages/homework');
+const HomeworkPage = named(homework, 'HomeworkPage');
+const HomeworkDetail = named(homework, 'HomeworkDetail');
+const ExamsPage = named(homework, 'ExamsPage');
+const admissions = () => import('./pages/admissions');
+const AdmissionsPage = named(admissions, 'AdmissionsPage');
+const ApplyPage = named(admissions, 'ApplyPage');
+const security = () => import('./pages/security');
+const ForgotPasswordPage = named(security, 'ForgotPasswordPage');
+const ResetPasswordPage = named(security, 'ResetPasswordPage');
 
 function RequireAuth() {
   const { me, loading } = useAuth();
@@ -118,6 +128,9 @@ export default function App() {
       <Route path="/invite/:token" element={<AcceptInvite />} />
       <Route path="/clock" element={<ClockPage />} />
       <Route path="/legal/:doc" element={<LegalPage />} />
+      <Route path="/apply/:slug" element={<ApplyPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/platform" element={<PlatformPage />} />
         <Route path="/app/attendance/kiosk" element={<KioskPage />} />
@@ -170,6 +183,16 @@ export default function App() {
             <Route path="roles" element={<RolesPage />} />
           </Route>
           <Route path="profile" element={<MyProfilePage />} />
+          <Route element={<RequirePerm perms={['homework.manage', 'children.view', 'self.view', 'students.view']} />}>
+            <Route path="homework" element={<HomeworkPage />} />
+            <Route path="homework/:id" element={<HomeworkDetail />} />
+          </Route>
+          <Route element={<RequirePerm perms={['exams.manage', 'timetable.view', 'children.view', 'self.view']} />}>
+            <Route path="exams" element={<ExamsPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['admissions.manage']} />}>
+            <Route path="admissions" element={<AdmissionsPage />} />
+          </Route>
           <Route element={<RequirePerm perms={['calendar.view', 'calendar.manage']} />}>
             <Route path="calendar" element={<CalendarPage />} />
           </Route>

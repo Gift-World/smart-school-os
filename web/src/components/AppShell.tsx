@@ -12,7 +12,7 @@ import { Avatar, Badge, Logo } from './ui';
 import { ViewAsMenu } from './DemoSwitcher';
 import { Assistant } from './Assistant';
 import { useTerms } from '../lib/terms';
-import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books } from '@phosphor-icons/react';
+import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus } from '@phosphor-icons/react';
 
 interface NavItem { to: string; label: string; icon: ReactNode; perms?: string[]; end?: boolean }
 
@@ -32,6 +32,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { to: '/app/students', label: 'Learners', icon: <GraduationCap />, perms: ['students.view', 'students.view.assigned', 'students.manage'] },
       { to: '/app/staff', label: 'Staff', icon: <Users />, perms: ['staff.view', 'staff.manage'] },
+      { to: '/app/admissions', label: 'Admissions', icon: <UserPlus />, perms: ['admissions.manage'] },
       { to: '/app/leave', label: 'Leave', icon: <Sun />, perms: ['leave.request', 'leave.manage'] },
     ],
   },
@@ -42,6 +43,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/timetable', label: 'Timetable', icon: <CalendarClock />, perms: ['timetable.view', 'timetable.manage'], end: true },
       { to: '/app/timetable/cover', label: 'Lesson cover', icon: <Users />, perms: ['timetable.manage'] },
       { to: '/app/assessments', label: 'Assessments', icon: <ClipboardList />, perms: ['assessments.record', 'assessments.manage', 'reports.view'] },
+      { to: '/app/homework', label: 'Homework', icon: <Notebook />, perms: ['homework.manage'] },
+      { to: '/app/exams', label: 'Exams', icon: <Exam />, perms: ['exams.manage', 'timetable.view'] },
       { to: '/app/setup/academics', label: 'Academic structure', icon: <BookOpen />, perms: ['academics.manage'] },
     ],
   },
@@ -365,6 +368,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const { me, can } = useAuth();
   const tabs = [
     { to: '/app', label: 'Home', icon: <LayoutDashboard />, end: true, show: true },
+    { to: '/app/homework', label: 'Homework', icon: <Notebook />, show: can('children.view', 'self.view') },
     { to: '/app/calendar', label: 'Calendar', icon: <CalendarBlank />, show: can('calendar.view') },
     { to: '/app/announcements', label: 'News', icon: <Megaphone />, show: can('announcements.view') },
     { to: '/app/profile', label: 'Me', icon: <UserRound />, show: true },

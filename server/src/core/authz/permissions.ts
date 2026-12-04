@@ -52,6 +52,10 @@ export const PERMISSIONS = {
   'gate.operate': 'Security: log visitors and learner pick-ups at the gate',
   'health.manage': 'Nurse: record sick-bay visits and medical notes',
   'library.manage': 'Librarian: catalogue books and record loans',
+  'homework.manage': 'Set, collect and mark homework and assignments for classes I teach',
+  'exams.manage': 'Plan exam timetables and invigilation',
+  'admissions.manage': 'Review applications, interviews, offers and enrolment',
+  'network.chat': 'EduOS Network: chat with staff at connected schools',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -82,7 +86,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     key: 'teacher',
     name: 'Teacher',
     dashboard: 'teacher',
-    permissions: ['classes.view', 'students.view.assigned', 'attendance.record', 'attendance.clock', 'announcements.view', 'assessments.record', 'reports.view', 'timetable.view', 'leave.request', 'calendar.view', 'ai.use', 'transport.view', 'meals.view'],
+    permissions: ['classes.view', 'students.view.assigned', 'attendance.record', 'attendance.clock', 'announcements.view', 'assessments.record', 'reports.view', 'timetable.view', 'leave.request', 'calendar.view', 'ai.use', 'transport.view', 'meals.view', 'homework.manage'],
   },
   {
     key: 'finance',
@@ -100,7 +104,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     key: 'registrar',
     name: 'Registrar',
     dashboard: 'staff',
-    permissions: ['students.view', 'students.manage', 'classes.view', 'attendance.clock', 'announcements.view', 'reports.view', 'leave.request', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'transport.view'],
+    permissions: ['students.view', 'students.manage', 'classes.view', 'attendance.clock', 'announcements.view', 'reports.view', 'leave.request', 'timetable.view', 'calendar.view', 'ai.use', 'reports.analytics', 'transport.view', 'admissions.manage'],
   },
   { key: 'driver', name: 'Bus Driver', dashboard: 'staff', permissions: [...STAFF_BASE, 'transport.view', 'transport.operate'] },
   { key: 'cook', name: 'Cook / Catering', dashboard: 'staff', permissions: [...STAFF_BASE, 'meals.view', 'meals.manage'] },
