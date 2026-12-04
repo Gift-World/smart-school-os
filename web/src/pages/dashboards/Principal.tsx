@@ -10,7 +10,7 @@ import { useTerms } from '../../lib/terms';
 import { AiBriefCard } from '../../components/Assistant';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { fmtDate, fmtLongDate, fmtNum, greeting, pct, timeAgo } from '../../lib/format';
+import { firstNameOf, fmtDate, fmtLongDate, fmtNum, greeting, pct, timeAgo } from '../../lib/format';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Skeleton, Stat, useToast } from '../../components/ui';
 
 export interface Insight {
@@ -36,7 +36,7 @@ export default function PrincipalDashboard() {
   const d = data;
   const marked = d.students.present + d.students.late + d.students.absent + d.students.excused;
   const rate = pct(d.students.present + d.students.late, marked);
-  const firstName = me?.user?.fullName.split(' ')[0];
+  const firstName = firstNameOf(me?.user?.fullName);
   const top = d.insights.filter((i: Insight) => i.status !== 'resolved').slice(0, 3);
   const rest = d.insights.filter((i: Insight) => !top.includes(i));
 

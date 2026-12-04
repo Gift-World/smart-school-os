@@ -59,3 +59,10 @@ export const TYPE_LABEL: Record<string, string> = {
   college: 'College',
   university: 'University',
 };
+
+/** First name for greetings, skipping titles: "Dr. Josephine Mutiso" → "Josephine". */
+export function firstNameOf(fullName: string | null | undefined): string {
+  const parts = (fullName ?? '').split(/\s+/).filter(Boolean);
+  const titles = /^(dr|prof|mr|mrs|ms|miss|rev|fr|sr|eng|hon|mwalimu)\.?$/i;
+  return parts.find((p) => !titles.test(p) && !p.includes('·')) ?? parts[0] ?? '';
+}

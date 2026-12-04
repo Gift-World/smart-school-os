@@ -9,7 +9,7 @@ import { useAuth } from '../lib/auth';
 import { Alert, Button, Field, Input, Select, Spinner, Logo } from '../components/ui';
 import { DemoPicker } from '../components/DemoSwitcher';
 import { LandingPage } from '../components/landing/LandingPage';
-import { TYPE_LABEL, fmtTime } from '../lib/format';
+import { TYPE_LABEL, firstNameOf, fmtTime } from '../lib/format';
 
 function BrandLink({ dark }: { dark?: boolean }) {
   return (
@@ -403,7 +403,7 @@ export function ClockPage() {
           {result ? <CheckCircle2 className="h-6 w-6" /> : <QrCode className="h-6 w-6" />}
         </div>
         <p className="text-sm text-ink-soft">{me.institution?.name}</p>
-        <h1 className="mt-1 text-xl font-semibold">{result ? msg[result.status] : `Hello, ${me.user.fullName.split(' ')[0]}`}</h1>
+        <h1 className="mt-1 text-xl font-semibold">{result ? msg[result.status] : `Hello, ${firstNameOf(me.user.fullName)}`}</h1>
         {result?.late && <p className="mt-2 text-sm text-warn">Recorded as a late arrival.</p>}
         {result?.earlyDeparture && <p className="mt-2 text-sm text-warn">Recorded as an early departure.</p>}
         {result?.clockInAt && <p className="mt-1 text-sm text-ink-soft">at {fmtTime(result.clockInAt)}</p>}

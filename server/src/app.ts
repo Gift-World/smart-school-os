@@ -23,6 +23,7 @@ import { campusRoutes } from './operations/campus/routes.js';
 import { calendarRoutes } from './operations/calendar/routes.js';
 import { reportRoutes } from './intelligence/reports/routes.js';
 import { assistantRoutes } from './intelligence/assistant/routes.js';
+import { portalRoutes } from './experience/portal/routes.js';
 
 export function createApp() {
   const app = new Hono<Env>();
@@ -48,7 +49,7 @@ export function createApp() {
   app.use('/api/*', loadAuth);
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/api/auth', authRoutes);
-  const routes = [academicRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, messagingRoutes, billingRoutes, roleRoutes, campusRoutes, calendarRoutes, reportRoutes, assistantRoutes, dashboardRoutes, networkRoutes, miscRoutes];
+  const routes = [academicRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, messagingRoutes, billingRoutes, roleRoutes, campusRoutes, calendarRoutes, reportRoutes, assistantRoutes, portalRoutes, dashboardRoutes, networkRoutes, miscRoutes];
   for (const r of routes) app.route('/api', r);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

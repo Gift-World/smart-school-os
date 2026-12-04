@@ -362,10 +362,16 @@ export function AppShell() {
 
 /** Mobile-first portal for parents and learners: no admin chrome. */
 export function PortalShell({ children }: { children: ReactNode }) {
-  const { me } = useAuth();
+  const { me, can } = useAuth();
+  const tabs = [
+    { to: '/app', label: 'Home', icon: <LayoutDashboard />, end: true, show: true },
+    { to: '/app/calendar', label: 'Calendar', icon: <CalendarBlank />, show: can('calendar.view') },
+    { to: '/app/announcements', label: 'News', icon: <Megaphone />, show: can('announcements.view') },
+    { to: '/app/profile', label: 'Me', icon: <UserRound />, show: true },
+  ].filter((x) => x.show);
   return (
-    <div className="min-h-screen bg-surface-sunken">
-      <header className="sticky top-0 z-20 border-b border-surface-line bg-white/80 backdrop-blur-xl">
+    <div className="min-h-screen bg-surface-sunken" style={{ ['--assistant-offset' as string]: '5.25rem' }}>
+      <header className="sticky top-0 z-20 border-b border-surface-line bg-white/80 backdrop-blur-xl print:hidden">
         <div className="mx-auto flex h-16 max-w-2xl items-center gap-3 px-4">
           <Link to="/app" className="flex min-w-0 flex-1 items-center gap-2.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">{me?.institution?.name[0]}</span>
@@ -376,7 +382,24 @@ export function PortalShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto max-w-2xl px-4 py-6 pb-16">{children}</main>
-      <footer className="pb-8 text-center"><Logo className="opacity-60" /></footer>
+      <footer className="pb-28 text-center print:hidden"><Logo className="opacity-60" /></footer>
+      {/* Bottom tab bar: thumb-friendly navigation for parents and learners on phones. */}
+      <nav aria-label="Portal" className="fixed inset-x-0 bottom-0 z-30 border-t border-surface-line bg-white/90 backdrop-blur-xl print:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+        <ul className="mx-auto grid max-w-2xl" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+          {tabs.map((tab) => (
+            <li key={tab.to}>
+              <NavLink
+                to={tab.to}
+                end={tab.end}
+                className={({ isActive }) => clsx('flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium transition [&>svg]:h-6 [&>svg]:w-6', isActive ? 'text-brand' : 'text-ink-soft hover:text-ink')}
+              >
+                {tab.icon}
+                {tab.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
       <Assistant />
     </div>
   );

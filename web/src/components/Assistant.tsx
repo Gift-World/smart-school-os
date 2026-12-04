@@ -77,7 +77,7 @@ export function Assistant() {
           'fixed right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-navy pl-4 pr-5 text-white shadow-pop transition duration-300 ease-out hover:-translate-y-0.5 hover:bg-navy-800 sm:right-6',
           state.open && 'hidden sm:flex',
         )}
-        style={{ bottom: 'calc(env(safe-area-inset-bottom) + 1rem)' }}
+        style={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--assistant-offset, 1rem))' }}
       >
         <Sparkles className="h-5 w-5 text-sky" weight="fill" />
         <span className="text-sm font-semibold">{state.open ? 'Close' : 'Ask EduOS'}</span>

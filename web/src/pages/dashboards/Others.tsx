@@ -6,6 +6,9 @@ import { useApi } from '../../lib/hooks';
 import { TodayTimetableCard } from '../timetable';
 import { ParentFeesPanel } from '../finance';
 import { MyCalendarCard } from '../calendar';
+import { useTerms } from '../../lib/terms';
+import { firstNameOf } from '../../lib/format';
+import { useChildDay, TodayLessons, TodayMenu, RecentResults, TellTheSchool, SchoolContacts, SafetyAndConsent, RecentAlerts, KidHome, ParentNotesCard, AssessmentsToFinishCard } from './Portal';
 import { CampusDutyCards, ParentCampusCard } from '../campus';
 import { ReportCardView } from '../assessments';
 import { fmtMoney } from '../../lib/format';
@@ -84,6 +87,7 @@ function AnnouncementList({ items }: { items: any[] }) {
 export function TeacherDashboard() {
   const { data, error, loading, reload } = useApi<any>('/dashboard/teacher');
   const { me } = useAuth();
+  const t = useTerms();
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Spinner />;
   if (!data.staff) return <Alert title="Your account isn’t linked to a staff record">Ask the school administrator to link your account to your staff profile.</Alert>;
@@ -92,19 +96,21 @@ export function TeacherDashboard() {
     <div className="space-y-6">
       <div>
         <p className="text-sm text-ink-soft">{fmtLongDate(data.today)}{data.period && ` · ${data.period.name}`}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{greeting()}, {me?.user?.fullName.split(' ')[0]}</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{greeting()}, {firstNameOf(me?.user?.fullName)}</h1>
       </div>
       <ClockCard />
       <TodayTimetableCard />
+      <ParentNotesCard />
+      <AssessmentsToFinishCard />
       <MyCalendarCard />
       {pending.length > 0 && (
-        <Alert tone="warn" title={`Register due for ${pending.map((c: any) => c.name).join(', ')}`}>
-          Take your class register so guardians of absent learners can be informed.{' '}
-          <Link className="font-medium underline" to={`/app/attendance/register/${pending[0].id}`}>Take register now →</Link>
+        <Alert tone="warn" title={`${t.register[0].toUpperCase() + t.register.slice(1)} due for ${pending.map((c: any) => c.name).join(', ')}`}>
+          {`Take your ${t.klass} ${t.register} so ${t.guardian}s of absent ${t.learners} can be informed.`}{' '}
+          <Link className="font-medium underline" to={`/app/attendance/register/${pending[0].id}`}>{`Take ${t.register} now →`}</Link>
         </Alert>
       )}
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="My classes" subtitle="Class teacher and learning-area allocations">
+        <Card className="lg:col-span-2" title={`My ${t.classes}`} subtitle={`${t.Class} ${t.teacher} and ${t.subject} allocations`}>
           {data.classes.length === 0 ? (
             <EmptyState icon={<School className="h-5 w-5" />} title="No classes assigned yet" description="Once the deputy or principal assigns you to a class, it will appear here." />
           ) : (
@@ -113,9 +119,9 @@ export function TeacherDashboard() {
                 <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-2 text-sm font-semibold">
-                      {c.name} {c.isClassTeacher && <Badge tone="brand">Class teacher</Badge>}
+                      {c.name} {c.isClassTeacher && <Badge tone="brand">{`${t.Class} ${t.teacher}`}</Badge>}
                     </p>
-                    <p className="truncate text-xs text-ink-soft">{c.mySubjects ?? 'No learning areas allocated'} · {c.learners} learners</p>
+                    <p className="truncate text-xs text-ink-soft">{c.mySubjects ?? `No ${t.subjects} allocated`} · {c.learners} {t.learners}</p>
                   </div>
                   <div className="w-28">
                     <p className="mb-1 text-right text-xs text-ink-soft">{c.rate10d == null ? 'No data' : `${c.rate10d}% · 10 days`}</p>
@@ -123,7 +129,7 @@ export function TeacherDashboard() {
                   </div>
                   <Link to={`/app/attendance/register/${c.id}`}>
                     <Button size="sm" variant={c.registerTaken ? 'secondary' : 'primary'}>
-                      <CalendarCheck2 className="h-3.5 w-3.5" /> {c.registerTaken ? 'Edit register' : 'Take register'}
+                      <CalendarCheck2 className="h-3.5 w-3.5" /> {c.registerTaken ? `Edit ${t.register}` : `Take ${t.register}`}
                     </Button>
                   </Link>
                 </li>
@@ -131,7 +137,7 @@ export function TeacherDashboard() {
             </ul>
           )}
         </Card>
-        <Card title="Learners to follow up" subtitle="Absent 2+ times in the last 10 school days">
+        <Card title={`${t.Learners} to follow up`} subtitle="Absent 2+ times in the last 10 school days">
           {data.attention.length === 0 ? (
             <EmptyState icon={<CheckCircle2 className="h-5 w-5" />} title="No repeated absences" />
           ) : (
@@ -206,7 +212,7 @@ export function StaffDashboard() {
     <div className="space-y-6">
       <div>
         <p className="text-sm text-ink-soft">{me?.activeRole?.name}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{greeting()}, {me?.user?.fullName.split(' ')[0]}</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{greeting()}, {firstNameOf(me?.user?.fullName)}</h1>
       </div>
       <ClockCard />
       <CampusDutyCards />
@@ -218,7 +224,11 @@ export function StaffDashboard() {
           <div className="grid gap-2 p-4">
             {can('students.view') && <Link to="/app/students"><Button variant="secondary" className="w-full justify-start">Learner directory</Button></Link>}
             {can('staff.view') && <Link to="/app/staff"><Button variant="secondary" className="w-full justify-start">Staff directory</Button></Link>}
-            {can('finance.view', 'finance.collect') && <Link to="/app/finance"><Button variant="secondary" className="w-full justify-start"><Wallet className="h-4 w-4" /> Fees & payments</Button></Link>}
+            {can('finance.collect') && <Link to="/app/finance?tab=learners"><Button className="w-full justify-start"><Wallet className="h-4 w-4" /> Record a payment</Button></Link>}
+            {can('finance.view', 'finance.collect') && <Link to="/app/finance"><Button variant="secondary" className="w-full justify-start"><Wallet className="h-4 w-4" /> Fees & payments overview</Button></Link>}
+            {can('finance.view') && <Link to="/app/finance?tab=unmatched"><Button variant="secondary" className="w-full justify-start">Match M-Pesa payments</Button></Link>}
+            {can('finance.manage') && <Link to="/app/finance?tab=expenses"><Button variant="secondary" className="w-full justify-start">Record an expense</Button></Link>}
+            {can('reports.analytics') && <Link to="/app/reports"><Button variant="secondary" className="w-full justify-start">Reports</Button></Link>}
             {can('messages.send') && <Link to="/app/messages"><Button variant="secondary" className="w-full justify-start">Messages & SMS</Button></Link>}
             {can('leave.request') && <Link to="/app/leave"><Button variant="secondary" className="w-full justify-start">My leave</Button></Link>}
           </div>
@@ -250,6 +260,20 @@ function AttendanceStrip({ recent }: { recent: { date: string; status: string }[
 }
 
 // ───── Learner (age-appropriate: younger learners get a simpler, friendlier view)
+/** Older learner: today's lessons, lunch and latest results from the portal feed. */
+function LearnerToday({ studentId }: { studentId: string }) {
+  const day = useChildDay(studentId);
+  if (day.error) return null;
+  if (!day.data) return <Skeleton className="h-32" />;
+  return (
+    <>
+      <TodayLessons day={day.data} />
+      <RecentResults day={day.data} />
+      <TodayMenu day={day.data} />
+    </>
+  );
+}
+
 export function StudentDashboard() {
   const { data, error, loading, reload } = useApi<any>('/dashboard/student');
   if (error) return <ErrorState error={error} onRetry={reload} />;
@@ -259,35 +283,7 @@ export function StudentDashboard() {
   const today = data.todayStatus?.status;
 
   if (young)
-    return (
-      <div className="space-y-4">
-        <div className="rounded-3xl bg-brand p-6 text-white">
-          <Sun className="h-8 w-8 text-amber-200" />
-          <h1 className="mt-3 text-3xl font-bold">Hi {s.firstName}! 👋</h1>
-          <p className="mt-1 text-lg text-white/85">{s.className}</p>
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="card p-5 text-center">
-            <p className="text-sm font-medium text-ink-soft">Today</p>
-            <p className="mt-2 text-2xl font-bold">{today === 'present' ? 'At school ✅' : today === 'late' ? 'Arrived ⏰' : today ? 'Away' : '—'}</p>
-          </div>
-          <div className="card p-5 text-center">
-            <p className="text-sm font-medium text-ink-soft">Days at school this term</p>
-            <p className="mt-2 text-3xl font-bold text-brand">{data.attendance.present + data.attendance.late}</p>
-          </div>
-        </div>
-        <div className="card p-5">
-          <p className="mb-3 flex items-center gap-2 font-semibold"><Star className="h-5 w-5 text-amber-400" /> My learning areas</p>
-          <div className="flex flex-wrap gap-2">
-            {data.subjects.map((x: any) => <span key={x.name} className="rounded-full bg-brand-soft px-3 py-1.5 text-sm font-medium text-brand">{x.name}</span>)}
-          </div>
-        </div>
-        <div className="card p-5">
-          <p className="flex items-center gap-2 font-semibold"><UserRound className="h-5 w-5 text-brand" /> My class teacher</p>
-          <p className="mt-1 text-lg">{s.classTeacher ?? 'To be announced'}</p>
-        </div>
-      </div>
-    );
+    return <KidHome studentId={s.id} firstName={s.firstName} className={s.className} attendance={data.attendance} todayStatus={today} classTeacher={s.classTeacher} />;
 
   return (
     <div className="space-y-4">
@@ -307,6 +303,8 @@ export function StudentDashboard() {
           <p className="text-xs text-ink-soft">Class teacher: {s.classTeacher ?? '—'}</p>
         </div>
       </div>
+      <LearnerToday studentId={s.id} />
+      <ParentCampusCard studentId={s.id} />
       <Card title="Last 10 school days"><div className="p-5"><AttendanceStrip recent={data.recent} /></div></Card>
       <Card title="My subjects">
         <ul className="divide-y divide-surface-line">
@@ -326,36 +324,59 @@ export function StudentDashboard() {
 export function ParentDashboard() {
   const { data, error, loading, reload } = useApi<any>('/dashboard/parent');
   const { me } = useAuth();
+  const t = useTerms();
   const [idx, setIdx] = useState(0);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Spinner />;
-  if (!data.children.length) return <EmptyState title="No learners linked yet" description="Ask the school office to link your children to your account." />;
+  if (!data.children.length) return <EmptyState title={`No ${t.learners} linked yet`} description="Ask the school office to link your children to your account." />;
   const c = data.children[Math.min(idx, data.children.length - 1)];
-  const today = c.todayStatus?.status;
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{greeting()}, {me?.user?.fullName.split(' ')[0]}</h1>
+      <h1 className="text-xl font-semibold">{greeting()}, {firstNameOf(me?.user?.fullName)}</h1>
       {data.children.length > 1 && (
-        <div className="flex gap-2 overflow-x-auto pb-1" role="tablist">
-          {data.children.map((k: any, i: number) => (
-            <button key={k.id} role="tab" aria-selected={i === idx} onClick={() => setIdx(i)} className={clsx('shrink-0 rounded-full px-4 py-2 text-sm font-medium transition', i === idx ? 'bg-brand text-white' : 'bg-white text-ink-soft shadow-card')}>
-              {k.firstName}
-            </button>
-          ))}
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist">
+          {data.children.map((k: any, i: number) => {
+            const st = k.todayStatus?.status;
+            return (
+              <button key={k.id} role="tab" aria-selected={i === idx} onClick={() => setIdx(i)} className={clsx('flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition', i === idx ? 'bg-brand text-white' : 'bg-white text-ink-soft shadow-card')}>
+                <span className={clsx('h-2 w-2 rounded-full', st === 'present' ? 'bg-growth' : st === 'late' ? 'bg-amber-400' : st === 'absent' ? 'bg-red-500' : 'bg-navy/20')} />
+                {k.firstName}
+              </button>
+            );
+          })}
         </div>
       )}
+      <ChildSections key={c.id} c={c} announcements={data.announcements} />
+    </div>
+  );
+}
+
+function ChildSections({ c, announcements }: { c: any; announcements: any[] }) {
+  const t = useTerms();
+  const day = useChildDay(c.id);
+  const today = c.todayStatus?.status;
+  const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return (
+    <>
       <div className="card p-5">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-lg font-semibold">{c.firstName} {c.lastName}</p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-lg font-semibold">{c.firstName} {c.lastName}</p>
             <p className="text-sm text-ink-soft">{c.className} · Adm. {c.admissionNo}</p>
           </div>
           <Badge tone={today === 'present' ? 'ok' : today === 'late' ? 'warn' : today === 'absent' ? 'bad' : 'neutral'}>
             {today ? `Today: ${STATUS_STYLE[today].label}` : 'Not yet marked today'}
           </Badge>
         </div>
-        {c.todayStatus?.recordedAt && <p className="mt-2 text-xs text-ink-soft">Register taken at {fmtTime(c.todayStatus.recordedAt)}</p>}
+        {c.todayStatus?.recordedAt && <p className="mt-2 text-xs text-ink-soft">{t.register[0].toUpperCase() + t.register.slice(1)} taken at {fmtTime(c.todayStatus.recordedAt)}</p>}
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          <Button size="sm" variant="secondary" onClick={() => go('tell-school')}>Tell the school</Button>
+          <Button size="sm" variant="secondary" onClick={() => go('fees')}>Pay fees</Button>
+          <Button size="sm" variant="secondary" onClick={() => go('results')}>Results</Button>
+        </div>
       </div>
+      {day.data ? <TodayLessons day={day.data} /> : day.error ? null : <Skeleton className="h-32" />}
+      <ParentCampusCard studentId={c.id} />
       <div className="grid grid-cols-3 gap-3">
         {[
           ['Attendance', c.attendance.rate == null ? '—' : `${c.attendance.rate}%`],
@@ -364,22 +385,23 @@ export function ParentDashboard() {
         ].map(([l, v]) => (
           <div key={l} className="card p-3 text-center">
             <p className="text-xl font-semibold">{v}</p>
-            <p className="text-xs text-ink-soft">{l} this term</p>
+            <p className="text-xs text-ink-soft">{l} this {t.period}</p>
           </div>
         ))}
       </div>
       <Card title="Last 10 school days"><div className="p-5"><AttendanceStrip recent={c.recent} /></div></Card>
-      <Card title="Class teacher">
-        <div className="flex items-center justify-between p-5">
-          <p className="font-medium">{c.classTeacher ?? 'Not yet assigned'}</p>
-          {c.classTeacherPhone && <a href={`tel:${c.classTeacherPhone}`}><Button size="sm" variant="secondary"><Phone className="h-3.5 w-3.5" /> Call</Button></a>}
-        </div>
-      </Card>
-      <ParentCampusCard key={`campus-${c.id}`} studentId={c.id} />
-      <ParentFeesPanel key={`fees-${c.id}`} studentId={c.id} studentName={c.firstName} />
-      <ReportCardView key={`rc-${c.id}`} studentId={c.id} compact />
+      <div id="fees" className="scroll-mt-20"><ParentFeesPanel studentId={c.id} studentName={c.firstName} /></div>
+      <div id="results" className="scroll-mt-20 space-y-4">
+        {day.data && <RecentResults day={day.data} />}
+        <ReportCardView studentId={c.id} compact />
+      </div>
+      <div id="tell-school" className="scroll-mt-20">{day.data && <TellTheSchool day={day.data} onSent={day.reload} />}</div>
+      {day.data && <TodayMenu day={day.data} />}
+      {day.data && <RecentAlerts day={day.data} />}
+      {day.data && <SchoolContacts day={day.data} />}
+      {day.data && <SafetyAndConsent day={day.data} onChanged={day.reload} />}
       <MyCalendarCard />
-      <Card title="School announcements"><AnnouncementList items={data.announcements} /></Card>
-    </div>
+      <Card title="School announcements"><AnnouncementList items={announcements} /></Card>
+    </>
   );
 }
