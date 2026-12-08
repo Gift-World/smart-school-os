@@ -10,6 +10,7 @@ import { useTerms } from '../lib/terms';
 import { ReportCardView } from './assessments';
 import { LearnerCampusPanel, StaffCampusPanel } from './campus';
 import { PersonCalendarPanel } from './calendar';
+import { BulkImportModal } from '../components/BulkImport';
 import { Alert, Avatar, Badge, Button, Card, Checkbox, CopyField, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Spinner, useToast } from '../components/ui';
 
 // ═════════════ Staff
@@ -19,13 +20,19 @@ export function StaffPage() {
   const [adding, setAdding] = useState(false);
   const [invite, setInvite] = useState<InviteResult | null>(null);
   const [q, setQ] = useState('');
+  const [importing, setImporting] = useState(false);
   const rows = (data ?? []).filter((s) => !q || `${s.fullName} ${s.staffNo} ${s.jobTitle}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div>
       <PageHeader
         title="Staff"
         description="Teaching and support staff, their accounts and teaching allocations."
-        actions={can('staff.manage') && <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Add staff</Button>}
+        actions={can('staff.manage') && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setImporting(true)}>Import from spreadsheet</Button>
+            <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Add staff</Button>
+          </div>
+        )}
       />
       <Card>
         <div className="border-b border-surface-line p-3">
@@ -68,6 +75,7 @@ export function StaffPage() {
           </div>
         )}
       </Card>
+      <BulkImportModal kind="staff" open={importing} onClose={() => setImporting(false)} onDone={reload} />
       <AddStaffModal open={adding} onClose={() => setAdding(false)} onCreated={(r) => { reload(); if (r.url) setInvite(r); }} />
       <Modal open={!!invite} onClose={() => setInvite(null)} title="Invitation link ready">
         {invite && <InviteLinkBody name={invite.name} url={invite.url!} emailed={invite.emailed} email={invite.email} />}
@@ -385,12 +393,19 @@ export function StudentsPage() {
   const qs = new URLSearchParams({ ...(classId && { classId }), ...(debounced && { q: debounced }) }).toString();
   const { data, error, loading, reload } = useApi<any[]>(`/students${qs ? `?${qs}` : ''}`);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const adding = params.get('new') === '1';
   const setAdding = (v: boolean) => { const p = new URLSearchParams(params); v ? p.set('new', '1') : p.delete('new'); setParams(p, { replace: true }); };
 
   return (
     <div>
-      <PageHeader title="Learners" description={can('students.view') ? 'All active learners' : 'Learners in the classes you teach'} actions={can('students.manage') && <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Register learner</Button>} />
+      <PageHeader title="Learners" description={can('students.view') ? 'All active learners' : 'Learners in the classes you teach'} actions={can('students.manage') && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setImporting(true)}>Import from spreadsheet</Button>
+          <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Register learner</Button>
+        </div>
+      )} />
+      <BulkImportModal kind="students" open={importing} onClose={() => setImporting(false)} onDone={reload} />
       <Card>
         <div className="flex flex-wrap gap-2 border-b border-surface-line p-3">
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">

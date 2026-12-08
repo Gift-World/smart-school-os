@@ -110,9 +110,11 @@ studentRoutes.post('/students', async (c) => {
       let inviteUrl: string | null = null;
       if (input.inviteGuardian && input.guardian.email) {
         const hasUser = (await tx.query<{ user_id: string | null }>('select user_id from guardians where id = $1', [guardian.id])).rows[0].user_id;
-        if (!hasUser)
+        // A guardian who already has an account (a sibling's parent) needs no new invitation.
+        if (!hasUser) {
           inviteUrl = await createInvitation(tx, { institutionId: auth.institutionId, invitedBy: auth.user.id, email: input.guardian.email, fullName: input.guardian.fullName, roleKey: 'parent', phone: input.guardian.phone, guardianId: guardian.id });
-          await sendInvitationEmail(tx, { to: input.guardian.email, fullName: input.guardian.fullName, url: inviteUrl!, roleKey: 'parent', invitedBy: auth.user.id });
+          await sendInvitationEmail(tx, { to: input.guardian.email, fullName: input.guardian.fullName, url: inviteUrl, roleKey: 'parent', invitedBy: auth.user.id });
+        }
       }
       await audit(tx, auth, 'student.registered', 'student', s.id, { admissionNo, classId: input.classId });
       return { id: s.id, admissionNo, inviteUrl };

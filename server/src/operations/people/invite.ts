@@ -31,13 +31,24 @@ export async function createInvitation(
 
 /** Emails the invitation (awaited, so it also works on serverless hosts). Never throws. */
 export async function sendInvitationEmail(tx: Tx, o: { to: string; fullName: string; url: string; roleKey: string; invitedBy: string }) {
-  const meta = (
+  return sendInvitationWith(await invitationMeta(tx, o.roleKey, o.invitedBy), o);
+}
+
+export type InvitationMeta = { school?: string; role?: string; inviter?: string } | undefined;
+
+/** School, role and inviter names for the email (one query, reused for bulk invitations). */
+export async function invitationMeta(tx: Tx, roleKey: string, invitedBy: string): Promise<InvitationMeta> {
+  return (
     await tx.query<any>(
       `select i.name as school, r.name as role, u.full_name as inviter
        from institutions i, roles r, users u where i.id = r.institution_id and r.key = $1 and u.id = $2 limit 1`,
-      [o.roleKey, o.invitedBy],
+      [roleKey, invitedBy],
     )
   ).rows[0];
+}
+
+/** Sends one invitation email from already-loaded names; no database work. */
+export async function sendInvitationWith(meta: InvitationMeta, o: { to: string; fullName: string; url: string }) {
   const school = meta?.school ?? 'your school';
   const { text, html } = emailLayout({
     preheader: `${school} invited you to EduOS`,
