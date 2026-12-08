@@ -1,4 +1,5 @@
 import type { Tx } from '../db/client.js';
+import nodemailer, { type Transporter } from 'nodemailer';
 
 /**
  * EduOS message outbox. Every SMS (and later email/WhatsApp) goes through queueMessage(),
@@ -7,6 +8,8 @@ import type { Tx } from '../db/client.js';
  * Providers:
  *   - Africa's Talking, when AT_USERNAME and AT_API_KEY are set (AT_SENDER_ID optional).
  *   - Resend for email, when RESEND_API_KEY and EMAIL_FROM are set (e.g. "EduOS <hello@school.ac.ke>").
+ *   - SMTP for email (e.g. a Gmail account with an app password), when SMTP_USER and SMTP_PASS
+ *     are set. SMTP_HOST defaults to smtp.gmail.com, SMTP_PORT to 465. Used when Resend isn't.
  *   - Simulated otherwise: the message is stored with status "simulated" and never leaves
  *     the server, so the demo shows exactly what would be sent without sending anything.
  */
@@ -35,8 +38,30 @@ export function smsProvider(): 'africastalking' | 'simulated' {
   return process.env.AT_USERNAME && process.env.AT_API_KEY ? 'africastalking' : 'simulated';
 }
 
-export function emailProvider(): 'resend' | 'simulated' {
-  return process.env.RESEND_API_KEY && process.env.EMAIL_FROM ? 'resend' : 'simulated';
+export function emailProvider(): 'resend' | 'smtp' | 'simulated' {
+  if (process.env.RESEND_API_KEY && process.env.EMAIL_FROM) return 'resend';
+  if (process.env.SMTP_USER && process.env.SMTP_PASS) return 'smtp';
+  return 'simulated';
+}
+
+let smtp: Transporter | null = null;
+function smtpTransport(): Transporter {
+  if (!smtp) {
+    const port = Number(process.env.SMTP_PORT || 465);
+    smtp = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port,
+      secure: port === 465,
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    });
+  }
+  return smtp;
+}
+
+/** "EduOS <me@gmail.com>": Gmail only sends as the signed-in account, so default to it. */
+function fromAddress(): string {
+  if (process.env.EMAIL_FROM) return process.env.EMAIL_FROM;
+  return `EduOS <${process.env.SMTP_USER}>`;
 }
 
 function providerFor(channel: OutgoingMessage['channel']) {
@@ -60,7 +85,7 @@ export async function queueMessage(tx: Tx, m: OutgoingMessage): Promise<string> 
     const secret = m.sensitiveBody;
     setTimeout(() => void deliverQueued(row.id, secret).catch((e) => console.error("[sms] delivery failed", e.message)), 1500);
   }
-  if (provider === 'resend') {
+  if (provider === 'resend' || provider === 'smtp') {
     // Subject and HTML are not stored; they ride along in memory. deliverQueuedEmail() re-reads
     // the row first, so nothing is sent if the transaction rolled back.
     const subject = m.subject ?? 'A message from your school';
@@ -79,8 +104,19 @@ export interface EmailPayload {
   html?: string;
 }
 
-/** Sends one email through Resend. Returns the provider id, or throws with the reason. */
+/** Sends one email through Resend or SMTP. Returns the provider id, or throws with the reason. */
 export async function sendEmail(p: EmailPayload): Promise<string | null> {
+  if (emailProvider() === 'smtp') {
+    const info = await smtpTransport().sendMail({
+      from: fromAddress(),
+      to: p.to,
+      subject: p.subject,
+      text: p.text,
+      ...(p.html ? { html: p.html } : {}),
+      ...(process.env.EMAIL_REPLY_TO ? { replyTo: process.env.EMAIL_REPLY_TO } : {}),
+    });
+    return info.messageId ?? null;
+  }
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },

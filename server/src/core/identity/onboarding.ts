@@ -96,6 +96,8 @@ export async function deliverCode(o: { email: string; code: string; purpose: Cod
     from: o.school ?? undefined,
   });
   const status = await sendDirectEmail({ to: o.email, subject: `${o.code} · ${copy.subject}`, text, html });
+  // Never show the code when email is configured but failed: that would let anyone verify any address.
+  if (status === 'failed') throw new HttpError(502, 'We couldn’t send the email just now. Please try again in a minute.');
   return {
     sentTo: maskEmail(o.email),
     delivery: status,
