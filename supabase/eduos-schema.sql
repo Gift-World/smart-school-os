@@ -1304,3 +1304,1304 @@ create index parent_notes_date_idx on parent_notes(institution_id, for_date);
 
 select eduos_protect_tenant_tables();
 insert into schema_migrations(name) values ('0014_parent_notes.sql') on conflict do nothing;
+
+-- ═════════════ 0015_wave_permissions.sql ═════════════
+-- Permissions for homework, exam timetables, admissions and network chat (wave 1).
+create or replace function pg_temp.grant_perms(role_key text, perms text[]) returns void language sql as $$
+  update roles set permissions = array(select distinct unnest(permissions || perms))
+  where is_system and key = role_key;
+$$;
+
+select pg_temp.grant_perms('owner', array['homework.manage','exams.manage','admissions.manage','network.chat']);
+select pg_temp.grant_perms('principal', array['homework.manage','exams.manage','admissions.manage','network.chat']);
+select pg_temp.grant_perms('deputy', array['homework.manage','exams.manage','admissions.manage','network.chat']);
+select pg_temp.grant_perms('teacher', array['homework.manage']);
+select pg_temp.grant_perms('registrar', array['admissions.manage']);
+insert into schema_migrations(name) values ('0015_wave_permissions.sql') on conflict do nothing;
+
+-- ═════════════ 0016_network_social.sql ═════════════
+-- EduOS Network 2.0: the social layer between schools.
+--
+--   network_people          staff who opt in to being contacted by other schools
+--   network_follows         one-way follow (school → school), instant
+--   network_posts           updates, events, achievements, resources and questions,
+--                           posted AS a school by one of its leaders
+--   network_reactions       👏 ❤️ 💡 (one per person per post)
+--   network_comments        comments with one level of replies
+--   network_rsvps           going / interested for event posts
+--   network_reports         reported posts, comments or conversations (moderation queue)
+--   network_threads         direct and group conversations between schools
+--   network_thread_members  who is in a conversation (institution + user) and what they have read
+--   network_messages        chat messages
+--   network_notifications   in-app activity for a school (or one person at it)
+--   network_seen            when a person last opened their notifications
+--
+-- These are cross-school tables, so they cannot use the standard tenant_isolation policy
+-- (see 0005 eduos_protect_tenant_tables). Every policy below is written by hand:
+--   * a school only reads posts visible to it: its own, or posts from listed schools while it
+--     is listed itself, limited to connected schools when the author chose "connections";
+--   * a school that is not listed (Lakeview by default) sees nothing of other schools and
+--     nobody sees its content;
+--   * only members can read a conversation, its members and its messages;
+--   * every insert is pinned to the caller's own institution and user, so nobody can post,
+--     react, comment or message as another school or person.
+-- Helper functions are SECURITY DEFINER so they can look at consent and membership rows
+-- the caller cannot read directly; each answers a yes/no question and returns no data.
+
+alter table network_profiles add column if not exists cover_url text check (cover_url is null or cover_url ~ '^https://');
+
+-- ───── Helpers
+create or replace function eduos_network_listed(inst uuid) returns boolean
+language sql stable security definer set search_path from current as $$
+  select coalesce((select np.listed from network_profiles np join institutions i on i.id = np.institution_id
+                   where np.institution_id = inst and i.status = 'active'), false)
+$$;
+
+create or replace function eduos_network_connected(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path from current as $$
+  select exists (select 1 from network_connections nc where nc.status = 'accepted'
+                 and ((nc.from_institution_id = a and nc.to_institution_id = b) or (nc.from_institution_id = b and nc.to_institution_id = a)))
+$$;
+
+-- Can the caller's school see content authored by `author` with visibility `vis`?
+create or replace function eduos_network_can_see(author uuid, vis text) returns boolean
+language sql stable security definer set search_path from current as $$
+  select author = app_institution_id()
+      or (eduos_network_listed(app_institution_id()) and eduos_network_listed(author)
+          and (vis = 'network' or eduos_network_connected(author, app_institution_id())))
+$$;
+
+-- ───── People open to contact
+create table network_people (
+  institution_id uuid not null references institutions(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
+  title text check (char_length(title) <= 80),
+  bio text check (char_length(bio) <= 280),
+  open_to_chat boolean not null default true,
+  updated_at timestamptz not null default now(),
+  primary key (institution_id, user_id)
+);
+alter table network_people enable row level security;
+alter table network_people force row level security;
+create policy people_read on network_people for select to app_user
+  using (institution_id = app_institution_id() or (eduos_network_listed(app_institution_id()) and eduos_network_listed(institution_id)));
+create policy people_self_write on network_people for insert to app_user
+  with check (institution_id = app_institution_id() and user_id = app_user_id());
+create policy people_self_update on network_people for update to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id())
+  with check (institution_id = app_institution_id() and user_id = app_user_id());
+create policy people_self_delete on network_people for delete to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id());
+grant select, insert, update, delete on network_people to app_user;
+
+-- ───── Follows
+create table network_follows (
+  follower_institution_id uuid not null references institutions(id) on delete cascade,
+  followed_institution_id uuid not null references institutions(id) on delete cascade,
+  created_by uuid not null references users(id),
+  created_at timestamptz not null default now(),
+  primary key (follower_institution_id, followed_institution_id),
+  check (follower_institution_id <> followed_institution_id)
+);
+create index network_follows_followed_idx on network_follows(followed_institution_id);
+alter table network_follows enable row level security;
+alter table network_follows force row level security;
+create policy follow_party_read on network_follows for select to app_user
+  using (follower_institution_id = app_institution_id() or followed_institution_id = app_institution_id());
+create policy follow_insert on network_follows for insert to app_user
+  with check (follower_institution_id = app_institution_id() and created_by = app_user_id()
+              and eduos_network_listed(app_institution_id()) and eduos_network_listed(followed_institution_id));
+create policy follow_delete on network_follows for delete to app_user
+  using (follower_institution_id = app_institution_id());
+grant select, insert, delete on network_follows to app_user;
+
+-- ───── Posts
+create table network_posts (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  author_user_id uuid not null references users(id),
+  kind text not null check (kind in ('update','event','achievement','resource','question')),
+  body text not null check (char_length(body) between 1 and 3000),
+  title text check (char_length(title) <= 140),
+  link_url text check (link_url is null or link_url ~ '^https?://'),
+  cover_url text check (cover_url is null or cover_url ~ '^https://'),
+  tags text[] not null default '{}',
+  visibility text not null default 'network' check (visibility in ('network','connections')),
+  -- Events
+  starts_at timestamptz,
+  ends_at timestamptz,
+  location text check (char_length(location) <= 200),
+  online_url text check (online_url is null or online_url ~ '^https://'),
+  capacity int check (capacity is null or capacity between 1 and 100000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz,
+  check (kind <> 'event' or starts_at is not null),
+  check (ends_at is null or starts_at is null or ends_at >= starts_at),
+  check (cardinality(tags) <= 6)
+);
+create index network_posts_created_idx on network_posts(created_at desc);
+create index network_posts_inst_idx on network_posts(institution_id, created_at desc);
+create index network_posts_events_idx on network_posts(starts_at) where kind = 'event';
+alter table network_posts enable row level security;
+alter table network_posts force row level security;
+create policy post_read on network_posts for select to app_user
+  using (eduos_network_can_see(institution_id, visibility));
+create policy post_insert on network_posts for insert to app_user
+  with check (institution_id = app_institution_id() and author_user_id = app_user_id() and eduos_network_listed(app_institution_id()));
+create policy post_update on network_posts for update to app_user
+  using (institution_id = app_institution_id()) with check (institution_id = app_institution_id());
+create policy post_delete on network_posts for delete to app_user
+  using (institution_id = app_institution_id());
+grant select, insert, update, delete on network_posts to app_user;
+
+-- ───── Reactions
+create table network_reactions (
+  post_id uuid not null references network_posts(id) on delete cascade,
+  institution_id uuid not null references institutions(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
+  emoji text not null check (emoji in ('clap','heart','idea')),
+  created_at timestamptz not null default now(),
+  primary key (post_id, institution_id, user_id)
+);
+alter table network_reactions enable row level security;
+alter table network_reactions force row level security;
+-- The sub-select on network_posts runs under the caller's own post_read policy.
+create policy reaction_read on network_reactions for select to app_user
+  using (exists (select 1 from network_posts p where p.id = post_id));
+create policy reaction_insert on network_reactions for insert to app_user
+  with check (institution_id = app_institution_id() and user_id = app_user_id() and exists (select 1 from network_posts p where p.id = post_id));
+create policy reaction_update on network_reactions for update to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id())
+  with check (institution_id = app_institution_id() and user_id = app_user_id());
+create policy reaction_delete on network_reactions for delete to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id());
+grant select, insert, update, delete on network_reactions to app_user;
+
+-- ───── Comments (one level of replies)
+create table network_comments (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references network_posts(id) on delete cascade,
+  parent_id uuid references network_comments(id) on delete cascade,
+  institution_id uuid not null references institutions(id) on delete cascade,
+  author_user_id uuid not null references users(id),
+  body text not null check (char_length(body) between 1 and 1500),
+  created_at timestamptz not null default now()
+);
+create index network_comments_post_idx on network_comments(post_id, created_at);
+alter table network_comments enable row level security;
+alter table network_comments force row level security;
+create policy comment_read on network_comments for select to app_user
+  using (exists (select 1 from network_posts p where p.id = post_id));
+create policy comment_insert on network_comments for insert to app_user
+  with check (institution_id = app_institution_id() and author_user_id = app_user_id() and exists (select 1 from network_posts p where p.id = post_id));
+-- A school removes its own comments, or any comment on its own posts (moderation).
+create policy comment_delete on network_comments for delete to app_user
+  using (institution_id = app_institution_id()
+         or exists (select 1 from network_posts p where p.id = post_id and p.institution_id = app_institution_id()));
+grant select, insert, delete on network_comments to app_user;
+
+-- ───── Event RSVPs: each school sees its own; the hosting school sees everyone's.
+create table network_rsvps (
+  post_id uuid not null references network_posts(id) on delete cascade,
+  institution_id uuid not null references institutions(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
+  status text not null check (status in ('going','interested')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (post_id, institution_id, user_id)
+);
+alter table network_rsvps enable row level security;
+alter table network_rsvps force row level security;
+create policy rsvp_read on network_rsvps for select to app_user
+  using (institution_id = app_institution_id()
+         or exists (select 1 from network_posts p where p.id = post_id and p.institution_id = app_institution_id()));
+create policy rsvp_insert on network_rsvps for insert to app_user
+  with check (institution_id = app_institution_id() and user_id = app_user_id()
+              and exists (select 1 from network_posts p where p.id = post_id and p.kind = 'event'));
+create policy rsvp_update on network_rsvps for update to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id())
+  with check (institution_id = app_institution_id() and user_id = app_user_id());
+create policy rsvp_delete on network_rsvps for delete to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id());
+grant select, insert, update, delete on network_rsvps to app_user;
+
+-- Head counts for events the caller can see (counts only, never who).
+create or replace function eduos_network_rsvp_counts(ids uuid[])
+returns table (post_id uuid, going int, interested int)
+language sql stable security definer set search_path from current as $$
+  select r.post_id, count(*) filter (where r.status = 'going')::int, count(*) filter (where r.status = 'interested')::int
+  from network_rsvps r join network_posts p on p.id = r.post_id
+  where r.post_id = any(ids) and eduos_network_can_see(p.institution_id, p.visibility)
+  group by r.post_id
+$$;
+
+-- ───── Conversations
+create table network_threads (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('direct','group')),
+  title text check (char_length(title) <= 80),
+  status text not null default 'active' check (status in ('request','active','declined','blocked')),
+  created_by_institution_id uuid not null references institutions(id) on delete cascade,
+  created_by uuid not null references users(id),
+  blocked_by_institution_id uuid references institutions(id) on delete set null,
+  created_at timestamptz not null default now(),
+  last_message_at timestamptz not null default now()
+);
+create table network_thread_members (
+  thread_id uuid not null references network_threads(id) on delete cascade,
+  institution_id uuid not null references institutions(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
+  last_read_at timestamptz,
+  joined_at timestamptz not null default now(),
+  primary key (thread_id, institution_id, user_id)
+);
+create index network_thread_members_user_idx on network_thread_members(institution_id, user_id);
+create table network_messages (
+  id uuid primary key default gen_random_uuid(),
+  thread_id uuid not null references network_threads(id) on delete cascade,
+  institution_id uuid not null references institutions(id) on delete cascade,
+  author_user_id uuid not null references users(id),
+  body text not null check (char_length(body) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index network_messages_thread_idx on network_messages(thread_id, created_at);
+
+create or replace function eduos_network_is_member(thread uuid) returns boolean
+language sql stable security definer set search_path from current as $$
+  select exists (select 1 from network_thread_members m
+                 where m.thread_id = thread and m.institution_id = app_institution_id() and m.user_id = app_user_id())
+$$;
+create or replace function eduos_network_thread_owned(thread uuid) returns boolean
+language sql stable security definer set search_path from current as $$
+  select exists (select 1 from network_threads t
+                 where t.id = thread and t.created_by = app_user_id() and t.created_by_institution_id = app_institution_id())
+$$;
+
+alter table network_threads enable row level security;
+alter table network_threads force row level security;
+create policy thread_read on network_threads for select to app_user
+  using (eduos_network_is_member(id) or (created_by = app_user_id() and created_by_institution_id = app_institution_id()));
+create policy thread_insert on network_threads for insert to app_user
+  with check (created_by_institution_id = app_institution_id() and created_by = app_user_id() and eduos_network_listed(app_institution_id()));
+create policy thread_update on network_threads for update to app_user
+  using (eduos_network_is_member(id)) with check (eduos_network_is_member(id));
+grant select, insert, update (status, title, blocked_by_institution_id, last_message_at) on network_threads to app_user;
+
+alter table network_thread_members enable row level security;
+alter table network_thread_members force row level security;
+create policy member_read on network_thread_members for select to app_user
+  using (eduos_network_is_member(thread_id));
+-- The creator adds the first members; afterwards members may add others (the API checks who).
+create policy member_insert on network_thread_members for insert to app_user
+  with check (eduos_network_thread_owned(thread_id) or eduos_network_is_member(thread_id));
+create policy member_update on network_thread_members for update to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id())
+  with check (institution_id = app_institution_id() and user_id = app_user_id());
+create policy member_leave on network_thread_members for delete to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id());
+grant select, insert, update (last_read_at), delete on network_thread_members to app_user;
+
+alter table network_messages enable row level security;
+alter table network_messages force row level security;
+create policy message_read on network_messages for select to app_user
+  using (eduos_network_is_member(thread_id));
+create policy message_insert on network_messages for insert to app_user
+  with check (institution_id = app_institution_id() and author_user_id = app_user_id() and eduos_network_is_member(thread_id));
+grant select, insert on network_messages to app_user;
+
+-- ───── Reports (posts, comments, conversations)
+create table network_reports (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid references network_posts(id) on delete cascade,
+  comment_id uuid references network_comments(id) on delete cascade,
+  thread_id uuid references network_threads(id) on delete cascade,
+  -- The school whose leaders moderate this report (the author school), if any.
+  target_institution_id uuid references institutions(id) on delete cascade,
+  reporter_institution_id uuid not null references institutions(id) on delete cascade,
+  reporter_user_id uuid not null references users(id),
+  reason text not null check (reason in ('spam','inappropriate','misleading','harassment','other')),
+  details text check (char_length(details) <= 500),
+  status text not null default 'open' check (status in ('open','dismissed','removed')),
+  resolved_by uuid references users(id),
+  resolved_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (num_nonnulls(post_id, thread_id) = 1)
+);
+alter table network_reports enable row level security;
+alter table network_reports force row level security;
+create policy report_read on network_reports for select to app_user
+  using (reporter_institution_id = app_institution_id() or target_institution_id = app_institution_id());
+create policy report_insert on network_reports for insert to app_user
+  with check (reporter_institution_id = app_institution_id() and reporter_user_id = app_user_id()
+              and (post_id is null or exists (select 1 from network_posts p where p.id = post_id and p.institution_id = target_institution_id))
+              and (thread_id is null or (eduos_network_is_member(thread_id) and target_institution_id is null)));
+create policy report_resolve on network_reports for update to app_user
+  using (target_institution_id = app_institution_id()) with check (target_institution_id = app_institution_id());
+grant select, insert, update (status, resolved_by, resolved_at) on network_reports to app_user;
+
+-- ───── Notifications: written by the acting school, read by the receiving school.
+create table network_notifications (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  user_id uuid references users(id) on delete cascade, -- null: everyone at the school who uses the network
+  actor_institution_id uuid not null references institutions(id) on delete cascade,
+  actor_user_id uuid not null references users(id),
+  kind text not null check (kind in ('connection_request','connection_accepted','reaction','comment','rsvp','follow','message_request','report')),
+  post_id uuid references network_posts(id) on delete cascade,
+  thread_id uuid references network_threads(id) on delete cascade,
+  text text not null check (char_length(text) <= 300),
+  created_at timestamptz not null default now()
+);
+create index network_notifications_inst_idx on network_notifications(institution_id, created_at desc);
+alter table network_notifications enable row level security;
+alter table network_notifications force row level security;
+create policy notification_read on network_notifications for select to app_user
+  using (institution_id = app_institution_id() and (user_id is null or user_id = app_user_id()));
+create policy notification_insert on network_notifications for insert to app_user
+  with check (actor_institution_id = app_institution_id() and actor_user_id = app_user_id()
+              and institution_id <> app_institution_id() and eduos_network_listed(institution_id));
+grant select, insert on network_notifications to app_user;
+
+create table network_seen (
+  institution_id uuid not null references institutions(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
+  notifications_seen_at timestamptz not null default now(),
+  primary key (institution_id, user_id)
+);
+alter table network_seen enable row level security;
+alter table network_seen force row level security;
+create policy seen_self on network_seen to app_user
+  using (institution_id = app_institution_id() and user_id = app_user_id())
+  with check (institution_id = app_institution_id() and user_id = app_user_id());
+grant select, insert, update on network_seen to app_user;
+
+grant execute on function eduos_network_listed(uuid) to app_user;
+grant execute on function eduos_network_connected(uuid, uuid) to app_user;
+grant execute on function eduos_network_can_see(uuid, text) to app_user;
+grant execute on function eduos_network_rsvp_counts(uuid[]) to app_user;
+grant execute on function eduos_network_is_member(uuid) to app_user;
+grant execute on function eduos_network_thread_owned(uuid) to app_user;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['network_people','network_follows','network_posts','network_reactions','network_comments','network_rsvps',
+                           'network_threads','network_thread_members','network_messages','network_reports','network_notifications','network_seen']
+  loop
+    execute format('create policy system_context on %I to %I using (true) with check (true)', t, current_user);
+  end loop;
+end $$;
+insert into schema_migrations(name) values ('0016_network_social.sql') on conflict do nothing;
+
+-- ═════════════ 0017_homework_exams.sql ═════════════
+-- Homework & assignments (set by teachers per class + learning area, submitted online or on
+-- paper, marked and returned) and exam timetables (sessions, papers, invigilators).
+-- Dates and times are school-local (the institution's timezone), like the calendar.
+
+-- ───── Homework, assignments, projects, reading, practical tasks and CATs.
+create table homework (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  class_id uuid not null references classes(id) on delete cascade,
+  subject_id uuid not null references subjects(id) on delete cascade,
+  teacher_id uuid references staff(id) on delete set null,
+  kind text not null default 'homework' check (kind in ('homework','assignment','project','reading','practical','cat')),
+  title text not null check (char_length(title) between 2 and 160),
+  instructions text check (instructions is null or char_length(instructions) <= 5000),
+  set_on date not null,
+  due_on date not null,
+  due_time time not null default '08:00',
+  -- How work is graded: not graded, a score out of max_score, or a rubric level (EE/ME/AE/BE…).
+  grading text not null default 'none' check (grading in ('none','score','level')),
+  max_score numeric(7,2) check (max_score is null or max_score > 0),
+  -- online: text and/or a link; paper: handed in physically, the teacher ticks it off.
+  submission_type text not null default 'online' check (submission_type in ('online','paper')),
+  resources jsonb not null default '[]',
+  status text not null default 'open' check (status in ('open','closed')),
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (due_on >= set_on),
+  check (grading <> 'score' or max_score is not null)
+);
+create index homework_class_due_idx on homework(institution_id, class_id, due_on);
+create index homework_teacher_idx on homework(institution_id, teacher_id, due_on);
+
+create table homework_submissions (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  homework_id uuid not null references homework(id) on delete cascade,
+  student_id uuid not null references students(id) on delete cascade,
+  body text check (body is null or char_length(body) <= 10000),
+  link text check (link is null or char_length(link) <= 500),
+  on_paper boolean not null default false,
+  submitted_at timestamptz,
+  submitted_by uuid references users(id) on delete set null,
+  is_late boolean not null default false,
+  score numeric(7,2),
+  level_code text,
+  feedback text check (feedback is null or char_length(feedback) <= 2000),
+  marked_at timestamptz,
+  marked_by uuid references users(id) on delete set null,
+  returned_at timestamptz,
+  updated_at timestamptz not null default now(),
+  unique (homework_id, student_id)
+);
+create index homework_submissions_student_idx on homework_submissions(institution_id, student_id);
+
+-- ───── Exam timetables.
+create table exam_sessions (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  period_id uuid references academic_periods(id) on delete set null,
+  name text not null check (char_length(name) between 2 and 120),
+  starts_on date not null,
+  ends_on date not null,
+  notes text check (notes is null or char_length(notes) <= 2000),
+  status text not null default 'draft' check (status in ('draft','published')),
+  published_at timestamptz,
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  check (ends_on >= starts_on)
+);
+create index exam_sessions_inst_idx on exam_sessions(institution_id, starts_on);
+
+create table exam_papers (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  session_id uuid not null references exam_sessions(id) on delete cascade,
+  class_id uuid not null references classes(id) on delete cascade,
+  subject_id uuid not null references subjects(id) on delete cascade,
+  label text check (label is null or char_length(label) <= 60),
+  date date not null,
+  starts_at time not null,
+  ends_at time not null,
+  room text check (room is null or char_length(room) <= 80),
+  notes text check (notes is null or char_length(notes) <= 500),
+  created_at timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+create index exam_papers_session_idx on exam_papers(session_id, date, starts_at);
+create index exam_papers_date_idx on exam_papers(institution_id, date);
+
+create table exam_invigilators (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  paper_id uuid not null references exam_papers(id) on delete cascade,
+  staff_id uuid not null references staff(id) on delete cascade,
+  unique (paper_id, staff_id)
+);
+create index exam_invigilators_staff_idx on exam_invigilators(institution_id, staff_id);
+
+select eduos_protect_tenant_tables();
+insert into schema_migrations(name) values ('0017_homework_exams.sql') on conflict do nothing;
+
+-- ═════════════ 0018_security_admissions.sql ═════════════
+-- Account security (password reset, two-step sign-in, sessions) and admissions.
+
+-- ───────────── Account security (global, keyed by user) ─────────────
+-- These tables hold secrets. Only the system context (the migrator role, used by the API for
+-- authentication) may touch them: app_user gets no grant at all, and RLS is forced with a
+-- single system_context policy so nothing else can read them even if a grant slips in later.
+
+alter table users add column if not exists password_changed_at timestamptz;
+alter table sessions add column if not exists last_seen_at timestamptz;
+
+-- Single-use password reset links (the token itself is never stored, only its SHA-256).
+create table password_resets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  token_hash text not null unique,
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  requested_ip text,
+  created_at timestamptz not null default now()
+);
+create index password_resets_user_idx on password_resets(user_id, created_at desc);
+
+-- TOTP (RFC 6238). enabled_at is null while the user is still confirming the first code.
+create table user_two_factor (
+  user_id uuid primary key references users(id) on delete cascade,
+  secret text not null,
+  enabled_at timestamptz,
+  last_used_step bigint,
+  created_at timestamptz not null default now()
+);
+
+-- One-time backup codes, hashed.
+create table user_backup_codes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  code_hash text not null,
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index user_backup_codes_user_idx on user_backup_codes(user_id);
+
+-- Password accepted, second step pending: a short-lived challenge instead of a session.
+create table login_challenges (
+  id uuid primary key default gen_random_uuid(),
+  token_hash text not null unique,
+  user_id uuid not null references users(id) on delete cascade,
+  attempts int not null default 0,
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index login_challenges_user_idx on login_challenges(user_id);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['password_resets', 'user_two_factor', 'user_backup_codes', 'login_challenges'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('alter table %I force row level security', t);
+    execute format('create policy system_context on %I to %I using (true) with check (true)', t, current_user);
+    execute format('revoke all on %I from app_user', t);
+    execute format('revoke all on %I from public', t);
+  end loop;
+end $$;
+
+-- ───────────── Admissions (tenant tables) ─────────────
+create table admission_settings (
+  institution_id uuid primary key references institutions(id) on delete cascade,
+  is_open boolean not null default false,
+  intake_year int not null,
+  level_ids uuid[] not null default '{}',
+  programmes text[] not null default '{}',
+  required_documents text[] not null default '{}',
+  fee_note text,
+  closes_on date,
+  intro text,
+  updated_by uuid references users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+create table admission_counters (
+  institution_id uuid not null references institutions(id) on delete cascade,
+  year int not null,
+  last int not null default 0,
+  primary key (institution_id, year)
+);
+
+create table admission_applications (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  reference text not null,
+  intake_year int not null,
+  level_id uuid references levels(id) on delete set null,
+  level_name text not null,
+  programme text,
+  first_name text not null,
+  last_name text not null,
+  other_names text,
+  gender text check (gender in ('female','male')),
+  date_of_birth date,
+  previous_school text,
+  previous_level text,
+  guardian_name text not null,
+  guardian_phone text not null,
+  guardian_email text,
+  guardian_relationship text not null default 'guardian',
+  documents jsonb not null default '[]',
+  consents jsonb not null default '{}',
+  applicant_note text,
+  source text not null default 'online' check (source in ('online','walk_in')),
+  status text not null default 'submitted' check (status in
+    ('submitted','reviewing','interview_scheduled','offered','accepted','enrolled','waitlisted','rejected','withdrawn')),
+  status_changed_at timestamptz not null default now(),
+  decided_at timestamptz,
+  interview_at timestamptz,
+  interview_location text,
+  interview_panel text,
+  offer_text text,
+  offered_at timestamptz,
+  student_id uuid references students(id) on delete set null,
+  enrolled_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (institution_id, reference)
+);
+create index admission_applications_inst_idx on admission_applications(institution_id, status, created_at desc);
+
+create table admission_events (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  application_id uuid not null references admission_applications(id) on delete cascade,
+  kind text not null check (kind in ('note','status','interview','offer','message','enrolled')),
+  body text not null,
+  from_status text,
+  to_status text,
+  author_user_id uuid references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index admission_events_app_idx on admission_events(application_id, created_at);
+
+select eduos_protect_tenant_tables();
+insert into schema_migrations(name) values ('0018_security_admissions.sql') on conflict do nothing;
+
+-- ═════════════ 0019_wave2_permissions.sql ═════════════
+-- Permissions for boarding, stores/inventory, HR & payroll and higher-education registration (wave 2).
+create or replace function pg_temp.grant_perms(role_key text, perms text[]) returns void language sql as $$
+  update roles set permissions = array(select distinct unnest(permissions || perms))
+  where is_system and key = role_key;
+$$;
+
+select pg_temp.grant_perms('owner', array['boarding.manage','inventory.manage','payroll.manage','registration.manage']);
+select pg_temp.grant_perms('principal', array['boarding.manage','inventory.manage','payroll.manage','registration.manage']);
+select pg_temp.grant_perms('deputy', array['boarding.manage','inventory.manage','registration.manage']);
+select pg_temp.grant_perms('finance', array['payroll.manage','inventory.manage']);
+select pg_temp.grant_perms('hr', array['payroll.manage']);
+select pg_temp.grant_perms('registrar', array['registration.manage']);
+insert into schema_migrations(name) values ('0019_wave2_permissions.sql') on conflict do nothing;
+
+-- ═════════════ 0020_boarding_inventory.sql ═════════════
+-- Boarding (houses, beds, roll call, exeats, visiting days, house points, duty roster)
+-- and Stores & inventory (items, stock by store, batches, movements, requisitions,
+-- suppliers, purchase orders, asset register). Every table is a tenant table.
+
+-- ═════════════════════════════ Boarding
+create table boarding_houses (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  name text not null,
+  kind text not null default 'house' check (kind in ('house','dormitory','hostel')),
+  gender text not null default 'mixed' check (gender in ('female','male','mixed')),
+  capacity int not null default 0 check (capacity >= 0),
+  house_parent_staff_id uuid references staff(id) on delete set null,
+  assistant_staff_id uuid references staff(id) on delete set null,
+  notes text,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (institution_id, name)
+);
+
+create table boarding_beds (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  house_id uuid not null references boarding_houses(id) on delete cascade,
+  room text not null default '',
+  label text not null,
+  unique (house_id, label)
+);
+create index boarding_beds_house_idx on boarding_beds(house_id);
+
+-- A learner with a row here is a boarder; everyone else is a day scholar.
+create table boarding_allocations (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  student_id uuid not null references students(id) on delete cascade,
+  house_id uuid not null references boarding_houses(id) on delete cascade,
+  bed_id uuid references boarding_beds(id) on delete set null,
+  allocated_on date not null default current_date,
+  allocated_by uuid references users(id) on delete set null,
+  unique (institution_id, student_id),
+  unique (bed_id)
+);
+create index boarding_allocations_house_idx on boarding_allocations(house_id);
+
+create table boarding_roll_calls (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  house_id uuid not null references boarding_houses(id) on delete cascade,
+  date date not null,
+  session text not null check (session in ('morning','evening','prep')),
+  taken_by uuid references users(id) on delete set null,
+  taken_at timestamptz not null default now(),
+  unique (house_id, date, session)
+);
+
+create table boarding_roll_marks (
+  institution_id uuid not null references institutions(id) on delete cascade,
+  roll_call_id uuid not null references boarding_roll_calls(id) on delete cascade,
+  student_id uuid not null references students(id) on delete cascade,
+  status text not null check (status in ('present','absent','sick_bay','exeat')),
+  note text,
+  primary key (roll_call_id, student_id)
+);
+create index boarding_roll_marks_student_idx on boarding_roll_marks(student_id);
+
+create table boarding_exeats (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  student_id uuid not null references students(id) on delete cascade,
+  kind text not null default 'exeat' check (kind in ('exeat','leave_out','medical','half_term','other')),
+  reason text not null,
+  depart_at timestamptz not null,
+  return_due_at timestamptz not null,
+  status text not null default 'requested' check (status in ('requested','approved','declined','out','returned','cancelled')),
+  requested_via text not null default 'staff' check (requested_via in ('portal','staff')),
+  requested_by uuid references users(id) on delete set null,
+  decided_by uuid references users(id) on delete set null,
+  decided_at timestamptz,
+  decision_note text,
+  collector_guardian_id uuid references guardians(id) on delete set null,
+  collector_name text,
+  signed_out_at timestamptz,
+  signed_out_by uuid references users(id) on delete set null,
+  signed_in_at timestamptz,
+  signed_in_by uuid references users(id) on delete set null,
+  return_note text,
+  created_at timestamptz not null default now(),
+  check (return_due_at > depart_at)
+);
+create index boarding_exeats_student_idx on boarding_exeats(student_id, created_at desc);
+create index boarding_exeats_status_idx on boarding_exeats(institution_id, status);
+
+create table boarding_visiting_days (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  date date not null,
+  starts_at time,
+  ends_at time,
+  title text not null default 'Visiting day',
+  notes text,
+  created_by uuid references users(id) on delete set null,
+  unique (institution_id, date)
+);
+
+create table boarding_points (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  house_id uuid not null references boarding_houses(id) on delete cascade,
+  points int not null check (points between -100 and 100 and points <> 0),
+  reason text not null,
+  awarded_by uuid references users(id) on delete set null,
+  awarded_at timestamptz not null default now()
+);
+create index boarding_points_house_idx on boarding_points(house_id);
+
+create table boarding_duties (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  house_id uuid references boarding_houses(id) on delete cascade,
+  date date not null,
+  shift text not null default 'evening' check (shift in ('morning','evening','night','weekend')),
+  staff_id uuid not null references staff(id) on delete cascade,
+  note text,
+  unique (date, shift, staff_id)
+);
+create index boarding_duties_date_idx on boarding_duties(institution_id, date);
+
+-- ═════════════════════════════ Stores & inventory
+create table inv_stores (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  name text not null,
+  kind text not null default 'general' check (kind in ('general','lab','sports','exams','ict','cleaning','other')),
+  keeper_staff_id uuid references staff(id) on delete set null,
+  unique (institution_id, name)
+);
+
+create table inv_items (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  name text not null,
+  sku text,
+  category text not null default 'other' check (category in ('stationery','lab','cleaning','exams','sports','food','ict','maintenance','medical','uniform','other')),
+  unit text not null default 'pcs',
+  reorder_level numeric(12,2) not null default 0 check (reorder_level >= 0),
+  store_id uuid references inv_stores(id) on delete set null,
+  tracks_batches boolean not null default false,
+  last_cost numeric(12,2) not null default 0 check (last_cost >= 0),
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (institution_id, name)
+);
+
+create table inv_stock (
+  institution_id uuid not null references institutions(id) on delete cascade,
+  item_id uuid not null references inv_items(id) on delete cascade,
+  store_id uuid not null references inv_stores(id) on delete cascade,
+  quantity numeric(12,2) not null default 0 check (quantity >= 0),
+  updated_at timestamptz not null default now(),
+  primary key (item_id, store_id)
+);
+
+create table inv_batches (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  item_id uuid not null references inv_items(id) on delete cascade,
+  store_id uuid not null references inv_stores(id) on delete cascade,
+  batch_no text not null,
+  expiry_date date,
+  quantity numeric(12,2) not null default 0 check (quantity >= 0),
+  received_at timestamptz not null default now()
+);
+create index inv_batches_item_idx on inv_batches(item_id, store_id, expiry_date);
+
+create table inv_suppliers (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  name text not null,
+  contact_person text,
+  phone text,
+  email text,
+  kra_pin text,
+  supplies text,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (institution_id, name)
+);
+
+create table inv_requisitions (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  number text not null,
+  requested_by uuid references users(id) on delete set null,
+  requester_staff_id uuid references staff(id) on delete set null,
+  department text,
+  purpose text,
+  needed_by date,
+  status text not null default 'pending' check (status in ('pending','approved','declined','partly_issued','issued','cancelled')),
+  decided_by uuid references users(id) on delete set null,
+  decided_at timestamptz,
+  decision_note text,
+  created_at timestamptz not null default now(),
+  unique (institution_id, number)
+);
+
+create table inv_requisition_lines (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  requisition_id uuid not null references inv_requisitions(id) on delete cascade,
+  item_id uuid not null references inv_items(id) on delete restrict,
+  qty_requested numeric(12,2) not null check (qty_requested > 0),
+  qty_approved numeric(12,2) check (qty_approved >= 0),
+  qty_issued numeric(12,2) not null default 0 check (qty_issued >= 0)
+);
+create index inv_requisition_lines_req_idx on inv_requisition_lines(requisition_id);
+
+create table inv_purchase_orders (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  number text not null,
+  supplier_id uuid not null references inv_suppliers(id) on delete restrict,
+  store_id uuid references inv_stores(id) on delete set null,
+  status text not null default 'draft' check (status in ('draft','sent','partly_received','received','cancelled')),
+  expected_on date,
+  notes text,
+  created_by uuid references users(id) on delete set null,
+  sent_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (institution_id, number)
+);
+
+create table inv_po_lines (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  po_id uuid not null references inv_purchase_orders(id) on delete cascade,
+  item_id uuid not null references inv_items(id) on delete restrict,
+  qty_ordered numeric(12,2) not null check (qty_ordered > 0),
+  unit_cost numeric(12,2) not null default 0 check (unit_cost >= 0),
+  qty_received numeric(12,2) not null default 0 check (qty_received >= 0)
+);
+create index inv_po_lines_po_idx on inv_po_lines(po_id);
+
+create table inv_movements (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  item_id uuid not null references inv_items(id) on delete cascade,
+  store_id uuid not null references inv_stores(id) on delete cascade,
+  kind text not null check (kind in ('receive','issue','adjust','transfer_out','transfer_in')),
+  quantity numeric(12,2) not null check (quantity <> 0),
+  unit_cost numeric(12,2),
+  batch_id uuid references inv_batches(id) on delete set null,
+  requisition_id uuid references inv_requisitions(id) on delete set null,
+  po_id uuid references inv_purchase_orders(id) on delete set null,
+  issued_to_staff_id uuid references staff(id) on delete set null,
+  department text,
+  note text,
+  recorded_by uuid references users(id) on delete set null,
+  recorded_at timestamptz not null default now()
+);
+create index inv_movements_item_idx on inv_movements(item_id, recorded_at desc);
+create index inv_movements_inst_idx on inv_movements(institution_id, recorded_at desc);
+
+create table inv_assets (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  tag text not null,
+  name text not null,
+  category text not null default 'other' check (category in ('ict','furniture','lab','sports','kitchen','vehicle','music','other')),
+  serial_no text,
+  location text,
+  custodian_staff_id uuid references staff(id) on delete set null,
+  condition text not null default 'good' check (condition in ('new','good','fair','poor','broken','disposed')),
+  purchased_on date,
+  cost numeric(12,2) check (cost >= 0),
+  notes text,
+  created_at timestamptz not null default now(),
+  unique (institution_id, tag)
+);
+
+create table inv_asset_loans (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  asset_id uuid not null references inv_assets(id) on delete cascade,
+  staff_id uuid not null references staff(id) on delete cascade,
+  issued_at timestamptz not null default now(),
+  due_on date,
+  returned_at timestamptz,
+  condition_in text check (condition_in in ('new','good','fair','poor','broken')),
+  issued_by uuid references users(id) on delete set null
+);
+create index inv_asset_loans_asset_idx on inv_asset_loans(asset_id, issued_at desc);
+create unique index inv_asset_loans_open_idx on inv_asset_loans(asset_id) where returned_at is null;
+
+select eduos_protect_tenant_tables();
+insert into schema_migrations(name) values ('0020_boarding_inventory.sql') on conflict do nothing;
+
+-- ═════════════ 0021_payroll_registration.sql ═════════════
+-- HR & payroll (employment records, statutory rates, monthly runs, payslips) and
+-- higher-education registration (unit offerings, registration windows, registrations,
+-- marks, grades, GPA settings).
+
+-- ───── HR & payroll
+-- One employment/pay record per staff member. Account numbers are never stored in full.
+create table payroll_profiles (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  staff_id uuid not null references staff(id) on delete cascade,
+  on_payroll boolean not null default true,
+  contract_type text not null default 'permanent' check (contract_type in ('tsc','permanent','contract','bom','casual','intern')),
+  basic_salary numeric(12,2) not null default 0 check (basic_salary >= 0),
+  pay_method text not null default 'bank' check (pay_method in ('bank','mpesa','cash','cheque')),
+  bank_name text check (bank_name is null or char_length(bank_name) <= 80),
+  account_last4 text check (account_last4 is null or account_last4 ~ '^[0-9]{4}$'),
+  kra_pin text check (kra_pin is null or kra_pin ~ '^[A-Z][0-9]{9}[A-Z]$'),
+  nssf_no text check (nssf_no is null or char_length(nssf_no) <= 30),
+  sha_no text check (sha_no is null or char_length(sha_no) <= 30),
+  contract_start date,
+  contract_end date,
+  probation_end date,
+  next_of_kin_name text check (next_of_kin_name is null or char_length(next_of_kin_name) <= 120),
+  next_of_kin_phone text check (next_of_kin_phone is null or char_length(next_of_kin_phone) <= 20),
+  next_of_kin_relationship text check (next_of_kin_relationship is null or char_length(next_of_kin_relationship) <= 40),
+  -- [{ key, label, url, done }]: contract, ID copy, KRA PIN certificate, academic certificates…
+  documents jsonb not null default '[]',
+  updated_at timestamptz not null default now(),
+  unique (institution_id, staff_id)
+);
+
+-- Recurring allowances (house, commuter, responsibility…) and deductions (loans, SACCO, advances).
+create table payroll_items (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  staff_id uuid not null references staff(id) on delete cascade,
+  kind text not null check (kind in ('allowance','deduction')),
+  label text not null check (char_length(label) between 2 and 60),
+  amount numeric(12,2) not null check (amount > 0),
+  -- Optional: a loan or advance that stops after this month (YYYY-MM).
+  ends_period text check (ends_period is null or ends_period ~ '^[0-9]{4}-[0-9]{2}$'),
+  created_at timestamptz not null default now()
+);
+create index payroll_items_staff_idx on payroll_items(institution_id, staff_id);
+
+-- Statutory rates per effective date (PAYE bands, NSSF tiers, SHIF, housing levy, NITA).
+create table payroll_rates (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  effective_from date not null,
+  rates jsonb not null,
+  note text check (note is null or char_length(note) <= 300),
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (institution_id, effective_from)
+);
+
+create table payroll_runs (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  period text not null check (period ~ '^[0-9]{4}-[0-9]{2}$'),
+  status text not null default 'draft' check (status in ('draft','review','approved','paid')),
+  rates_effective_from date,
+  headcount int not null default 0,
+  gross numeric(14,2) not null default 0,
+  paye numeric(14,2) not null default 0,
+  nssf numeric(14,2) not null default 0,
+  shif numeric(14,2) not null default 0,
+  housing_levy numeric(14,2) not null default 0,
+  other_deductions numeric(14,2) not null default 0,
+  net numeric(14,2) not null default 0,
+  employer_cost numeric(14,2) not null default 0,
+  cost numeric(14,2) not null default 0,
+  prepared_by uuid references users(id) on delete set null,
+  submitted_by uuid references users(id) on delete set null,
+  submitted_at timestamptz,
+  approved_by uuid references users(id) on delete set null,
+  approved_at timestamptz,
+  paid_at timestamptz,
+  expense_id uuid references expenses(id) on delete set null,
+  note text check (note is null or char_length(note) <= 500),
+  created_at timestamptz not null default now(),
+  unique (institution_id, period)
+);
+
+-- Payslips are snapshots: later changes to salaries or rates never rewrite history.
+create table payslips (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  run_id uuid not null references payroll_runs(id) on delete cascade,
+  staff_id uuid not null references staff(id) on delete cascade,
+  staff_name text not null,
+  staff_no text not null,
+  job_title text,
+  kra_pin text,
+  nssf_no text,
+  sha_no text,
+  pay_method text not null,
+  bank_name text,
+  account_last4 text,
+  basic numeric(12,2) not null,
+  allowances jsonb not null default '[]',
+  gross numeric(12,2) not null,
+  nssf numeric(12,2) not null,
+  shif numeric(12,2) not null,
+  housing_levy numeric(12,2) not null,
+  taxable numeric(12,2) not null,
+  tax_before_relief numeric(12,2) not null,
+  personal_relief numeric(12,2) not null,
+  paye numeric(12,2) not null,
+  other_deductions jsonb not null default '[]',
+  total_deductions numeric(12,2) not null,
+  net numeric(12,2) not null,
+  employer_nssf numeric(12,2) not null,
+  employer_housing_levy numeric(12,2) not null,
+  nita numeric(12,2) not null default 0,
+  warnings jsonb not null default '[]',
+  unique (run_id, staff_id)
+);
+create index payslips_staff_idx on payslips(institution_id, staff_id);
+
+-- ───── Higher education registration, grades and transcripts
+create table registration_settings (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade unique,
+  cat_weight numeric(5,2) not null default 30 check (cat_weight between 0 and 100),
+  exam_weight numeric(5,2) not null default 70 check (exam_weight between 0 and 100),
+  min_credits numeric(5,1) not null default 12,
+  max_credits numeric(5,1) not null default 24,
+  probation_below numeric(3,2) not null default 2.0,
+  -- [{ letter, label, min, points, pass }], highest first
+  grade_scale jsonb not null,
+  check (cat_weight + exam_weight = 100),
+  check (max_credits >= min_credits)
+);
+
+create table registration_windows (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  period_id uuid not null references academic_periods(id) on delete cascade,
+  opens_on date not null,
+  closes_on date not null,
+  unique (institution_id, period_id),
+  check (closes_on >= opens_on)
+);
+
+create table unit_offerings (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  period_id uuid not null references academic_periods(id) on delete cascade,
+  subject_id uuid not null references subjects(id) on delete cascade,
+  class_id uuid references classes(id) on delete set null, -- cohort / programme
+  lecturer_id uuid references staff(id) on delete set null,
+  credit_hours numeric(4,1) not null default 3 check (credit_hours > 0 and credit_hours <= 20),
+  capacity int not null default 60 check (capacity > 0),
+  prerequisite_ids uuid[] not null default '{}', -- subject ids
+  results_published boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (period_id, subject_id, class_id)
+);
+create index unit_offerings_period_idx on unit_offerings(institution_id, period_id);
+
+create table unit_registrations (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  offering_id uuid not null references unit_offerings(id) on delete cascade,
+  student_id uuid not null references students(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending','approved','rejected','dropped')),
+  override boolean not null default false,
+  registered_by uuid references users(id) on delete set null,
+  registered_at timestamptz not null default now(),
+  decided_by uuid references users(id) on delete set null,
+  decided_at timestamptz,
+  cat_mark numeric(5,2) check (cat_mark is null or cat_mark between 0 and 100),
+  exam_mark numeric(5,2) check (exam_mark is null or exam_mark between 0 and 100),
+  final_mark numeric(5,2),
+  grade text,
+  grade_points numeric(3,1),
+  unique (offering_id, student_id)
+);
+create index unit_registrations_student_idx on unit_registrations(institution_id, student_id);
+
+select eduos_protect_tenant_tables();
+insert into schema_migrations(name) values ('0021_payroll_registration.sql') on conflict do nothing;
+
+-- ═════════════ 0022_gaps.sql ═════════════
+-- Product gaps: payment reversals and refunds (finance), EduOS subscription invoices and
+-- M-Pesa payments (platform billing).
+
+-- ───── Finance: reversals
+-- A reversed payment keeps its row (status 'reversed'), so statements show the payment and,
+-- separately, the reversal entry. Every balance that counts only 'confirmed' payments updates.
+alter table payments drop constraint if exists payments_status_check;
+alter table payments add constraint payments_status_check check (status in ('pending','confirmed','failed','unmatched','reversed'));
+-- A reversed payment's reference may be recorded again (re-presented cheque, reassigned payment).
+drop index if exists payments_reference_uq;
+create unique index payments_reference_uq on payments(institution_id, upper(reference)) where reference is not null and status <> 'reversed';
+
+alter table finance_counters drop constraint if exists finance_counters_kind_check;
+alter table finance_counters add constraint finance_counters_kind_check check (kind in ('invoice','receipt','reversal','refund'));
+
+-- Per-school finance settings. A second approver is optional.
+create table finance_settings (
+  institution_id uuid primary key references institutions(id) on delete cascade,
+  reversal_needs_approval boolean not null default false,
+  updated_by uuid references users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+create table payment_reversals (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  payment_id uuid not null references payments(id) on delete cascade,
+  reversal_no text,
+  reason_code text not null check (reason_code in ('bounced_cheque','wrong_learner','duplicate','data_entry','other')),
+  reason text not null check (char_length(reason) between 3 and 500),
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  reassign_to_student_id uuid references students(id) on delete set null,
+  new_payment_id uuid references payments(id) on delete set null,
+  requested_by uuid references users(id) on delete set null,
+  requested_at timestamptz not null default now(),
+  decided_by uuid references users(id) on delete set null,
+  decided_at timestamptz,
+  decision_note text,
+  unique (institution_id, reversal_no)
+);
+-- At most one live (pending or approved) reversal per payment.
+create unique index payment_reversals_live_uq on payment_reversals(payment_id) where status <> 'rejected';
+create index payment_reversals_inst_idx on payment_reversals(institution_id, status);
+
+-- Refund of a learner's credit balance: money going out of the school.
+create table finance_refunds (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  student_id uuid not null references students(id) on delete cascade,
+  refund_no text not null,
+  amount numeric(12,2) not null check (amount > 0),
+  method text not null check (method in ('mpesa','bank','cash','cheque')),
+  reference text,
+  paid_to text,
+  reason text not null check (char_length(reason) between 3 and 500),
+  refunded_at timestamptz not null default now(),
+  recorded_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (institution_id, refund_no)
+);
+create index finance_refunds_student_idx on finance_refunds(student_id);
+
+-- ───── Platform billing: EduOS subscription invoices and payments.
+-- Money the school pays EduOS (never mixed with school fee tables). Tenants may read their own
+-- rows; every write goes through the platform (system context) after a billing.manage check.
+create sequence if not exists subscription_doc_seq;
+
+create table subscription_invoices (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  subscription_id uuid not null references subscriptions(id) on delete cascade,
+  invoice_no text not null unique,
+  plan_code text not null,
+  billing_model text not null,
+  period_label text not null,
+  period_start date not null,
+  period_end date not null,
+  learners int,
+  currency text not null,
+  amount numeric(12,2) not null check (amount > 0),
+  status text not null default 'open' check (status in ('open','paid','void')),
+  due_on date not null,
+  paid_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (subscription_id, period_start)
+);
+create index subscription_invoices_inst_idx on subscription_invoices(institution_id, status);
+
+create table subscription_payments (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  invoice_id uuid not null references subscription_invoices(id) on delete cascade,
+  method text not null default 'mpesa' check (method in ('mpesa')),
+  status text not null check (status in ('pending','confirmed','failed')),
+  amount numeric(12,2) not null check (amount > 0),
+  phone text,
+  reference text,
+  receipt_no text unique,
+  checkout_request_id text unique,
+  merchant_request_id text,
+  failure_reason text,
+  paid_at timestamptz,
+  requested_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index subscription_payments_invoice_idx on subscription_payments(invoice_id);
+
+select eduos_protect_tenant_tables();
+
+-- Subscription money is platform data: tenants read, never write.
+revoke insert, update, delete on subscription_invoices, subscription_payments from app_user;
+insert into schema_migrations(name) values ('0022_gaps.sql') on conflict do nothing;
+
+-- ═════════════ 0023_auth_onboarding.sql ═════════════
+-- Onboarding & sign-in for real schools:
+--  * institutions.is_demo fences the demo schools off: password-free demo sign-in only ever
+--    reaches demo schools, and a demo session can never see a real school.
+--  * one-time 6-digit codes (email now, SMS later) verify a new account's email, an invitation,
+--    and the first sign-in on a new device; trusted devices skip the code afterwards.
+
+alter table institutions add column if not exists is_demo boolean not null default false;
+-- Every institution that exists before real onboarding starts is demo data.
+update institutions set is_demo = true;
+
+alter table users add column if not exists email_verified_at timestamptz;
+alter table invitations add column if not exists phone text;
+alter table sessions add column if not exists is_demo boolean not null default false;
+
+create table auth_codes (
+  id uuid primary key default gen_random_uuid(),
+  email text not null,
+  user_id uuid references users(id) on delete cascade,
+  purpose text not null check (purpose in ('signup','invite','device')),
+  code_hash text not null,
+  attempts int not null default 0,
+  context jsonb not null default '{}',
+  ip text,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  consumed_at timestamptz
+);
+create index auth_codes_email_idx on auth_codes(lower(email), purpose, created_at desc);
+
+create table trusted_devices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  token_hash text not null unique,
+  label text,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+create index trusted_devices_user_idx on trusted_devices(user_id);
+
+-- Secrets: only the system (migrator) role may touch these; the per-request app_user never can.
+do $$
+declare t text;
+begin
+  foreach t in array array['auth_codes', 'trusted_devices'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('alter table %I force row level security', t);
+    execute format('create policy system_context on %I to %I using (true) with check (true)', t, current_user);
+    execute format('revoke all on %I from app_user', t);
+    execute format('revoke all on %I from public', t);
+  end loop;
+end $$;
+insert into schema_migrations(name) values ('0023_auth_onboarding.sql') on conflict do nothing;

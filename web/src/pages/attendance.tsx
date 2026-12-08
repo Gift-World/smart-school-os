@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth';
 import { fmtLongDate, fmtTime, pct, schoolToday } from '../lib/format';
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Input, PageHeader, Progress, Spinner, useToast } from '../components/ui';
 import { TeacherDashboard } from './dashboards/Others';
+import { discardQueued, enqueueRegister, flushQueue, onQueueChange, queuedFor, readQueue } from '../pwa/registerQueue';
 
 export function AttendancePage() {
   const { can } = useAuth();
@@ -23,6 +24,7 @@ function AttendanceOverview() {
   const [tab, setTab] = useState<'learners' | 'staff'>('learners');
   const { can } = useAuth();
   if (error) return <ErrorState error={error} onRetry={reload} />;
+  const waiting = useQueueCount();
   const totals = data?.classes.reduce((a: any, c: any) => ({ learners: a.learners + c.learners, present: a.present + c.present + c.late, absent: a.absent + c.absent, taken: a.taken + (c.recordedAt ? 1 : 0) }), { learners: 0, present: 0, absent: 0, taken: 0 });
   return (
     <div>
@@ -36,6 +38,7 @@ function AttendanceOverview() {
           </>
         }
       />
+      {waiting > 0 && <QueueBanner count={waiting} onSynced={reload} />}
       <div className="mb-4 inline-flex rounded-lg border border-surface-line bg-white p-0.5 text-sm" role="tablist">
         {(['learners', 'staff'] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={clsx('rounded-md px-4 py-1.5 capitalize', tab === t ? 'bg-brand text-white' : 'text-ink-soft')}>{t}</button>
@@ -109,8 +112,24 @@ export function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
   const [saved, setSaved] = useState<any>(null);
+  const [queued, setQueued] = useState(() => (classId ? queuedFor(classId, date) : null));
   const toast = useToast();
   const refs = useRef<Record<string, string>>({});
+
+  // Follow the offline queue: when this register syncs in the background, refresh it.
+  useEffect(() => {
+    if (!classId) return;
+    const off = onQueueChange(() => setQueued(queuedFor(classId, date)));
+    const synced = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      if (d?.classId === classId && d?.date === date) {
+        toast('Register synced');
+        reload();
+      }
+    };
+    window.addEventListener('eduos:register-synced', synced);
+    return () => { off(); window.removeEventListener('eduos:register-synced', synced); };
+  }, [classId, date, reload, toast]);
 
   useEffect(() => {
     if (!data) return;
@@ -119,6 +138,14 @@ export function RegisterPage() {
     const m: Record<string, Status> = {};
     const n: Record<string, string> = {};
     data.entries.forEach((e: any) => { if (e.status) m[e.studentId] = e.status; if (e.note) n[e.studentId] = e.note; });
+    // A register saved offline and still waiting wins: it is what the teacher last submitted.
+    const q = classId ? queuedFor(classId, date) : null;
+    if (q) {
+      q.entries.forEach((e) => { m[e.studentId] = e.status as Status; if (e.note) n[e.studentId] = e.note; refs.current[e.studentId] = e.clientRef; });
+      setMarks(m);
+      setNotes(n);
+      return;
+    }
     setMarks(draft?.marks ?? m);
     setNotes(draft?.notes ?? n);
     if (draft) setOffline(true);
@@ -140,8 +167,20 @@ export function RegisterPage() {
       refs.current[e.studentId] ??= `${date}:${e.studentId}:${Math.random().toString(36).slice(2, 8)}`;
       return { studentId: e.studentId, status: marks[e.studentId], note: notes[e.studentId] || undefined, clientRef: refs.current[e.studentId] };
     });
+    const keepOffline = () => {
+      enqueueRegister({ classId: classId!, className: data.class.name, date, entries });
+      try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+      setOffline(false);
+      toast('Saved on this device. It will sync automatically when you are back online.');
+    };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      keepOffline();
+      setBusy(false);
+      return;
+    }
     try {
       const r = await api.post<any>('/attendance/register', { classId, date, entries });
+      if (classId && queuedFor(classId, date)) discardQueued(`${classId}:${date}`);
       try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
       setOffline(false);
       setSaved(r);
@@ -149,9 +188,7 @@ export function RegisterPage() {
       reload();
     } catch (e) {
       if (e instanceof ApiError && e.status === 0) {
-        try { localStorage.setItem(draftKey, JSON.stringify({ marks, notes })); } catch { /* ignore */ }
-        setOffline(true);
-        toast('You’re offline. Marks kept on this device; tap Save again when connected.', 'bad');
+        keepOffline();
       } else {
         const first = e instanceof ApiError && e.fields ? Object.values(e.fields)[0]?.[0] : undefined;
         toast(first ? `${e instanceof Error ? e.message : 'Error'}: ${first}` : (e as Error).message, 'bad');
@@ -169,6 +206,17 @@ export function RegisterPage() {
         description={<>{fmtLongDate(date)}{data.recordedAt && <> · last saved {fmtTime(data.recordedAt)}{data.recordedBy && ` by ${data.recordedBy}`}</>}</>}
         actions={<Button variant="secondary" onClick={() => setMarks((m) => Object.fromEntries(data.entries.map((e: any) => [e.studentId, m[e.studentId] ?? 'present'])))}><CheckCheck className="h-4 w-4" /> Mark rest present</Button>}
       />
+      {queued && (
+        <div className="mb-3">
+          <Alert tone={queued.error ? 'bad' : 'brand'} title={queued.error ? 'This register could not sync' : 'Saved on this device · waiting to sync'}>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="flex min-w-0 items-center gap-1.5"><WifiOff className="h-3.5 w-3.5 shrink-0" /> {queued.error ?? `Saved at ${fmtTime(queued.queuedAt)}. It goes to the server on its own as soon as you are online.`}</span>
+              <button className="font-semibold underline underline-offset-2" onClick={async () => { const r = await flushQueue(); if (!r.sent && !navigator.onLine) toast('Still offline. We will keep trying.'); }}>Sync now</button>
+              {queued.error && <button className="font-semibold underline underline-offset-2" onClick={() => discardQueued(queued.id)}>Discard offline copy</button>}
+            </span>
+          </Alert>
+        </div>
+      )}
       {offline && <div className="mb-3"><Alert tone="warn" title="Unsaved marks on this device"><span className="flex items-center gap-1.5"><WifiOff className="h-3.5 w-3.5" /> These marks haven’t reached the server yet. Save when you’re back online.</span></Alert></div>}
       {saved?.guardianNotifications && (saved.guardianNotifications.queued > 0 || saved.guardianNotifications.skipped > 0) && (
         <div className="mb-3">
@@ -213,7 +261,7 @@ export function RegisterPage() {
               {counts.map((c) => <span key={c.key}><span className="font-semibold tabular-nums">{c.n}</span> {c.label.toLowerCase()}</span>)}
               {unmarked.length > 0 && <span className="text-warn">{unmarked.length} unmarked</span>}
             </div>
-            <Button size="lg" loading={busy} onClick={save} disabled={!dirty && !offline && data.taken}>{data.taken ? 'Save changes' : 'Submit register'}</Button>
+            <Button size="lg" loading={busy} onClick={save} disabled={!dirty && !offline && !queued && data.taken}>{data.taken ? 'Save changes' : 'Submit register'}</Button>
           </div>
         </div>
       )}
@@ -266,6 +314,37 @@ export function KioskPage() {
       <div className="mt-4 h-1.5 w-64 overflow-hidden rounded-full bg-white/15"><div className="h-full bg-growth transition-all duration-1000 ease-linear" style={{ width: `${(left / 30) * 100}%` }} /></div>
       <p className="mt-2 text-sm text-white/50">New code in {left}s{state && ' · codes expire quickly so they can’t be shared off-site'}</p>
       {err && <p className="mt-3 text-sm text-red-300">{err.message}</p>}
+    </div>
+  );
+}
+
+// ───── Offline register queue
+function useQueueCount() {
+  const [n, setN] = useState(() => readQueue().length);
+  useEffect(() => onQueueChange(setN), []);
+  return n;
+}
+
+function QueueBanner({ count, onSynced }: { count: number; onSynced: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const items = readQueue();
+  const failed = items.filter((i) => i.error);
+  const sync = async () => {
+    setBusy(true);
+    const r = await flushQueue();
+    setBusy(false);
+    if (r.sent) { toast(`${r.sent} register${r.sent === 1 ? '' : 's'} synced`); onSynced(); }
+    else if (!navigator.onLine) toast('Still offline. We will keep trying.');
+  };
+  return (
+    <div className="mb-4 flex min-w-0 flex-wrap items-center gap-3 rounded-2xl border border-surface-line bg-white px-4 py-3">
+      <WifiOff className="h-5 w-5 shrink-0 text-brand" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">{count} register{count === 1 ? '' : 's'} waiting to sync</p>
+        <p className="caption-5 truncate text-ink-soft">{items.map((i) => `${i.className} (${i.date})`).join(' · ')}{failed.length > 0 && ` · ${failed.length} need${failed.length === 1 ? 's' : ''} attention`}</p>
+      </div>
+      <Button size="sm" variant="secondary" className="shrink-0" loading={busy} onClick={sync}>Sync now</Button>
     </div>
   );
 }

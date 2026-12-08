@@ -6,6 +6,7 @@ import { clsx } from 'clsx';
 import { useApi } from '../../lib/hooks';
 import { FeeSummaryCard } from './Others';
 import { MyCalendarCard } from '../calendar';
+import { BoardingDutyCard } from '../boarding';
 import { useTerms } from '../../lib/terms';
 import { AiBriefCard } from '../../components/Assistant';
 import { api } from '../../lib/api';
@@ -112,6 +113,8 @@ export default function PrincipalDashboard() {
         )}
         {rest.length > 0 && <MoreInsights insights={rest} onChange={reload} />}
       </section>
+
+      <BoardingDutyCard />
 
       <div className="grid gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3" title="Is attendance improving?" subtitle="Learner attendance and staff clock-in rate, last 15 school days">

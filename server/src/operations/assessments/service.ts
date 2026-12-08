@@ -225,6 +225,15 @@ export async function buildReportCard(tx: Tx, auth: TenantAuth, learner: Learner
   if (extra.length) classAreas.push(...(await tx.query<{ id: string; name: string; teacher: string | null }>(`select id, name, null as teacher from subjects where id = any($1::uuid[])`, [extra])).rows);
   const saved = (await tx.query<any>(`select class_teacher_remark, principal_remark, area_comments, updated_at from report_remarks where student_id = $1 and period_id = $2`, [learner.id, period.id])).rows[0];
   const areaComments: Record<string, string> = saved?.area_comments ?? {};
+  // Score-based schools: average percentage on marked written tests, per learning area.
+  const scores = (
+    await tx.query<{ subject_id: string; pct: number; n: number }>(
+      `select a.subject_id, avg(100.0 * r.score / a.max_score)::float8 as pct, count(*)::int as n
+       from assessment_results r join assessments a on a.id = r.assessment_id
+       where r.student_id = $1 and a.period_id = $2 and r.score is not null and a.max_score > 0 group by a.subject_id`,
+      [learner.id, period.id],
+    )
+  ).rows;
   const portfolio = (await tx.query<{ subject_id: string; n: number }>(`select subject_id, count(*)::int as n from portfolio_items where student_id = $1 and (period_id = $2 or (period_id is null and evidence_date between $3 and $4)) group by subject_id`, [learner.id, period.id, period.startsOn, period.endsOn])).rows;
 
   const areas = classAreas.map((a) => {
@@ -239,11 +248,17 @@ export async function buildReportCard(tx: Tx, auth: TenantAuth, learner: Learner
       overall,
       strands,
       portfolioItems: portfolio.find((p) => p.subject_id === a.id)?.n ?? 0,
+      scorePct: (() => {
+        const sc = scores.find((x) => x.subject_id === a.id);
+        return sc ? Math.round(sc.pct * 10) / 10 : null;
+      })(),
       comment: areaComments[a.id] ?? (overall ? areaComment(learner.firstName, { strands }) : ''),
       commentIsDraft: areaComments[a.id] == null,
     };
   });
   const assessed = areas.filter((a) => a.overall);
+  const scored = areas.filter((a) => a.scorePct != null);
+  const meanScorePct = scored.length ? Math.round((10 * scored.reduce((s, a) => s + a.scorePct!, 0)) / scored.length) / 10 : null;
   const overall = assessed.length ? levelSummary(rubric, assessed.reduce((s, a) => s + a.overall!.avgPoints, 0) / assessed.length) : null;
   const attendance = await attendanceSummary(tx, learner.id, period);
   const grade = gradeOf(learner.levelName);
@@ -271,6 +286,9 @@ export async function buildReportCard(tx: Tx, auth: TenantAuth, learner: Learner
     period,
     rubric: { name: rubric.name, scale: rubric.scale, maxPoints: rubric.maxPoints, levels: rubric.levels },
     overall,
+    meanScorePct,
+    /** Every learning area of the class has at least one result this term. */
+    complete: areas.length > 0 && areas.every((a) => a.overall),
     areas,
     attendance,
     remarks: {

@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth';
 import { Alert, Button, Field, Input, Select, Spinner, Logo } from '../components/ui';
 import { DemoPicker } from '../components/DemoSwitcher';
 import { TwoFactorPrompt } from './security';
+import { CodeEntry, type CodeSent } from '../components/CodeEntry';
 import { LandingPage } from '../components/landing/LandingPage';
 import { TYPE_LABEL, firstNameOf, fmtTime } from '../lib/format';
 
@@ -143,20 +144,50 @@ export function Login() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ twoFactorRequired?: boolean; challenge?: string }>('/auth/login', { email, password });
-      if (r?.twoFactorRequired && r.challenge) return setChallenge(r.challenge);
-      await refresh();
+      await signIn();
     } catch (err) {
       setError(err as Error);
     } finally {
       setBusy(false);
     }
   };
+  const signIn = async () => {
+    const r = await api.post<{ twoFactorRequired?: boolean; verifyDevice?: boolean; challenge?: string } & Partial<CodeSent>>('/auth/login', { email, password });
+    if (r?.twoFactorRequired && r.challenge) return setChallenge(r.challenge);
+    if (r?.verifyDevice && r.challenge) return setDevice({ ...r, sentTo: r.sentTo ?? email });
+    await refresh();
+  };
 
   const [showPassword, setShowPassword] = useState(false);
   // Two-step sign-in: password accepted, now the code (see pages/security.tsx).
   const [challenge, setChallenge] = useState<string | null>(null);
-  const passwordForm = challenge ? (
+  // First sign-in on this device: password accepted, now the emailed code.
+  const [device, setDevice] = useState<CodeSent | null>(null);
+  const [remember, setRemember] = useState(true);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const verifyDevice = async (code: string) => {
+    setBusy(true);
+    setCodeError(null);
+    try {
+      await api.post('/auth/device/verify', { challenge: device!.challenge, code, remember });
+      await refresh();
+    } catch (err) {
+      setCodeError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const passwordForm = device ? (
+    <CodeEntry sent={device} onComplete={verifyDevice} onResend={signIn} busy={busy} error={codeError} submitLabel="Sign in">
+      <label className="flex items-center gap-2.5 text-sm text-ink-soft">
+        <input type="checkbox" className="h-4 w-4 rounded accent-[rgb(var(--brand))]" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        Remember this device. Untick on a shared or school computer.
+      </label>
+      <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => { setDevice(null); setPassword(''); setCodeError(null); }}>
+        ← Use a different account
+      </button>
+    </CodeEntry>
+  ) : challenge ? (
     <TwoFactorPrompt challenge={challenge} onDone={() => refresh()} onCancel={() => { setChallenge(null); setPassword(''); }} />
   ) : (
     <form onSubmit={submit} className="space-y-4" noValidate>
@@ -174,22 +205,35 @@ export function Login() {
     </form>
   );
 
-  if (me?.demoMode)
+  // Real schools sign in here; the demo schools stay one click away (and fenced off from real ones).
+  const exploring = me?.demoMode && (showPassword || params.get('demo') === '1');
+  if (exploring)
     return (
-      <AuthLayout title="Explore EduOS" subtitle="Demo mode: pick a school and a person to see EduOS exactly as they do. No password needed.">
+      <AuthLayout title="Explore the demo schools" subtitle="Pick a school and a person to see EduOS exactly as they do. Sample data only, no password needed.">
         <DemoPicker />
         <div className="mt-8 border-t border-surface-line pt-4">
-          <button onClick={() => setShowPassword((v) => !v)} className="text-sm font-medium text-ink-soft hover:text-ink">
-            {showPassword ? 'Hide' : 'Sign in with email and password instead'}
-          </button>
-          {showPassword && <div className="mt-4">{passwordForm}</div>}
+          <button onClick={() => setShowPassword(false)} className="text-sm font-medium text-ink-soft hover:text-ink">← Back to sign in</button>
         </div>
       </AuthLayout>
     );
 
   return (
-    <AuthLayout title={challenge ? 'Enter your sign-in code' : 'Welcome back'} subtitle={challenge ? 'Two-step sign-in is on for this account.' : <>New school? <Link to="/register" className="font-semibold text-brand hover:underline">Register your institution</Link></>}>
+    <AuthLayout
+      title={device ? 'Check your email' : challenge ? 'Enter your sign-in code' : 'Welcome back'}
+      subtitle={
+        device ? 'First sign-in on this device. Enter the code to confirm it’s you.'
+        : challenge ? 'Two-step sign-in is on for this account.'
+        : <>New school? <Link to="/register" className="font-semibold text-brand hover:underline">Register your institution</Link></>
+      }
+    >
       {passwordForm}
+      {me?.demoMode && !device && !challenge && (
+        <div className="mt-8 rounded-2xl border border-surface-line bg-surface-sunken p-4">
+          <p className="body-5 font-semibold text-ink">Just looking around?</p>
+          <p className="caption-5 mt-1 text-ink-soft">Open a demo school as a principal, teacher, parent, driver or any other role.</p>
+          <Button variant="secondary" className="mt-3" onClick={() => setShowPassword(true)}>Explore the demo <ArrowRight className="h-4 w-4" /></Button>
+        </div>
+      )}
     </AuthLayout>
   );
 }
@@ -198,7 +242,9 @@ export function Login() {
 export function Register() {
   const { refresh } = useAuth();
   const navigate = useNavigate();
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [sent, setSent] = useState<CodeSent | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [inst, setInst] = useState({ name: '', type: 'comprehensive', curriculum: 'CBE', country: 'KE', region: '', phone: '' });
   const [countries, setCountries] = useState<{ code: string; name: string; currency: string; regionLabel: string; regions?: string[]; phone: { example: string }; curricula: string[]; dataProtection: string }[]>([]);
   useEffect(() => {
@@ -218,19 +264,42 @@ export function Register() {
       setError(null);
       return setStep(2);
     }
+    // Step 2: check the details, then email a code to prove the address.
+    if (admin.fullName.trim().length < 3) return setError(new ApiError(422, 'Enter your full name', { 'admin.fullName': ['Enter your full name'] }));
+    if (!/^\S+@\S+\.\S+$/.test(admin.email)) return setError(new ApiError(422, 'Enter your work email', { 'admin.email': ['Enter a valid email address'] }));
+    if (admin.password.length < 10) return setError(new ApiError(422, 'Choose a longer password', { 'admin.password': ['At least 10 characters, with letters and numbers.'] }));
+    if (!consent) return setError(new ApiError(422, 'Please confirm you are authorised', { consent: ['Please confirm you are authorised to register this institution.'] }));
     setBusy(true);
     setError(null);
+    try {
+      await sendCode();
+      setStep(3);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sendCode = async () => {
+    setSent(await api.post<CodeSent>('/auth/signup/send-code', { email: admin.email }));
+    setCodeError(null);
+  };
+  const create = async (code: string) => {
+    setBusy(true);
+    setCodeError(null);
     try {
       await api.post('/auth/register-institution', {
         institution: { ...inst, region: inst.region || undefined, phone: inst.phone || undefined, curriculum: ['tvet', 'college', 'university'].includes(inst.type) ? inst.curriculum || 'CBET' : inst.curriculum },
         admin: { ...admin, phone: admin.phone || undefined },
         consent,
+        verification: { codeId: sent!.codeId, code },
       });
       await refresh();
       navigate('/app/setup/academics');
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 410 || err.status === 429 || fieldError(err, 'code'))) return setCodeError(err.message);
       setError(err);
-      if (fieldError(err, 'institution')) setStep(1);
+      setStep(fieldError(err, 'institution') ? 1 : 2);
     } finally {
       setBusy(false);
     }
@@ -238,9 +307,14 @@ export function Register() {
 
   return (
     <AuthLayout
-      title={step === 1 ? 'Register your institution' : 'Create your administrator account'}
-      subtitle={<>Step {step} of 2 · Already registered? <Link to="/login" className="font-medium text-brand hover:underline">Sign in</Link></>}
+      title={step === 1 ? 'Register your institution' : step === 2 ? 'Create your administrator account' : 'Confirm your email'}
+      subtitle={<>Step {step} of 3 · Already registered? <Link to="/login" className="font-medium text-brand hover:underline">Sign in</Link></>}
     >
+      {step === 3 && sent ? (
+        <CodeEntry sent={sent} onComplete={create} onResend={sendCode} busy={busy} error={codeError} submitLabel="Create institution">
+          <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => setStep(2)}>← Change email</button>
+        </CodeEntry>
+      ) : (
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error instanceof Error && !(error instanceof ApiError && error.fields && Object.keys(error.fields).length) && <Alert tone="bad">{error.message}</Alert>}
         {step === 1 ? (
@@ -304,11 +378,12 @@ export function Register() {
             {fe('consent') && <p className="text-xs text-bad">{fe('consent')}</p>}
             <div className="flex gap-2">
               <Button type="button" variant="secondary" size="lg" onClick={() => setStep(1)}>Back</Button>
-              <Button type="submit" size="lg" className="flex-1" loading={busy}>Create institution</Button>
+              <Button type="submit" size="lg" className="flex-1" loading={busy}>Email me a code</Button>
             </div>
           </>
         )}
       </form>
+      )}
     </AuthLayout>
   );
 }
@@ -321,21 +396,50 @@ export function AcceptInvite() {
   const [inv, setInv] = useState<any>(null);
   const [loadErr, setLoadErr] = useState<Error | null>(null);
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<CodeSent | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get(`/auth/invitations/${token}`).then(setInv).catch(setLoadErr);
+    api.get<any>(`/auth/invitations/${token}`).then((i) => { setInv(i); setFullName(i?.fullName ?? ''); }).catch(setLoadErr);
   }, [token]);
 
+  const accept = async (code?: string) => {
+    setBusy(true);
+    setError(null);
+    setCodeError(null);
+    try {
+      await api.post(`/auth/invitations/${token}/accept`, {
+        password,
+        fullName: fullName.trim() || undefined,
+        verification: code && sent?.codeId ? { codeId: sent.codeId, code } : undefined,
+      });
+      await refresh();
+      navigate('/app');
+    } catch (err) {
+      if (code && err instanceof ApiError && !fieldError(err, 'password') && !fieldError(err, 'fullName')) setCodeError(err.message);
+      else {
+        setError(err);
+        setSent(null);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sendCode = async () => {
+    setSent(await api.post<CodeSent>(`/auth/invitations/${token}/send-code`, {}));
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (inv.hasAccount) return accept();
+    if (fullName.trim().length < 3) return setError(new ApiError(422, 'Enter your full name', { fullName: ['Enter your full name'] }));
+    if (password.length < 10) return setError(new ApiError(422, 'Choose a longer password', { password: ['At least 10 characters, with letters and numbers.'] }));
     setBusy(true);
     setError(null);
     try {
-      await api.post(`/auth/invitations/${token}/accept`, { password });
-      await refresh();
-      navigate('/app');
+      await sendCode();
     } catch (err) {
       setError(err);
     } finally {
@@ -352,12 +456,22 @@ export function AcceptInvite() {
     );
   if (!inv) return <Spinner />;
   return (
-    <AuthLayout title={`Join ${inv.institutionName}`} subtitle={`You’ve been invited as ${inv.roleName}.`}>
-      <form onSubmit={submit} className="space-y-4">
-        {error instanceof Error && <Alert tone="bad">{error.message}</Alert>}
+    <AuthLayout title={sent ? 'Check your email' : `Join ${inv.institutionName}`} subtitle={sent ? 'One last step to confirm this email is yours.' : `You’ve been invited as ${inv.roleName}.`}>
+      {sent ? (
+        <CodeEntry sent={sent} onComplete={(code) => accept(code)} onResend={sendCode} busy={busy} error={codeError} submitLabel="Join school">
+          <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => setSent(null)}>← Back</button>
+        </CodeEntry>
+      ) : (
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        {error instanceof Error && !(error instanceof ApiError && error.fields && Object.keys(error.fields).length) && <Alert tone="bad">{error.message}</Alert>}
         <Field label="Email">
           <Input value={inv.email} disabled />
         </Field>
+        {!inv.hasAccount && (
+          <Field label="Your full name" error={fieldError(error, 'fullName')}>
+            <Input value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" />
+          </Field>
+        )}
         <Field
           label={inv.hasAccount ? 'Your existing password' : 'Choose a password'}
           hint={inv.hasAccount ? 'You already have an EduOS account; this adds the institution to it.' : 'At least 10 characters, with letters and numbers.'}
@@ -365,8 +479,10 @@ export function AcceptInvite() {
         >
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={inv.hasAccount ? 'current-password' : 'new-password'} autoFocus />
         </Field>
-        <Button type="submit" size="lg" className="w-full" loading={busy}>Accept invitation</Button>
+        <Button type="submit" size="lg" className="w-full" loading={busy}>{inv.hasAccount ? 'Accept invitation' : 'Email me a code'}</Button>
+        {!inv.hasAccount && <p className="caption-5 text-center text-ink-soft">You set this password once. After that, a code is only needed when you sign in on a new device.</p>}
       </form>
+      )}
     </AuthLayout>
   );
 }

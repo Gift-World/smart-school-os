@@ -1,6 +1,6 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, Client, idOf, type App } from './helpers.js';
+import { setup, Client, idOf, type App, signupVerification } from './helpers.js';
 import { withTenant } from '../src/core/db/client.js';
 import { normalizePhone } from '../src/core/locale/countries.js';
 
@@ -91,6 +91,7 @@ test('country config: phone numbers follow the institution’s country', async (
     institution: { name: 'Kampala Hill School', type: 'primary', country: 'UG', region: 'Kampala', phone: '0772 123 456' },
     admin: { fullName: 'Sarah Nakato', email: 'sarah@kampalahill.test', password: 'KampalaHill2026' },
     consent: true,
+    verification: await signupVerification(c, 'sarah@kampalahill.test'),
   });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   const me = (await c.get('/api/auth/me')).body;

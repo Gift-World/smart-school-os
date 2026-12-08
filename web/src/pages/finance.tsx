@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Receipt, Printer, Trash, PencilSimple, Bank, Money, HandCoins } from '@phosphor-icons/react';
+import { Receipt, Printer, Trash, PencilSimple, Bank, Money, HandCoins, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { Wallet, Search, Plus, Smartphone, CheckCircle2, AlertTriangle, ArrowLeft, Megaphone, Users, Clock, ChevronRight, Info, TrendUp } from '../components/icons';
 import { useApi } from '../lib/hooks';
 import { api, fieldError } from '../lib/api';
@@ -12,8 +12,15 @@ import { Alert, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal
 
 // ═════════════ Shared bits
 const METHOD: Record<string, string> = { mpesa: 'M-Pesa', bank: 'Bank', cash: 'Cash', cheque: 'Cheque' };
-const STATUS_TONE: Record<string, Tone> = { confirmed: 'ok', pending: 'warn', failed: 'bad', unmatched: 'neutral' };
-const STATUS_LABEL: Record<string, string> = { confirmed: 'Paid', pending: 'Waiting', failed: 'Failed', unmatched: 'Unmatched' };
+const STATUS_TONE: Record<string, Tone> = { confirmed: 'ok', pending: 'warn', failed: 'bad', unmatched: 'neutral', reversed: 'bad' };
+const STATUS_LABEL: Record<string, string> = { confirmed: 'Paid', pending: 'Waiting', failed: 'Failed', unmatched: 'Unmatched', reversed: 'Reversed' };
+const REVERSAL_REASONS: { key: string; label: string; hint: string }[] = [
+  { key: 'bounced_cheque', label: 'Bounced cheque', hint: 'The bank returned the cheque unpaid.' },
+  { key: 'wrong_learner', label: 'Paid to the wrong learner', hint: 'Moves the money to the right learner in one step.' },
+  { key: 'duplicate', label: 'Duplicate payment', hint: 'The same money was recorded twice (e.g. a repeated M-Pesa code).' },
+  { key: 'data_entry', label: 'Recording error', hint: 'Wrong amount, date or method. Record it again correctly afterwards.' },
+  { key: 'other', label: 'Other', hint: 'Explain in the note.' },
+];
 
 function BalanceBadge({ balance, billed }: { balance: number; billed?: number }) {
   if (billed === 0) return <Badge>No invoice</Badge>;
@@ -73,7 +80,7 @@ function LearnerPicker({ value, onChange, error }: { value: any | null; onChange
                   <span className="block truncate text-sm font-medium">{l.name}</span>
                   <span className="text-xs text-ink-soft">Adm {l.admissionNo} · {l.className ?? '—'}</span>
                 </span>
-                <span className={clsx('text-xs font-semibold tabular-nums', l.balance > 0 ? 'text-warn' : 'text-ok')}>{l.balance > 0 ? fmtMoney(l.balance) : 'Paid'}</span>
+                <span className={clsx('text-xs font-semibold money', l.balance > 0 ? 'text-warn' : 'text-ok')}>{l.balance > 0 ? fmtMoney(l.balance) : 'Paid'}</span>
               </button>
             ))
           )}
@@ -141,7 +148,7 @@ function RecordPaymentModal({ open, onClose, learner, onDone }: { open: boolean;
           </Field>
           <div>
             <span className="label">How was it paid?</span>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(['mpesa', 'bank', 'cash', 'cheque'] as const).map((m) => (
                 <button key={m} type="button" onClick={() => setF({ ...f, method: m })} className={clsx('rounded-xl border px-2 py-2 text-sm font-semibold transition', f.method === m ? 'border-brand bg-brand-soft text-brand' : 'border-surface-line hover:bg-surface-sunken')}>
                   {METHOD[m]}
@@ -341,8 +348,10 @@ function ReceiptButton({ paymentId, label = 'Receipt' }: { paymentId: string; la
   );
 }
 
-function ReceiptModal({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { data, error, loading } = useApi<any>(id ? `/finance/payments/${id}` : null);
+function ReceiptModal({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged?: () => void }) {
+  const { data, error, loading, reload } = useApi<any>(id ? `/finance/payments/${id}` : null);
+  const [reversing, setReversing] = useState(false);
+  const reversed = data?.status === 'reversed';
   return (
     <Modal open={!!id} onClose={onClose} title="Receipt">
       {error ? (
@@ -355,12 +364,17 @@ function ReceiptModal({ id, onClose }: { id: string | null; onClose: () => void 
             <p className="title-2 font-semibold">{data.school}</p>
             <p className="eyebrow mt-1 text-ink-soft">Official receipt</p>
           </div>
-          <div className="rounded-2xl border border-surface-line p-4">
-            <div className="flex items-center justify-between">
+          <div className="relative overflow-hidden rounded-2xl border border-surface-line p-4">
+            {reversed && (
+              <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span className="-rotate-12 select-none rounded-xl border-4 border-bad/40 px-4 py-1 text-4xl font-bold tracking-[0.2em] text-bad/30 sm:text-5xl">REVERSED</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-3">
               <span className="text-sm text-ink-soft">Receipt no.</span>
               <span className="font-mono font-semibold">{data.receiptNo ?? '—'}</span>
             </div>
-            <p className="my-3 text-center text-3xl font-semibold tabular-nums">{fmtMoney(data.amount)}</p>
+            <p className={clsx('money my-3 text-center text-3xl font-semibold', reversed && 'text-ink-faint line-through')}>{fmtMoney(data.amount)}</p>
             <dl className="grid grid-cols-2 gap-y-2 text-sm">
               <dt className="text-ink-soft">Learner</dt><dd className="text-right font-medium">{data.studentName ?? '—'}</dd>
               <dt className="text-ink-soft">Admission no.</dt><dd className="text-right">{data.admissionNo ?? '—'}</dd>
@@ -370,16 +384,243 @@ function ReceiptModal({ id, onClose }: { id: string | null; onClose: () => void 
               <dt className="text-ink-soft">Date</dt><dd className="text-right">{data.paidAt ? `${fmtDate(data.paidAt, { day: 'numeric', month: 'short', year: 'numeric' })} ${fmtTime(data.paidAt)}` : '—'}</dd>
               {data.recordedBy && <><dt className="text-ink-soft">Received by</dt><dd className="text-right">{data.recordedBy}</dd></>}
               <dt className="text-ink-soft">Status</dt><dd className="text-right"><Badge tone={STATUS_TONE[data.status]}>{STATUS_LABEL[data.status]}</Badge></dd>
-              {data.balance != null && <><dt className="text-ink-soft">Balance now</dt><dd className="text-right font-semibold">{data.balance > 0 ? fmtMoney(data.balance) : data.balance < 0 ? `Credit ${fmtMoney(-data.balance)}` : 'Fully paid'}</dd></>}
+              {data.balance != null && <><dt className="text-ink-soft">Balance now</dt><dd className="money text-right font-semibold">{data.balance > 0 ? fmtMoney(data.balance) : data.balance < 0 ? `Credit ${fmtMoney(-data.balance)}` : 'Fully paid'}</dd></>}
             </dl>
           </div>
-          <div className="flex justify-end gap-2 print:hidden">
+          {data.reversal && (
+            <div className={clsx('rounded-2xl px-4 py-3 text-sm', data.reversal.status === 'pending' ? 'bg-amber-50 text-amber-900' : 'bg-red-50 text-red-900')}>
+              <p className="font-semibold">
+                {data.reversal.status === 'pending' ? 'Reversal waiting for approval' : `Reversed${data.reversal.reversalNo ? ` · ${data.reversal.reversalNo}` : ''}`}
+                {data.reversal.decidedAt && data.reversal.status === 'approved' && <span className="font-normal"> on {fmtDate(data.reversal.decidedAt, { day: 'numeric', month: 'short', year: 'numeric' })}</span>}
+              </p>
+              <p className="mt-0.5">{data.reversal.reasonLabel}{data.reversal.reason ? `: ${data.reversal.reason}` : ''}</p>
+              {data.reversal.requestedBy && <p className="caption-5 mt-1 opacity-80">Requested by {data.reversal.requestedBy}{data.reversal.decidedBy && data.reversal.status === 'approved' && data.reversal.decidedBy !== data.reversal.requestedBy ? ` · approved by ${data.reversal.decidedBy}` : ''}</p>}
+              {data.reversal.newReceiptNo && <p className="caption-5 mt-1">Re-recorded for {data.reversal.reassignToName} as {data.reversal.newReceiptNo}.</p>}
+            </div>
+          )}
+          <div className="flex flex-wrap justify-end gap-2 print:hidden">
+            {data.canReverse && <Button variant="ghost" className="mr-auto text-bad" onClick={() => setReversing(true)}><ArrowCounterClockwise className="h-4 w-4" /> Reverse payment</Button>}
             <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
             <Button onClick={onClose}>Close</Button>
+          </div>
+          <ReverseModal payment={reversing ? data : null} onClose={() => setReversing(false)} onDone={() => { setReversing(false); reload(); onChanged?.(); }} />
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ═════════════ Reversals & refunds
+function ReverseModal({ payment, onClose, onDone }: { payment: any | null; onClose: () => void; onDone: () => void }) {
+  const [reasonCode, setReasonCode] = useState('bounced_cheque');
+  const [reason, setReason] = useState('');
+  const [student, setStudent] = useState<any | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const toast = useToast();
+  useEffect(() => {
+    setReasonCode(payment?.method === 'cheque' ? 'bounced_cheque' : payment?.method === 'mpesa' ? 'duplicate' : 'data_entry');
+    setReason('');
+    setStudent(null);
+    setErr(null);
+  }, [payment]);
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.post<any>(`/finance/payments/${payment.id}/reverse`, { reasonCode, reason, reassignToStudentId: reasonCode === 'wrong_learner' ? student?.id : undefined });
+      toast(r.message ?? 'Payment reversed');
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hint = REVERSAL_REASONS.find((r) => r.key === reasonCode)?.hint;
+  return (
+    <Modal open={!!payment} onClose={onClose} title="Reverse this payment">
+      {payment && (
+        <div className="space-y-4">
+          {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
+          <div className="flex min-w-0 items-center gap-3 rounded-2xl bg-surface-sunken px-4 py-3">
+            <ArrowCounterClockwise className="h-5 w-5 shrink-0 text-bad" />
+            <div className="min-w-0 flex-1">
+              <p className="money text-sm font-semibold">{fmtMoney(payment.amount)} · {payment.methodLabel}{payment.reference ? ` · ${payment.reference}` : ''}</p>
+              <p className="caption-5 truncate text-ink-soft">{payment.receiptNo} · {payment.studentName}</p>
+            </div>
+          </div>
+          <p className="body-6 text-ink-soft">Nothing is deleted. The receipt is marked reversed and a reversal entry is added to the statement, so the balance goes back up by this amount.</p>
+          <Field label="What happened?">
+            <div className="grid gap-2 sm:grid-cols-2">
+              {REVERSAL_REASONS.map((r) => (
+                <button key={r.key} type="button" onClick={() => setReasonCode(r.key)}
+                  className={clsx('rounded-xl border px-3 py-2 text-left text-sm transition', reasonCode === r.key ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-surface-line hover:border-ink/20')}>
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          </Field>
+          {hint && <p className="caption-5 -mt-2 text-ink-soft">{hint}</p>}
+          {reasonCode === 'wrong_learner' && (
+            <Field label="Move the money to" error={fieldError(err, 'reassignToStudentId')}><LearnerPicker value={student} onChange={setStudent} /></Field>
+          )}
+          <Field label="Note for the audit trail" error={fieldError(err, 'reason')}>
+            <textarea className="input min-h-[80px] text-sm" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder={reasonCode === 'bounced_cheque' ? 'e.g. Returned by Equity Bank on 3 Dec, insufficient funds' : 'What happened and who confirmed it'} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button variant="danger" loading={busy} disabled={reason.trim().length < 3 || (reasonCode === 'wrong_learner' && !student)} onClick={submit}>
+              {reasonCode === 'wrong_learner' ? 'Reverse and reassign' : 'Reverse payment'}
+            </Button>
           </div>
         </div>
       )}
     </Modal>
+  );
+}
+
+function RefundModal({ open, learner, credit, onClose, onDone }: { open: boolean; learner: any; credit: number; onClose: () => void; onDone: () => void }) {
+  const [form, setForm] = useState({ amount: '', method: 'mpesa', reference: '', paidTo: '', reason: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const toast = useToast();
+  useEffect(() => {
+    if (open) {
+      setForm({ amount: String(credit), method: 'mpesa', reference: '', paidTo: '', reason: '' });
+      setErr(null);
+    }
+  }, [open, credit]);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.post<any>(`/finance/learners/${learner.id}/refunds`, { ...form, amount: Number(form.amount) });
+      toast(`Refund ${r.refundNo} recorded`);
+      onDone();
+      onClose();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title="Refund credit balance">
+      <div className="space-y-4">
+        {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
+        <p className="body-6 text-ink-soft">{learner?.name} has <span className="money font-semibold text-ink">{fmtMoney(credit)}</span> in credit. A refund is money going out: it is recorded on the statement and the credit goes down.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Amount" error={fieldError(err, 'amount')}><Input inputMode="decimal" value={form.amount} onChange={set('amount')} /></Field>
+          <Field label="Paid out by">
+            <Select value={form.method} onChange={set('method')}>{Object.entries(METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          </Field>
+          <Field label={form.method === 'cash' ? 'Reference (optional)' : 'Reference'} error={fieldError(err, 'reference')}><Input value={form.reference} onChange={set('reference')} placeholder={form.method === 'mpesa' ? 'M-Pesa code' : form.method === 'cheque' ? 'Cheque number' : 'Slip or voucher no.'} /></Field>
+          <Field label="Paid to (optional)"><Input value={form.paidTo} onChange={set('paidTo')} placeholder={learner?.guardianName ?? 'Parent or guardian'} /></Field>
+        </div>
+        <Field label="Reason" error={fieldError(err, 'reason')}><Input value={form.reason} onChange={set('reason')} placeholder="e.g. Learner transferred out at end of term" /></Field>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button loading={busy} disabled={!(Number(form.amount) > 0) || form.reason.trim().length < 3} onClick={submit}>Record refund</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function AdjustmentsTab() {
+  const { data, error, loading, reload } = useApi<any>('/finance/reversals');
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const toast = useToast();
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (loading && !data) return <Spinner />;
+  const pending = data.reversals.filter((r: any) => r.status === 'pending');
+  const history = data.reversals.filter((r: any) => r.status !== 'pending');
+  const decide = async (id: string, action: 'approve' | 'reject') => {
+    setBusy(id + action);
+    try {
+      await api.post(`/finance/reversals/${id}/${action}`, {});
+      toast(action === 'approve' ? 'Reversal approved. Balances updated.' : 'Reversal declined. The payment stands.');
+      reload();
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const toggle = async (v: boolean) => {
+    try {
+      await api.put('/finance/settings', { reversalNeedsApproval: v });
+      toast(v ? 'A second finance manager must now approve reversals' : 'Reversals apply straight away');
+      reload();
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+    }
+  };
+  const row = (r: any) => (
+    <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+      <button onClick={() => setReceipt(r.paymentId)} className="min-w-0 flex-1 text-left">
+        <p className="text-sm font-medium"><span className="money">{fmtMoney(r.amount)}</span> · {r.studentName}</p>
+        <p className="caption-5 truncate text-ink-soft">{r.receiptNo} · {r.reasonLabel}: {r.reason}</p>
+        <p className="caption-5 text-ink-faint">
+          {r.requestedBy ?? 'Someone'} · {fmtDate(r.requestedAt)}
+          {r.reassignToName && ` · to ${r.reassignToName}`}
+          {r.status === 'approved' && r.reversalNo && ` · ${r.reversalNo}`}
+          {r.status === 'rejected' && r.decidedBy && ` · declined by ${r.decidedBy}`}
+        </p>
+      </button>
+      <div className="flex shrink-0 items-center gap-2">
+        {r.status === 'pending' ? (
+          r.canDecide ? (
+            <>
+              <Button size="sm" variant="secondary" loading={busy === r.id + 'reject'} onClick={() => decide(r.id, 'reject')}>Decline</Button>
+              <Button size="sm" loading={busy === r.id + 'approve'} onClick={() => decide(r.id, 'approve')}>Approve</Button>
+            </>
+          ) : r.isMine ? (
+            <Button size="sm" variant="ghost" loading={busy === r.id + 'reject'} onClick={() => decide(r.id, 'reject')}>Withdraw</Button>
+          ) : <Badge tone="warn">Waiting</Badge>
+        ) : <Badge tone={r.status === 'approved' ? 'bad' : 'neutral'}>{r.status === 'approved' ? 'Reversed' : 'Declined'}</Badge>}
+      </div>
+    </li>
+  );
+  return (
+    <div className="grid gap-5 lg:grid-cols-3">
+      <div className="space-y-5 lg:col-span-2">
+        <Card title="Waiting for approval" subtitle={data.settings.reversalNeedsApproval ? 'A second finance manager approves every reversal' : 'Second approval is off: reversals apply straight away'}>
+          {pending.length === 0 ? <EmptyState icon={<CheckCircle2 />} title="Nothing waiting" description="Reversals that need a second approver appear here." /> : <ul className="divide-y divide-surface-line">{pending.map(row)}</ul>}
+        </Card>
+        <Card title="Reversal history" subtitle="Every reversal keeps the original receipt, marked reversed">
+          {history.length === 0 ? <EmptyState icon={<ArrowCounterClockwise />} title="No reversals yet" description="Open any receipt to reverse a bounced cheque, a duplicate or a payment to the wrong learner." /> : <ul className="divide-y divide-surface-line">{history.map(row)}</ul>}
+        </Card>
+      </div>
+      <div className="space-y-5">
+        {data.canManage && (
+          <Card title="Second approver">
+            <label className="flex cursor-pointer items-start gap-3 p-4 sm:p-5">
+              <input type="checkbox" className="mt-1 h-4 w-4 accent-brand" checked={data.settings.reversalNeedsApproval} onChange={(e) => toggle(e.target.checked)} />
+              <span className="body-6 text-ink-soft"><span className="block font-semibold text-ink">Require a second finance manager</span>The person who asks for a reversal can't approve it. Recommended when more than one person handles money.</span>
+            </label>
+          </Card>
+        )}
+        <Card title="Refunds paid out" subtitle="Credit balances returned to families">
+          {data.refunds.length === 0 ? <EmptyState icon={<HandCoins />} title="No refunds" description="Refund a learner's credit from their statement." /> : (
+            <ul className="divide-y divide-surface-line">
+              {data.refunds.map((f: any) => (
+                <li key={f.id}>
+                  <Link to={`/app/finance/learners/${f.studentId}`} className="flex min-w-0 items-center gap-3 px-4 py-3 hover:bg-surface-sunken/60 sm:px-5">
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{f.studentName}</span><span className="caption-5 block truncate text-ink-soft">{f.refundNo} · {METHOD[f.method]}{f.reference ? ` · ${f.reference}` : ''}</span></span>
+                    <span className="money shrink-0 text-sm font-semibold">{fmtMoney(f.amount)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+      <ReceiptModal id={receipt} onClose={() => setReceipt(null)} onChanged={reload} />
+    </div>
   );
 }
 
@@ -391,6 +632,7 @@ const TABS = [
   { key: 'structures', label: 'Fee structures' },
   { key: 'expenses', label: 'Expenses' },
   { key: 'unmatched', label: 'Unmatched' },
+  { key: 'adjustments', label: 'Reversals & refunds' },
 ] as const;
 
 export function FinancePage() {
@@ -444,6 +686,7 @@ export function FinancePage() {
         {tab === 'structures' && <StructuresTab opts={opts.data} />}
         {tab === 'expenses' && <ExpensesTab />}
         {tab === 'unmatched' && <UnmatchedTab />}
+        {tab === 'adjustments' && <AdjustmentsTab />}
       </div>
       <RecordPaymentModal open={modal === 'pay'} onClose={() => setModal(null)} onDone={bump} />
       <MpesaModal open={modal === 'mpesa'} onClose={() => setModal(null)} onDone={bump} simulator={simulator} />
@@ -478,6 +721,16 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
         <MiniStat label="Expenses" value={fmtMoney(d.expenses.total)} sub={`${fmtMoney(d.expenses.last30)} in the last 30 days`} />
         <MiniStat label="Net (collected − expenses)" value={fmtMoney(d.net)} tone={d.net < 0 ? 'bad' : 'ok'} />
       </div>
+      {(d.pendingReversals > 0 || d.reversed > 0) && (
+        <Link to="?tab=adjustments" className="flex min-w-0 items-center gap-3 rounded-2xl border border-surface-line bg-white px-4 py-3 hover:bg-surface-sunken/60">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-warn" />
+          <span className="min-w-0 flex-1 text-sm">
+            {d.pendingReversals > 0 ? <><span className="font-semibold">{d.pendingReversals} reversal{d.pendingReversals === 1 ? '' : 's'} waiting for approval.</span> </> : null}
+            <span className="text-ink-soft">{d.reversed} payment{d.reversed === 1 ? '' : 's'} reversed (<span className="money">{fmtMoney(d.reversedAmount)}</span>), not counted as collected.</span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-ink-faint" />
+        </Link>
+      )}
       {d.unmatched > 0 && (
         <Link to="?tab=unmatched" className="block">
           <Alert tone="warn" title={`${d.unmatched} Paybill payment${d.unmatched === 1 ? '' : 's'} need a learner`}>
@@ -510,7 +763,7 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
             {d.byMethod.length === 0 && <p className="text-sm text-ink-soft">No payments yet.</p>}
             {d.byMethod.map((m: any) => (
               <div key={m.method}>
-                <div className="mb-1 flex justify-between text-sm"><span className="font-medium">{METHOD[m.method]}</span><span className="tabular-nums text-ink-soft">{fmtMoney(m.amount)} · {m.count}</span></div>
+                <div className="mb-1 flex min-w-0 justify-between gap-2 text-sm"><span className="min-w-0 truncate font-medium">{METHOD[m.method]}</span><span className="money shrink-0 text-right text-ink-soft">{fmtMoney(m.amount)} · {m.count}</span></div>
                 <Progress value={methodTotal ? (100 * m.amount) / methodTotal : 0} tone={m.method === 'mpesa' ? 'ok' : 'brand'} />
               </div>
             ))}
@@ -526,9 +779,9 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
                 {d.byClass.map((c: any) => (
                   <tr key={c.id}>
                     <td className="td"><Link to={`?tab=learners&classId=${c.id}`} className="font-medium hover:text-brand">{c.name}</Link><p className="text-xs text-ink-soft">{c.owing} of {c.learners} owe</p></td>
-                    <td className="td text-right tabular-nums">{fmtMoney(c.collected)}</td>
-                    <td className="td text-right tabular-nums text-warn">{fmtMoney(c.outstanding)}</td>
-                    <td className="td"><div className="flex items-center gap-2"><Progress value={c.rate ?? 0} tone={(c.rate ?? 0) >= 80 ? 'ok' : 'warn'} /><span className="w-9 text-right text-xs tabular-nums">{c.rate ?? '—'}%</span></div></td>
+                    <td className="td text-right money">{fmtMoney(c.collected)}</td>
+                    <td className="td text-right money text-warn">{fmtMoney(c.outstanding)}</td>
+                    <td className="td"><div className="flex items-center gap-2"><Progress value={c.rate ?? 0} tone={(c.rate ?? 0) >= 80 ? 'ok' : 'warn'} /><span className="w-9 text-right text-xs money">{c.rate ?? '—'}%</span></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -547,7 +800,7 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
                       <span className="block truncate font-medium">{a.name}</span>
                       <span className="text-xs text-ink-soft">{a.className} · {a.lastPaymentAt ? `last paid ${fmtDate(a.lastPaymentAt)}` : 'no payment yet'}</span>
                     </span>
-                    <span className="flex items-center gap-2"><span className="font-semibold tabular-nums text-warn">{fmtMoney(a.balance)}</span><ChevronRight className="h-4 w-4 text-ink-faint" /></span>
+                    <span className="flex shrink-0 items-center gap-2"><span className="font-semibold money text-warn">{fmtMoney(a.balance)}</span><ChevronRight className="h-4 w-4 text-ink-faint" /></span>
                   </Link>
                 </li>
               ))}
@@ -563,7 +816,7 @@ function MiniStat({ label, value, sub, tone }: { label: string; value: ReactNode
   return (
     <div className="rounded-2xl border border-surface-line bg-white px-4 py-3">
       <p className="caption-5 text-ink-soft">{label}</p>
-      <p className={clsx('mt-1 text-lg font-semibold tabular-nums', tone === 'bad' && 'text-bad', tone === 'ok' && 'text-ok')}>{value}</p>
+      <p className={clsx('money mt-1 text-lg font-semibold', tone === 'bad' && 'text-bad', tone === 'ok' && 'text-ok')}>{value}</p>
       {sub && <p className="caption-5 text-ink-faint">{sub}</p>}
     </div>
   );
@@ -623,8 +876,8 @@ function LearnersTab({ classes, simulator }: { classes: any[]; simulator: boolea
                 <tr key={r.id} className="hover:bg-surface-sunken/50">
                   <td className="td"><Link to={`/app/finance/learners/${r.id}`} className="font-medium hover:text-brand">{r.name}</Link><p className="text-xs text-ink-soft">Adm {r.admissionNo}</p></td>
                   <td className="td text-sm">{r.className ?? '—'}</td>
-                  <td className="td text-right tabular-nums">{fmtMoney(r.billed)}</td>
-                  <td className="td text-right tabular-nums">{fmtMoney(r.paid)}</td>
+                  <td className="td text-right money">{fmtMoney(r.billed)}</td>
+                  <td className="td text-right money">{fmtMoney(r.paid)}</td>
                   <td className="td text-right"><BalanceBadge balance={r.balance} billed={r.billed} /></td>
                   <td className="td text-xs text-ink-soft">{r.lastPaymentAt ? fmtDate(r.lastPaymentAt) : '—'}</td>
                   <td className="td">
@@ -678,6 +931,7 @@ function PaymentsTab() {
           <option value="pending">Waiting (M-Pesa)</option>
           <option value="failed">Failed</option>
           <option value="unmatched">Unmatched</option>
+          <option value="reversed">Reversed</option>
         </Select>
         {data && <p className="ml-auto text-xs text-ink-soft">{data.length} shown · {fmtMoney(total)} received</p>}
       </div>
@@ -700,7 +954,7 @@ function PaymentsTab() {
                   <td className="td">{p.studentName ? <><p className="font-medium">{p.studentName}</p><p className="text-xs text-ink-soft">{p.className}</p></> : <span className="text-sm text-ink-soft">{p.payerName ?? 'Unknown payer'}</span>}</td>
                   <td className="td text-sm">{METHOD[p.method]}{p.channel === 'stk' && <span className="text-xs text-ink-soft"> · request</span>}{p.channel === 'paybill' && <span className="text-xs text-ink-soft"> · Paybill</span>}</td>
                   <td className="td font-mono text-xs">{p.receiptNo && <p className="font-semibold">{p.receiptNo}</p>}<p className="text-ink-soft">{p.reference ?? '—'}</p></td>
-                  <td className="td text-right font-semibold tabular-nums">{fmtMoney(p.amount)}</td>
+                  <td className={clsx('td money text-right font-semibold', p.status === 'reversed' && 'text-ink-faint line-through')}>{fmtMoney(p.amount)}</td>
                   <td className="td"><Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>{p.failureReason && <p className="mt-1 max-w-[180px] text-xs text-ink-soft">{p.failureReason}</p>}</td>
                 </tr>
               ))}
@@ -708,7 +962,7 @@ function PaymentsTab() {
           </table>
         </div>
       )}
-      <ReceiptModal id={receipt} onClose={() => setReceipt(null)} />
+      <ReceiptModal id={receipt} onClose={() => setReceipt(null)} onChanged={reload} />
     </Card>
   );
 }
@@ -758,8 +1012,8 @@ function StructuresTab({ opts }: { opts: any }) {
             return (
               <Card key={s.id} title={s.levelName ?? 'Whole school'} subtitle={`${s.periodName} ${s.yearName}${s.dueDate ? ` · due ${fmtDate(s.dueDate)}` : ''}`} action={s.isCurrentPeriod ? <Badge tone="brand">This term</Badge> : null}>
                 <ul className="space-y-1.5 px-5 py-4 text-sm">
-                  {s.items.map((i: any) => <li key={i.id} className="flex justify-between"><span className="text-ink-soft">{i.name}</span><span className="tabular-nums">{fmtMoney(i.amount)}</span></li>)}
-                  <li className="flex justify-between border-t border-surface-line pt-2 font-semibold"><span>Total per learner</span><span className="tabular-nums">{fmtMoney(s.total)}</span></li>
+                  {s.items.map((i: any) => <li key={i.id} className="flex justify-between"><span className="text-ink-soft">{i.name}</span><span className="money">{fmtMoney(i.amount)}</span></li>)}
+                  <li className="flex justify-between border-t border-surface-line pt-2 font-semibold"><span>Total per learner</span><span className="money">{fmtMoney(s.total)}</span></li>
                 </ul>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-line px-5 py-3">
                   <span className="text-xs text-ink-soft">{s.invoiced} of {s.eligible} learners invoiced</span>
@@ -848,7 +1102,7 @@ function StructureModal({ open, structure, opts, onClose, onSaved }: { open: boo
           {fieldError(err, 'items') && <p className="caption-4 mt-1 text-bad">{fieldError(err, 'items')}</p>}
           <div className="mt-2 flex items-center justify-between">
             <Button size="sm" variant="secondary" onClick={() => setF({ ...f, items: [...f.items, { name: '', amount: '' }] })}><Plus className="h-3.5 w-3.5" /> Add item</Button>
-            <p className="text-sm">Total <span className="font-semibold tabular-nums">{fmtMoney(total)}</span></p>
+            <p className="text-sm">Total <span className="font-semibold money">{fmtMoney(total)}</span></p>
           </div>
         </div>
         <div className="flex justify-end gap-2">
@@ -893,7 +1147,7 @@ function ExpensesTab() {
                     <td className="td text-sm">{fmtDate(e.spentOn)}</td>
                     <td className="td"><p className="font-medium">{e.payee}</p><p className="text-xs text-ink-soft">{METHOD[e.method]}{e.reference ? ` · ${e.reference}` : ''}{e.note ? ` · ${e.note}` : ''}</p></td>
                     <td className="td text-sm">{e.category}</td>
-                    <td className="td text-right font-semibold tabular-nums">{fmtMoney(e.amount)}</td>
+                    <td className="td text-right font-semibold money">{fmtMoney(e.amount)}</td>
                     <td className="td text-right">{can('finance.manage') && <Button size="sm" variant="ghost" onClick={() => del(e)} aria-label="Delete"><Trash className="h-4 w-4" /></Button>}</td>
                   </tr>
                 ))}
@@ -907,7 +1161,7 @@ function ExpensesTab() {
           {data.byCategory.length === 0 && <p className="text-sm text-ink-soft">Nothing yet.</p>}
           {data.byCategory.map((c: any) => (
             <div key={c.category}>
-              <div className="mb-1 flex justify-between text-sm"><span>{c.category}</span><span className="tabular-nums text-ink-soft">{fmtMoney(c.amount)}</span></div>
+              <div className="mb-1 flex justify-between text-sm"><span>{c.category}</span><span className="money text-ink-soft">{fmtMoney(c.amount)}</span></div>
               <Progress value={data.total ? (100 * c.amount) / data.total : 0} />
             </div>
           ))}
@@ -983,7 +1237,7 @@ function UnmatchedTab() {
           {data.map((p) => (
             <li key={p.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="font-semibold tabular-nums">{fmtMoney(p.amount)} <span className="font-normal text-ink-soft">from {p.payerName ?? 'unknown'}</span></p>
+                <p className="font-semibold money">{fmtMoney(p.amount)} <span className="font-normal text-ink-soft">from {p.payerName ?? 'unknown'}</span></p>
                 <p className="text-xs text-ink-soft">Account typed: <span className="font-mono font-semibold text-ink">“{p.accountRef ?? ''}”</span> · {p.reference} · {p.phone} · {fmtDate(p.paidAt)} {fmtTime(p.paidAt)}</p>
                 {p.suggestions.length > 0 && <p className="mt-1 text-xs text-ink-soft">Maybe: {p.suggestions.map((s: any) => `${s.name} (${s.className})`).join(', ')}</p>}
               </div>
@@ -1116,7 +1370,7 @@ export function LearnerStatementPage() {
   const { id } = useParams();
   const { can } = useAuth();
   const { data: d, error, loading, reload } = useApi<any>(`/finance/learners/${id}`);
-  const [modal, setModal] = useState<null | 'pay' | 'mpesa' | 'invoice'>(null);
+  const [modal, setModal] = useState<null | 'pay' | 'mpesa' | 'invoice' | 'refund'>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !d) return <Spinner />;
@@ -1131,13 +1385,14 @@ export function LearnerStatementPage() {
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print statement</Button>
+            {can('finance.manage') && d.balance < 0 && <Button variant="secondary" onClick={() => setModal('refund')}><HandCoins className="h-4 w-4" /> Refund credit</Button>}
             {can('finance.manage') && <Button variant="secondary" onClick={() => setModal('invoice')}><Plus className="h-4 w-4" /> Extra charge</Button>}
             {can('finance.collect') && <Button variant="secondary" onClick={() => setModal('mpesa')}><Smartphone className="h-4 w-4" /> Request M-Pesa</Button>}
             {can('finance.collect') && <Button onClick={() => setModal('pay')}><Plus className="h-4 w-4" /> Record payment</Button>}
           </div>
         }
       />
-      <div className="mb-5 grid grid-cols-3 gap-3">
+      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3">
         <MiniStat label="Billed" value={fmtMoney(d.billed)} />
         <MiniStat label="Paid" value={fmtMoney(d.paid)} tone="ok" />
         <MiniStat label={d.balance < 0 ? 'Credit' : 'Balance'} value={fmtMoney(Math.abs(d.balance))} tone={d.balance > 0 ? 'bad' : 'ok'} />
@@ -1152,12 +1407,15 @@ export function LearnerStatementPage() {
                 <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Date</th><th className="th">Details</th><th className="th text-right">Charged</th><th className="th text-right">Paid</th><th className="th text-right">Balance</th></tr></thead>
                 <tbody className="divide-y divide-surface-line">
                   {d.statement.map((r: any) => (
-                    <tr key={r.kind + r.id}>
+                    <tr key={r.kind + r.id} className={clsx(r.kind === 'reversal' && 'bg-red-50/50', r.kind === 'refund' && 'bg-sky-soft/40')}>
                       <td className="td text-sm">{fmtDate(r.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td>
-                      <td className="td"><p className="text-sm font-medium">{r.description}</p><p className="font-mono text-xs text-ink-soft">{r.ref}</p></td>
-                      <td className="td text-right tabular-nums">{r.debit ? fmtMoney(r.debit) : ''}</td>
-                      <td className="td text-right tabular-nums text-ok">{r.credit ? fmtMoney(r.credit) : ''}</td>
-                      <td className="td text-right font-semibold tabular-nums">{fmtMoney(r.balance)}</td>
+                      <td className="td">
+                        <p className="text-sm font-medium">{r.description}{r.reversed && <span className="ml-2 align-middle"><Badge tone="bad">Reversed</Badge></span>}</p>
+                        <p className="font-mono text-xs text-ink-soft">{r.ref}</p>
+                      </td>
+                      <td className={clsx('td money text-right', r.kind === 'reversal' && 'text-bad')}>{r.debit ? fmtMoney(r.debit) : ''}</td>
+                      <td className={clsx('td money text-right text-ok', r.reversed && 'text-ink-faint line-through')}>{r.credit ? fmtMoney(r.credit) : ''}</td>
+                      <td className="td text-right font-semibold money">{fmtMoney(r.balance)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1173,11 +1431,11 @@ export function LearnerStatementPage() {
               {d.payments.map((p: any) => (
                 <li key={p.id}>
                   <button onClick={() => setReceipt(p.id)} className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left hover:bg-surface-sunken/60">
-                    <span>
-                      <span className="block text-sm font-medium tabular-nums">{fmtMoney(p.amount)} · {METHOD[p.method]}</span>
-                      <span className="text-xs text-ink-soft">{fmtDate(p.paidAt ?? p.createdAt)} · {p.receiptNo ?? p.failureReason ?? p.reference ?? ''}</span>
+                    <span className="min-w-0">
+                      <span className={clsx('money block text-sm font-medium', p.status === 'reversed' && 'line-through opacity-60')}>{fmtMoney(p.amount)} · {METHOD[p.method]}</span>
+                      <span className="block truncate text-xs text-ink-soft">{fmtDate(p.paidAt ?? p.createdAt)} · {p.receiptNo ?? p.failureReason ?? p.reference ?? ''}</span>
                     </span>
-                    <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>
+                    <span className="shrink-0"><Badge tone={p.reversal?.status === 'pending' ? 'warn' : STATUS_TONE[p.status]}>{p.reversal?.status === 'pending' ? 'Reversal pending' : STATUS_LABEL[p.status]}</Badge></span>
                   </button>
                 </li>
               ))}
@@ -1188,7 +1446,8 @@ export function LearnerStatementPage() {
       <RecordPaymentModal open={modal === 'pay'} learner={l} onClose={() => setModal(null)} onDone={reload} />
       <MpesaModal open={modal === 'mpesa'} learner={l} onClose={() => setModal(null)} onDone={reload} simulator={d.mpesa === 'simulator'} />
       <OneOffInvoiceModal open={modal === 'invoice'} studentId={d.learner.id} onClose={() => setModal(null)} onDone={reload} />
-      <ReceiptModal id={receipt} onClose={() => setReceipt(null)} />
+      <RefundModal open={modal === 'refund'} learner={{ ...d.learner, guardianName: d.guardian?.name }} credit={Math.max(0, -d.balance)} onClose={() => setModal(null)} onDone={reload} />
+      <ReceiptModal id={receipt} onClose={() => setReceipt(null)} onChanged={reload} />
     </div>
   );
 }
@@ -1259,7 +1518,7 @@ export function ParentFeesPanel({ studentId, studentName }: { studentId: string;
             ) : d.balance > 0 ? (
               <>
                 <p className="caption-5 text-ink-soft">{first}’s balance</p>
-                <p className="mt-1 text-3xl font-semibold tabular-nums text-ink">{fmtMoney(d.balance)}</p>
+                <p className="mt-1 text-3xl font-semibold money text-ink">{fmtMoney(d.balance)}</p>
                 <div className="mt-3"><Progress value={d.billed ? (100 * d.paid) / d.billed : 0} tone="ok" /></div>
                 <p className="caption-5 mt-1 text-ink-soft">{fmtMoney(d.paid)} paid of {fmtMoney(d.billed)}</p>
               </>
@@ -1285,9 +1544,9 @@ export function ParentFeesPanel({ studentId, studentName }: { studentId: string;
               <ul className="divide-y divide-surface-line">
                 {(showAll ? d.payments : d.payments.slice(0, 3)).map((p: any) => (
                   <li key={p.id}>
-                    <button onClick={() => p.status === 'confirmed' && setReceipt(p.id)} className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left">
-                      <span>
-                        <span className="block text-sm font-medium tabular-nums">{fmtMoney(p.amount)}</span>
+                    <button onClick={() => ['confirmed', 'reversed'].includes(p.status) && setReceipt(p.id)} className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left">
+                      <span className="min-w-0">
+                        <span className={clsx('money block text-sm font-medium', p.status === 'reversed' && 'line-through opacity-60')}>{fmtMoney(p.amount)}</span>
                         <span className="text-xs text-ink-soft">{fmtDate(p.paidAt ?? p.createdAt)} · {METHOD[p.method]}{p.receiptNo ? ` · ${p.receiptNo}` : ''}</span>
                       </span>
                       <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>

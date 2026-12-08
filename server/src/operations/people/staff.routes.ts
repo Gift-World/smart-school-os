@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { requirePerm, tenant, audit, can, type Env } from '../../core/identity/context.js';
 import { body, HttpError, zPhone, zOptEmail, zUuid } from '../../core/lib/http.js';
-import { createInvitation } from './invite.js';
+import { createInvitation, sendInvitationEmail } from './invite.js';
 
 export const staffRoutes = new Hono<Env>();
 
@@ -33,7 +33,7 @@ const staffSchema = z.object({
   isTeaching: z.boolean().default(true),
   departmentId: zUuid.optional(),
   employmentType: z.enum(['permanent', 'contract', 'bom', 'intern', 'volunteer']).default('permanent'),
-  roleKey: z.enum(['teacher', 'deputy', 'principal', 'finance', 'hr', 'registrar']).default('teacher'),
+  roleKey: z.string().trim().min(2).max(40).regex(/^[a-z0-9_]+$/).default('teacher'),
   invite: z.boolean().default(true),
 });
 
@@ -57,11 +57,13 @@ staffRoutes.post('/staff', async (c) => {
       )
     ).rows[0];
     let inviteUrl: string | null = null;
+    let emailed = false;
     if (input.invite && input.email) {
-      inviteUrl = await createInvitation(tx, { institutionId: auth.institutionId, invitedBy: auth.user.id, email: input.email, fullName: input.fullName, roleKey: input.roleKey, staffId: s.id });
+      inviteUrl = await createInvitation(tx, { institutionId: auth.institutionId, invitedBy: auth.user.id, email: input.email, fullName: input.fullName, roleKey: input.roleKey, phone: input.phone ?? null, staffId: s.id });
+      emailed = (await sendInvitationEmail(tx, { to: input.email, fullName: input.fullName, url: inviteUrl, roleKey: input.roleKey, invitedBy: auth.user.id })) === 'sent';
     }
     await audit(tx, auth, 'staff.created', 'staff', s.id, { staffNo, roleKey: input.roleKey, invited: !!inviteUrl });
-    return { id: s.id, staffNo, inviteUrl };
+    return { id: s.id, staffNo, inviteUrl, emailed };
   });
   return c.json(result, 201);
 });
@@ -69,17 +71,19 @@ staffRoutes.post('/staff', async (c) => {
 staffRoutes.post('/staff/:id/invite', async (c) => {
   const auth = requirePerm(c, 'users.invite');
   const id = zUuid.parse(c.req.param('id'));
-  const input = await body(c, z.object({ roleKey: z.enum(['teacher', 'finance', 'hr', 'registrar', 'deputy']).default('teacher') }));
-  const inviteUrl = await tenant(auth, async (tx) => {
-    const s = (await tx.query<any>('select id, full_name, email, user_id from staff where id = $1', [id])).rows[0];
+  const input = await body(c, z.object({ roleKey: z.string().trim().min(2).max(40).regex(/^[a-z0-9_]+$/).default('teacher') }));
+  if (['principal', 'deputy'].includes(input.roleKey) && !can(requirePerm(c, 'users.invite'), 'roles.manage')) throw new HttpError(403, 'Only the owner or principal can grant leadership roles');
+  const { inviteUrl, emailed } = await tenant(auth, async (tx) => {
+    const s = (await tx.query<any>('select id, full_name, email, phone, user_id from staff where id = $1', [id])).rows[0];
     if (!s) throw new HttpError(404, 'Staff member not found');
     if (!s.email) throw new HttpError(422, 'Add an email address for this staff member first');
     if (s.user_id) throw new HttpError(409, 'This staff member already has an account');
-    const url = await createInvitation(tx, { institutionId: auth.institutionId, invitedBy: auth.user.id, email: s.email, fullName: s.full_name, roleKey: input.roleKey, staffId: s.id });
+    const url = await createInvitation(tx, { institutionId: auth.institutionId, invitedBy: auth.user.id, email: s.email, fullName: s.full_name, roleKey: input.roleKey, phone: s.phone ?? null, staffId: s.id });
+    const sent = await sendInvitationEmail(tx, { to: s.email, fullName: s.full_name, url, roleKey: input.roleKey, invitedBy: auth.user.id });
     await audit(tx, auth, 'staff.invited', 'staff', s.id, { roleKey: input.roleKey });
-    return url;
+    return { inviteUrl: url, emailed: sent === 'sent' };
   });
-  return c.json({ inviteUrl });
+  return c.json({ inviteUrl, emailed });
 });
 
 // ───── Staff profile

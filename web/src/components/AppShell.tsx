@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
@@ -12,6 +12,9 @@ import { Avatar, Badge, Logo } from './ui';
 import { ViewAsMenu } from './DemoSwitcher';
 import { Assistant } from './Assistant';
 import { useTerms } from '../lib/terms';
+
+// Loaded on demand so the billing page code stays out of the main bundle.
+const BillingStatusBanner = lazy(() => import('../pages/billing').then((m) => ({ default: m.BillingStatusBanner })));
 import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus, Bed, Package, Money, Certificate } from '@phosphor-icons/react';
 
 interface NavItem { to: string; label: string; icon: ReactNode; perms?: string[]; end?: boolean }
@@ -33,7 +36,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/students', label: 'Learners', icon: <GraduationCap />, perms: ['students.view', 'students.view.assigned', 'students.manage'] },
       { to: '/app/staff', label: 'Staff', icon: <Users />, perms: ['staff.view', 'staff.manage'] },
       { to: '/app/admissions', label: 'Admissions', icon: <UserPlus />, perms: ['admissions.manage'] },
-      { to: '/app/payroll', label: 'HR & payroll', icon: <Money />, perms: ['payroll.manage'] },
+      { to: '/app/payroll', label: 'HR & payroll', icon: <Money />, perms: ['payroll.manage', 'attendance.clock'] },
       { to: '/app/leave', label: 'Leave', icon: <Sun />, perms: ['leave.request', 'leave.manage'] },
     ],
   },
@@ -63,7 +66,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/health', label: 'Sick bay', icon: <FirstAidKit />, perms: ['health.manage'] },
       { to: '/app/library', label: 'Library', icon: <Books />, perms: ['library.manage'] },
       { to: '/app/boarding', label: 'Boarding', icon: <Bed />, perms: ['boarding.manage'] },
-      { to: '/app/inventory', label: 'Stores & inventory', icon: <Package />, perms: ['inventory.manage'] },
+      { to: '/app/inventory', label: 'Stores & inventory', icon: <Package />, perms: ['inventory.manage', 'attendance.clock'] },
     ],
   },
   {
@@ -92,7 +95,14 @@ function useVisibleNav() {
   const { can } = useAuth();
   const t = useTerms();
   // Page names follow the institution's words (Students / Cohorts at a university…).
-  const rename: Record<string, string> = { Learners: t.Learners, Classes: t.Classes, 'Register corrections': `${t.register[0].toUpperCase()}${t.register.slice(1)} corrections` };
+  const rename: Record<string, string> = {
+    Learners: t.Learners,
+    Classes: t.Classes,
+    'Register corrections': `${t.register[0].toUpperCase()}${t.register.slice(1)} corrections`,
+    // Staff without the manager permission get their own slice of these pages.
+    ...(can('payroll.manage') ? {} : { 'HR & payroll': 'My payslips' }),
+    ...(can('inventory.manage') ? {} : { 'Stores & inventory': 'Request supplies' }),
+  };
   const { me } = useAuth();
   const tertiary = ['university', 'college', 'tvet'].includes(me?.institution?.type ?? '');
   const fits = (i: NavItem) => i.to !== '/app/registration' || tertiary; // unit registration is for higher education
@@ -339,6 +349,7 @@ function CommandBar({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 export function AppShell() {
+  const { can } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const location = useLocation();
@@ -388,6 +399,11 @@ export function AppShell() {
           </div>
         </header>
         <main className="mx-auto max-w-[1280px] px-4 py-6 sm:px-6 lg:py-8">
+          {can('subscription.view', 'billing.manage') && (
+            <Suspense fallback={null}>
+              <BillingStatusBanner />
+            </Suspense>
+          )}
           <Outlet />
         </main>
       </div>
@@ -402,7 +418,9 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const { me, can } = useAuth();
   const tabs = [
     { to: '/app', label: 'Home', icon: <LayoutDashboard />, end: true, show: true },
-    { to: '/app/homework', label: 'Homework', icon: <Notebook />, show: can('children.view', 'self.view') },
+    { to: '/app/homework', label: 'Homework', icon: <Notebook />, show: !['university', 'college', 'tvet'].includes(me?.institution?.type ?? '') && can('children.view', 'self.view') },
+    // Higher education: units, grades and transcript replace homework as the daily tab.
+    { to: '/app/my-units', label: 'Units', icon: <Certificate />, show: ['university', 'college', 'tvet'].includes(me?.institution?.type ?? '') && can('children.view', 'self.view') },
     { to: '/app/calendar', label: 'Calendar', icon: <CalendarBlank />, show: can('calendar.view') },
     { to: '/app/announcements', label: 'News', icon: <Megaphone />, show: can('announcements.view') },
     { to: '/app/profile', label: 'Me', icon: <UserRound />, show: true },

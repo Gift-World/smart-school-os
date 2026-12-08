@@ -1,6 +1,6 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, Client, idOf, type App } from './helpers.js';
+import { setup, Client, idOf, signupVerification, acceptInvite, type App } from './helpers.js';
 import { clock } from '../src/core/lib/time.js';
 import { withSystem } from '../src/core/db/client.js';
 
@@ -22,6 +22,7 @@ test('full onboarding: register → structure → staff invite → class → lea
     institution: { name: 'Baraka Primary School', type: 'primary', curriculum: 'CBE', region: 'Nakuru', phone: '0712345678' },
     admin: { fullName: 'Ann Njoki Kamau', email: 'ann@baraka.test', password: 'BarakaSchool2026' },
     consent: true,
+    verification: await signupVerification(admin, 'ann@baraka.test'),
   });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   const me = await admin.get('/api/auth/me');
@@ -30,7 +31,8 @@ test('full onboarding: register → structure → staff invite → class → lea
   assert.equal(me.body.subscription.status, 'trialing');
 
   // Duplicate email is rejected.
-  const dup = await new Client(app).post('/api/auth/register-institution', { ...reg, institution: { name: 'Another School', type: 'primary' }, admin: { fullName: 'Ann Njoki Kamau', email: 'ANN@baraka.test', password: 'BarakaSchool2026' }, consent: true });
+  // Duplicate email is stopped before a code is even sent.
+  const dup = await new Client(app).post('/api/auth/signup/send-code', { email: 'ANN@baraka.test' });
   assert.equal(dup.status, 409);
 
   const preset = await admin.get('/api/academics/preset');
@@ -55,10 +57,11 @@ test('full onboarding: register → structure → staff invite → class → lea
   const teacher = new Client(app);
   const inv = await teacher.get(`/api/auth/invitations/${tokenFrom(staff.body.inviteUrl)}`);
   assert.equal(inv.body.institutionName, 'Baraka Primary School');
-  assert.equal((await teacher.post(`/api/auth/invitations/${tokenFrom(staff.body.inviteUrl)}/accept`, { password: 'weak' })).status, 422);
-  const acc = await teacher.post(`/api/auth/invitations/${tokenFrom(staff.body.inviteUrl)}/accept`, { password: 'TeacherPass2026' });
+  assert.equal((await teacher.post(`/api/auth/invitations/${tokenFrom(staff.body.inviteUrl)}/accept`, { password: 'TeacherPass2026' })).status, 422, 'a new account needs the emailed code');
+  assert.equal((await acceptInvite(teacher, tokenFrom(staff.body.inviteUrl), { password: 'weak' })).status, 422);
+  const acc = await acceptInvite(teacher, tokenFrom(staff.body.inviteUrl), { password: 'TeacherPass2026' });
   assert.equal(acc.status, 200, JSON.stringify(acc.body));
-  assert.equal((await new Client(app).post(`/api/auth/invitations/${tokenFrom(staff.body.inviteUrl)}/accept`, { password: 'TeacherPass2026' })).status, 410, 'invite is single use');
+  assert.equal((await acceptInvite(new Client(app), tokenFrom(staff.body.inviteUrl), { password: 'TeacherPass2026' })).status, 410, 'invite is single use');
   assert.equal((await teacher.get('/api/auth/me')).body.activeRole.dashboard, 'teacher');
   assert.equal((await teacher.post('/api/staff', { fullName: 'Someone Else', invite: false })).status, 403);
 
@@ -96,7 +99,7 @@ test('full onboarding: register → structure → staff invite → class → lea
 
   // Guardian accepts invite → parent dashboard shows only their child; no access to learner lists.
   const parent = new Client(app);
-  assert.equal((await parent.post(`/api/auth/invitations/${tokenFrom(learner.body.inviteUrl)}/accept`, { password: 'ParentPass2026' })).status, 200);
+  assert.equal((await acceptInvite(parent, tokenFrom(learner.body.inviteUrl), { password: 'ParentPass2026' })).status, 200);
   const pd = await parent.get('/api/dashboard/parent');
   assert.equal(pd.status, 200);
   assert.deepEqual(pd.body.children.map((c: any) => c.firstName), ['Neema']);

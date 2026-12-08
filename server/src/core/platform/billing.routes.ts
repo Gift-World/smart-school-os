@@ -1,7 +1,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { requirePerm, tenant, audit, can, type Env, type TenantAuth } from '../identity/context.js';
-import { body, HttpError } from '../lib/http.js';
+import { requirePerm, requireTenant, tenant, audit, can, type Env, type TenantAuth } from '../identity/context.js';
+import { body, HttpError, zUuid } from '../lib/http.js';
+import {
+  billingMpesaMode, computeBillingState, ensureTermInvoice, handleSubscriptionCallback, openInvoices, settleDueSubscriptionSimulation,
+  startSubscriptionStk, subscriptionRow, syncBillingState, GRACE_DAYS,
+} from './subscription-pay.js';
 import { withSystem, type Tx } from '../db/client.js';
 import { MODULES } from '../authz/permissions.js';
 
@@ -130,12 +134,109 @@ billingRoutes.get('/billing', async (c) => {
         perLearner,
         perLearnerTotal: perLearner != null ? Math.round(perLearner * use.learners) : null,
       },
+      billingState: computeBillingState(sub, await openInvoices(tx, auth.institutionId)),
+      graceDays: GRACE_DAYS,
+      invoices: await invoiceList(tx),
       payments: {
-        mpesa: { status: 'not_live', message: 'M-Pesa collection for EduOS subscriptions is not live yet. Your school will not be charged from this page.' },
+        mpesa: {
+          status: billingMpesaMode() === 'daraja' ? 'live' : 'simulator',
+          message: billingMpesaMode() === 'daraja' ? 'Pay your EduOS invoice by M-Pesa. You get a receipt straight away.' : 'Demo mode: M-Pesa requests are simulated and nobody is charged.',
+        },
       },
     };
   });
   return c.json(data);
+});
+
+async function invoiceList(tx: Tx) {
+  return (
+    await tx.query(
+      `select i.id, i.invoice_no as "invoiceNo", i.plan_code as "planCode", i.billing_model as "billingModel", i.period_label as "periodLabel",
+         i.period_start as "periodStart", i.period_end as "periodEnd", i.learners, i.currency, i.amount::float8 as amount, i.status,
+         i.due_on as "dueOn", i.paid_at as "paidAt", i.created_at as "createdAt",
+         (select json_build_object('id', p.id, 'receiptNo', p.receipt_no, 'reference', p.reference, 'paidAt', p.paid_at) from subscription_payments p
+           where p.invoice_id = i.id and p.status = 'confirmed' order by p.paid_at desc limit 1) as receipt
+       from subscription_invoices i order by i.period_start desc, i.created_at desc limit 24`,
+    )
+  ).rows;
+}
+
+/** Lightweight state for the app-wide banner (any member of the school). Never blocks anything. */
+billingRoutes.get('/billing/status', async (c) => {
+  const auth = requireTenant(c);
+  const st = await syncBillingState(auth.institutionId);
+  return c.json({ ...st, canManage: can(auth, 'billing.manage'), exportAlwaysAvailable: true });
+});
+
+/** Creates (once) the invoice for the current term from the plan's prices. */
+billingRoutes.post('/billing/invoices/current', async (c) => {
+  const auth = requirePerm(c, 'billing.manage');
+  // Subscription money is platform data: written in system context after the permission check, scoped to this school.
+  const r = await withSystem(async (tx) => {
+    const res = await ensureTermInvoice(tx, auth.institutionId, auth.locale.currency);
+    if (res.created) await audit(tx, auth, 'subscription.invoice_created', 'subscription_invoice', res.id);
+    return res;
+  });
+  const invoice = await tenant(auth, async (tx) => (await invoiceList(tx)).find((i: any) => i.id === r.id));
+  return c.json({ ...r, invoice }, r.created ? 201 : 200);
+});
+
+billingRoutes.get('/billing/invoices/:id', async (c) => {
+  const auth = requirePerm(c, 'subscription.view', 'billing.manage');
+  const id = zUuid.parse(c.req.param('id'));
+  return c.json(
+    await tenant(auth, async (tx) => {
+      const inv = (await invoiceList(tx)).find((i: any) => i.id === id);
+      if (!inv) throw new HttpError(404, 'Invoice not found');
+      const school = (await tx.query(`select name, region, phone, email from institutions where id = $1`, [auth.institutionId])).rows[0];
+      const payments = (
+        await tx.query(
+          `select id, status, amount::float8 as amount, phone, reference, receipt_no as "receiptNo", failure_reason as "failureReason", paid_at as "paidAt", created_at as "createdAt"
+           from subscription_payments where invoice_id = $1 order by created_at desc`,
+          [id],
+        )
+      ).rows;
+      return { ...inv, school, payments };
+    }),
+  );
+});
+
+billingRoutes.post('/billing/invoices/:id/pay', async (c) => {
+  const auth = requirePerm(c, 'billing.manage');
+  const id = zUuid.parse(c.req.param('id'));
+  const input = await body(c, z.object({ phone: z.string().trim().min(9, 'Enter the M-Pesa phone number').max(16) }));
+  return c.json(await startSubscriptionStk({ institutionId: auth.institutionId, invoiceId: id, phone: input.phone, userId: auth.user.id }), 201);
+});
+
+billingRoutes.get('/billing/payments/:id', async (c) => {
+  const auth = requirePerm(c, 'subscription.view', 'billing.manage');
+  const id = zUuid.parse(c.req.param('id'));
+  await settleDueSubscriptionSimulation(id);
+  return c.json(
+    await tenant(auth, async (tx) => {
+      const p = (
+        await tx.query(
+          `select p.id, p.status, p.amount::float8 as amount, p.reference, p.receipt_no as "receiptNo", p.failure_reason as "failureReason", p.paid_at as "paidAt", p.invoice_id as "invoiceId"
+           from subscription_payments p where p.id = $1`,
+          [id],
+        )
+      ).rows[0];
+      if (!p) throw new HttpError(404, 'Payment not found');
+      const sub = await subscriptionRow(tx, auth.institutionId);
+      return { ...p, subscriptionStatus: sub?.status ?? null };
+    }),
+  );
+});
+
+/** Public: Daraja callback for EduOS subscription payments. */
+billingRoutes.post('/billing/mpesa/callback/:token', async (c) => {
+  let payload: unknown;
+  try {
+    payload = await c.req.json();
+  } catch {
+    throw new HttpError(400, 'Invalid JSON');
+  }
+  return c.json(await handleSubscriptionCallback(c.req.param('token'), payload));
 });
 
 billingRoutes.post('/billing/plan', async (c) => {

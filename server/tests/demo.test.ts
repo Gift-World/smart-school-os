@@ -20,7 +20,7 @@ test('demo mode: list people and switch to any of them without a password', asyn
   const keys = new Set(mwangaza.people.map((p: any) => p.roleKey));
   for (const k of ['principal', 'deputy', 'teacher', 'finance', 'parent', 'student']) assert.ok(keys.has(k), `missing ${k}`);
   assert.ok(!keys.has('owner'), 'owner folded into principal for the same person');
-  assert.ok(list.body.platformAdmins.length >= 1);
+  assert.equal(list.body.platformAdmins.length, 0, 'platform admins are never offered in the demo picker');
 
   // Default: principal of the demo school.
   assert.equal((await c.post('/api/auth/demo/login', {})).status, 200);

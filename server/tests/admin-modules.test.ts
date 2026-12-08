@@ -134,7 +134,7 @@ test('plan change needs billing.manage, warns on locked modules and changes /aut
   assert.equal(view.status, 200);
   assert.equal(view.body.subscription.planCode, 'growth');
   assert.ok(view.body.plans.find((p: any) => p.code === 'growth').prices.some((p: any) => p.billingModel === 'termly' && p.amount > 0));
-  assert.equal(view.body.payments.mpesa.status, 'not_live');
+  assert.equal(view.body.payments.mpesa.status, 'simulator');
   assert.ok(view.body.modules.some((m: any) => m.key === 'communication' && m.included && m.name === 'SMS and message outbox'));
 
   const up = await principal.post('/api/billing/plan', { planCode: 'professional' });

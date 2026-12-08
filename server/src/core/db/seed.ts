@@ -879,5 +879,8 @@ export async function seedDemo() {
          where r.institution_id = $1 and (r.key = 'principal' or (r.key = 'owner' and $1 <> $4))`,
         [instId, uCharles, 100 - i, A.id],
       );
+    // Everything this seed creates is demo data: password-free demo sign-in may reach it, and it
+    // never mixes with real schools that register later.
+    await tx.query('update institutions set is_demo = true');
   });
 }

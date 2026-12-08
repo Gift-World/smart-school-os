@@ -5,6 +5,7 @@ import { AuthProvider } from './lib/auth';
 import { ToastProvider } from './components/ui';
 import App from './App';
 import './index.css';
+import { startPwa } from './pwa/register';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -17,3 +18,6 @@ createRoot(document.getElementById('root')!).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+// Installable, offline-capable app: service worker, install/update prompts and the register sync queue.
+startPwa();

@@ -132,6 +132,7 @@ assessmentRoutes.patch(`/assessments/rubrics/:id${UUID}`, async (c) => {
       });
       for (let i = 1; i < levels.length; i++)
         if (levels[i].minPercent >= levels[i - 1].minPercent) throw new HttpError(422, 'Score thresholds must decrease from the highest level to the lowest');
+      if (levels[levels.length - 1].minPercent !== 0) throw new HttpError(422, 'The lowest level must start at 0% so every score maps to a level');
       await tx.query(`update rubrics set levels = $2::jsonb where id = $1`, [id, JSON.stringify(levels)]);
       await audit(tx, auth, 'rubric.updated', 'rubric', id);
       return rubricById(tx, id);
@@ -633,6 +634,42 @@ assessmentRoutes.put(`/assessments/:id${UUID}/results`, async (c) => {
 });
 
 // ════════════════ Report cards
+/**
+ * Report cards for a whole class and term, for bulk printing. Paged (offset/limit) so the
+ * browser can show progress while it builds a large class; `onlyComplete` skips learners
+ * missing results in any learning area.
+ */
+assessmentRoutes.get('/report-cards/class', async (c) => {
+  const auth = staff(c);
+  const q = query(
+    c,
+    z.object({
+      classId: zUuid,
+      periodId: zUuid.optional(),
+      offset: z.coerce.number().int().min(0).default(0),
+      limit: z.coerce.number().int().min(1).max(25).default(10),
+      onlyComplete: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+    }),
+  );
+  return c.json(
+    await tenant(auth, async (tx) => {
+      if (!(await canSeeClass(tx, auth, q.classId))) throw new HttpError(404, 'Class not found');
+      const cls = (await tx.query<{ name: string }>(`select name from classes where id = $1`, [q.classId])).rows[0];
+      if (!cls) throw new HttpError(404, 'Class not found');
+      const ids = (await tx.query<{ id: string }>(`select id from students where class_id = $1 and status = 'active' order by first_name, last_name`, [q.classId])).rows.map((r) => r.id);
+      const cards = [];
+      for (const id of ids.slice(q.offset, q.offset + q.limit)) {
+        const learner = await visibleLearner(tx, auth, id);
+        if (!learner) continue;
+        const card = await buildReportCard(tx, auth, learner, q.periodId);
+        if (q.onlyComplete && !card.complete) continue;
+        cards.push(card);
+      }
+      return { className: cls.name, total: ids.length, offset: q.offset, nextOffset: q.offset + q.limit < ids.length ? q.offset + q.limit : null, cards };
+    }),
+  );
+});
+
 assessmentRoutes.get(`/report-cards/:studentId${UUID}`, async (c) => {
   const auth = requireTenant(c);
   if (!can(auth, ...STAFF, 'children.view', 'self.view')) throw forbidden();

@@ -8,7 +8,8 @@ import { createSession, clearSessionCookie, requireAuth, audit, demoLoginEnabled
 import { body, HttpError, zEmail, zPhone, zUuid } from '../lib/http.js';
 import { createInstitution } from '../tenancy/bootstrap.js';
 import { buildMe } from './me.js';
-import { startTwoFactorChallenge } from './security.js';
+import { startTwoFactorChallenge, completeLogin } from './security.js';
+import { issueCode, verifyCode, deliverCode, isTrustedDevice, trustDevice, deviceCheckEnabled } from './onboarding.js';
 
 export const authRoutes = new Hono<Env>();
 
@@ -51,6 +52,22 @@ const registerSchema = z.object({
     password: zPassword,
   }),
   consent: z.literal(true, { errorMap: () => ({ message: 'You must accept the terms and data processing agreement' }) }),
+  /** The 6-digit code sent to admin.email by POST /signup/send-code. */
+  verification: z.object({ codeId: zUuid, code: z.string().trim().min(6).max(8) }),
+});
+
+const ip = (c: any) => (c.req.header('x-forwarded-for') ?? 'local').split(',')[0].trim();
+
+/** Step 1 of registering a school: email the founder a 6-digit code. */
+authRoutes.post('/signup/send-code', async (c) => {
+  const input = await body(c, z.object({ email: zEmail }));
+  throttle(`signup|${ip(c)}`);
+  const r = await withSystem(async (tx) => {
+    const exists = (await tx.query('select 1 from users where lower(email) = $1', [input.email])).rows.length;
+    if (exists) throw new HttpError(409, 'An account with this email already exists. Sign in instead.', { email: ['Already registered'] });
+    return issueCode(tx, { email: input.email, purpose: 'signup', ip: ip(c) });
+  });
+  return c.json({ codeId: r.id, ...(await deliverCode({ email: input.email, code: r.code, purpose: 'signup' })) });
 });
 
 authRoutes.post('/register-institution', async (c) => {
@@ -63,11 +80,14 @@ authRoutes.post('/register-institution', async (c) => {
     () => body(c, registerSchema),
   );
   const passwordHash = await hashPassword(input.admin.password);
+  const taken = await withSystem(async (tx) => (await tx.query('select 1 from users where lower(email) = $1', [input.admin.email])).rows.length > 0);
+  if (taken) throw new HttpError(409, 'An account with this email already exists. Sign in instead.', { email: ['Already registered'] });
+  await verifyCode({ id: input.verification.codeId, code: input.verification.code, purpose: 'signup', email: input.admin.email });
   await withSystem(async (tx) => {
     const exists = (await tx.query('select 1 from users where lower(email) = $1', [input.admin.email])).rows.length;
     if (exists) throw new HttpError(409, 'An account with this email already exists. Sign in instead.', { email: ['Already registered'] });
     const user = (
-      await tx.query<{ id: string }>(`insert into users (email, full_name, phone, password_hash) values ($1,$2,$3,$4) returning id`, [
+      await tx.query<{ id: string }>(`insert into users (email, full_name, phone, password_hash, email_verified_at) values ($1,$2,$3,$4, now()) returning id`, [
         input.admin.email,
         input.admin.fullName,
         input.admin.phone ?? null,
@@ -84,6 +104,7 @@ authRoutes.post('/register-institution', async (c) => {
     );
     await audit(tx, { institutionId: inst.id, user }, 'institution.registered', 'institution', inst.id, { type: input.institution.type });
     await createSession(c, tx, user.id, inst.id, inst.roleIds.principal);
+    await trustDevice(c, tx, user.id); // email just proven on this device
   });
   return c.json({ ok: true }, 201);
 });
@@ -97,6 +118,20 @@ authRoutes.post('/login', async (c) => {
   // Two-step sign-in: the password was right, but no session until the code (POST /2fa/verify).
   const challenge = await withSystem((tx) => startTwoFactorChallenge(tx, user.id));
   if (challenge) return c.json({ twoFactorRequired: true, challenge });
+  // First sign-in on this device: prove it with a code sent to the account's email.
+  if (deviceCheckEnabled()) {
+    const pending = await withSystem(async (tx) => {
+      if (await isTrustedDevice(c, tx, user.id)) return null;
+      const u = (await tx.query<any>('select email from users where id = $1', [user.id])).rows[0];
+      const school = (await tx.query<any>(`select i.name from memberships m join institutions i on i.id = m.institution_id where m.user_id = $1 order by m.created_at limit 1`, [user.id])).rows[0]?.name ?? null;
+      const code = await issueCode(tx, { email: u.email, purpose: 'device', userId: user.id, ip: ip(c) });
+      return { code, email: u.email, school };
+    });
+    if (pending) {
+      const sent = await deliverCode({ email: pending.email, code: pending.code.code, purpose: 'device', school: pending.school });
+      return c.json({ verifyDevice: true, challenge: pending.code.id, ...sent });
+    }
+  }
   await withSystem(async (tx) => {
     const inst = (
       await tx.query<{ institution_id: string }>(
@@ -108,6 +143,21 @@ authRoutes.post('/login', async (c) => {
     await tx.query('update users set last_login_at = now() where id = $1', [user.id]);
     await createSession(c, tx, user.id, inst?.institution_id ?? null);
     if (inst) await audit(tx, { institutionId: inst.institution_id, user }, 'auth.login', 'user', user.id);
+  });
+  return c.json({ ok: true });
+});
+
+/** Second step of a new-device sign-in: the emailed code. Remembers the device unless told not to. */
+authRoutes.post('/device/verify', async (c) => {
+  const input = await body(c, z.object({ challenge: zUuid, code: z.string().trim().min(6).max(8), remember: z.boolean().default(true) }));
+  throttle(`device|${ip(c)}`);
+  const v = await verifyCode({ id: input.challenge, code: input.code, purpose: 'device' });
+  const userId = v.userId;
+  if (!userId) throw new HttpError(410, 'This code is no longer valid. Sign in again.');
+  await withSystem(async (tx) => {
+    await tx.query('update users set email_verified_at = coalesce(email_verified_at, now()) where id = $1', [userId]);
+    if (input.remember) await trustDevice(c, tx, userId);
+    await completeLogin(c, tx, userId, 'email_code');
   });
   return c.json({ ok: true });
 });
@@ -132,8 +182,9 @@ authRoutes.post('/switch', async (c) => {
   await withSystem(async (tx) => {
     const ok = (
       await tx.query(
-        `select 1 from memberships where user_id = $1 and institution_id = $2 and status = 'active' and ($3::uuid is null or role_id = $3)`,
-        [auth.user.id, input.institutionId, input.roleId ?? null],
+        `select 1 from memberships m join institutions i on i.id = m.institution_id
+         where m.user_id = $1 and m.institution_id = $2 and m.status = 'active' and ($3::uuid is null or m.role_id = $3) and (not $4::bool or i.is_demo)`,
+        [auth.user.id, input.institutionId, input.roleId ?? null, !!auth.demo],
       )
     ).rows.length;
     if (!ok) throw new HttpError(403, 'You are not a member of that institution');
@@ -166,10 +217,32 @@ authRoutes.get('/invitations/:token', async (c) => {
   return c.json({ institutionName: inv.institution_name, roleName: inv.role_name, email: inv.email, fullName: inv.full_name, hasAccount: inv.has_account });
 });
 
+/** Joining via an invitation link: email a 6-digit code to the invited address. */
+authRoutes.post('/invitations/:token/send-code', async (c) => {
+  const inv = await findInvite(c.req.param('token'));
+  if (!inv || inv.accepted_at || new Date(inv.expires_at) < new Date()) throw new HttpError(410, 'This invitation is no longer valid');
+  throttle(`invite|${ip(c)}`);
+  const r = await withSystem((tx) => issueCode(tx, { email: inv.email, purpose: 'invite', context: { invitationId: inv.id }, ip: ip(c) }));
+  return c.json({ codeId: r.id, ...(await deliverCode({ email: inv.email, code: r.code, purpose: 'invite', school: inv.institution_name })) });
+});
+
 authRoutes.post('/invitations/:token/accept', async (c) => {
   const inv = await findInvite(c.req.param('token'));
   if (!inv || inv.accepted_at || new Date(inv.expires_at) < new Date()) throw new HttpError(410, 'This invitation is no longer valid');
-  const input = await body(c, z.object({ password: z.string().min(1).max(200), fullName: z.string().trim().min(3).max(120).optional() }));
+  const input = await body(
+    c,
+    z.object({
+      password: z.string().min(1).max(200),
+      fullName: z.string().trim().min(3).max(120).optional(),
+      verification: z.object({ codeId: zUuid, code: z.string().trim().min(6).max(8) }).optional(),
+    }),
+  );
+  // A new account must prove the invited email first; an existing account proves itself with its password.
+  if (!inv.has_account) {
+    if (!input.verification) throw new HttpError(422, 'Enter the 6-digit code we emailed you', { code: ['Required'] });
+    const v = await verifyCode({ id: input.verification.codeId, code: input.verification.code, purpose: 'invite', email: inv.email });
+    if (v.context?.invitationId !== inv.id) throw new HttpError(410, 'This code is for a different invitation. Request a new one.');
+  }
 
   let userId: string;
   if (inv.has_account) {
@@ -182,7 +255,7 @@ authRoutes.post('/invitations/:token/accept', async (c) => {
     const hash = await hashPassword(input.password);
     userId = await withSystem(
       async (tx) =>
-        (await tx.query<{ id: string }>('insert into users (email, full_name, password_hash) values ($1,$2,$3) returning id', [inv.email, input.fullName ?? inv.full_name, hash])).rows[0].id,
+        (await tx.query<{ id: string }>('insert into users (email, full_name, phone, password_hash, email_verified_at) values ($1,$2,$3,$4, now()) returning id', [inv.email, input.fullName ?? inv.full_name, inv.phone ?? null, hash])).rows[0].id,
     );
   }
 
@@ -198,7 +271,10 @@ authRoutes.post('/invitations/:token/accept', async (c) => {
     if (inv.student_id) await tx.query('update students set user_id = $1 where id = $2', [userId, inv.student_id]);
     await audit(tx, { institutionId: inv.institution_id, user: { id: userId } }, 'invitation.accepted', 'invitation', inv.id);
   });
-  await withSystem((tx) => createSession(c, tx, userId, inv.institution_id, inv.role_id));
+  await withSystem(async (tx) => {
+    await createSession(c, tx, userId, inv.institution_id, inv.role_id);
+    await trustDevice(c, tx, userId);
+  });
   return c.json({ ok: true });
 });
 
@@ -219,7 +295,7 @@ authRoutes.get('/demo/accounts', async (c) => {
            coalesce(c.name, '') as class_name
          from memberships m
          join users u on u.id = m.user_id
-         join institutions i on i.id = m.institution_id and i.status = 'active'
+         join institutions i on i.id = m.institution_id and i.status = 'active' and i.is_demo
          join roles r on r.id = m.role_id
          left join staff st on st.user_id = u.id and st.institution_id = i.id
          left join students sd on sd.user_id = u.id and sd.institution_id = i.id
@@ -236,7 +312,7 @@ authRoutes.get('/demo/accounts', async (c) => {
       if (r.role_key === 'owner' && rows.some((o) => o.user_id === r.user_id && o.institution_id === r.institution_id && o.role_key === 'principal')) continue;
       inst.people.push({ userId: r.user_id, fullName: r.full_name, email: r.email, roleId: r.role_id, roleKey: r.role_key, roleName: r.role_name, dashboard: r.dashboard, title: r.title, className: r.class_name || null });
     }
-    const admins = (await tx.query<any>(`select id as "userId", full_name as "fullName", email from users where is_platform_admin order by full_name`)).rows;
+    const admins: { userId: string; fullName: string; email: string }[] = []; // platform console needs a real sign-in
     // Schools with real people first; peers that only exist for network benchmarks last.
     const list = [...institutions.values()].sort((a, b) => b.people.length - a.people.length || a.name.localeCompare(b.name));
     return { institutions: list, platformAdmins: admins };
@@ -256,7 +332,7 @@ authRoutes.post('/demo/login', async (c) => {
         await tx.query<any>(
           `select m.user_id, m.institution_id, m.role_id from memberships m join roles r on r.id = m.role_id join institutions i on i.id = m.institution_id
            join users u on u.id = m.user_id
-           where r.key = 'principal' and m.status = 'active' and i.status = 'active'
+           where r.key = 'principal' and m.status = 'active' and i.status = 'active' and i.is_demo
            order by (lower(u.email) = 'charles@eduos.test') desc,
              (select count(*) from memberships m2 where m2.institution_id = m.institution_id) desc, i.created_at limit 1`,
         )
@@ -266,17 +342,28 @@ authRoutes.post('/demo/login', async (c) => {
     }
     const user = (await tx.query<any>('select id, is_platform_admin from users where id = $1', [userId])).rows[0];
     if (!user) throw new HttpError(404, 'That person no longer exists');
-    if (!institutionId && !user.is_platform_admin) {
-      institutionId = (await tx.query<any>(`select institution_id from memberships where user_id = $1 and status = 'active' order by created_at limit 1`, [userId])).rows[0]?.institution_id;
+    if (!institutionId) {
+      institutionId = (
+        await tx.query<any>(
+          `select m.institution_id from memberships m join institutions i on i.id = m.institution_id where m.user_id = $1 and m.status = 'active' and i.is_demo order by m.created_at limit 1`,
+          [userId],
+        )
+      ).rows[0]?.institution_id;
     }
-    if (institutionId) {
-      const ok = (await tx.query(`select 1 from memberships where user_id = $1 and institution_id = $2 and status = 'active' and ($3::uuid is null or role_id = $3)`, [userId, institutionId, roleId ?? null])).rows.length;
-      if (!ok) throw new HttpError(403, 'That person does not hold this role in this institution');
-    }
+    // Password-free sign-in only ever reaches demo schools; real schools always need a real sign-in.
+    if (!institutionId) throw new HttpError(403, 'Only people in the demo schools can be explored without signing in');
+    const ok = (
+      await tx.query(
+        `select 1 from memberships m join institutions i on i.id = m.institution_id
+         where m.user_id = $1 and m.institution_id = $2 and m.status = 'active' and i.is_demo and ($3::uuid is null or m.role_id = $3)`,
+        [userId, institutionId, roleId ?? null],
+      )
+    ).rows.length;
+    if (!ok) throw new HttpError(403, 'Only people in the demo schools can be explored without signing in');
     const current = c.get('auth');
     if (current) await tx.query('delete from sessions where id = $1', [current.sessionId]);
-    await createSession(c, tx, userId!, institutionId ?? null, roleId ?? null);
-    if (institutionId) await audit(tx, { institutionId, user: { id: userId! } }, 'auth.demo_login', 'user', userId!);
+    await createSession(c, tx, userId!, institutionId, roleId ?? null, { demo: true });
+    await audit(tx, { institutionId, user: { id: userId! } }, 'auth.demo_login', 'user', userId!);
   });
   return c.json({ ok: true });
 });

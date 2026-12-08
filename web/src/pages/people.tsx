@@ -17,7 +17,7 @@ export function StaffPage() {
   const { can } = useAuth();
   const { data, error, loading, reload } = useApi<any[]>('/staff');
   const [adding, setAdding] = useState(false);
-  const [invite, setInvite] = useState<{ name: string; url: string } | null>(null);
+  const [invite, setInvite] = useState<InviteResult | null>(null);
   const [q, setQ] = useState('');
   const rows = (data ?? []).filter((s) => !q || `${s.fullName} ${s.staffNo} ${s.jobTitle}`.toLowerCase().includes(q.toLowerCase()));
   return (
@@ -58,7 +58,7 @@ export function StaffPage() {
                     <td className="td"><p>{s.jobTitle}</p><p className="text-xs text-ink-soft">{s.department ?? '—'}</p></td>
                     <td className="td text-ink-soft">{s.isTeaching ? <>{s.classTeacherOf ? <Badge tone="brand">Class teacher</Badge> : null} <span className="text-xs">{s.subjectAssignments} learning area{s.subjectAssignments === 1 ? '' : 's'}</span></> : <span className="text-xs">Non-teaching</span>}</td>
                     <td className="td">
-                      {s.hasAccount ? <Badge tone="ok">Active</Badge> : s.invitePending ? <Badge tone="warn">Invite pending</Badge> : can('users.invite') && s.email ? <ResendInvite staff={s} onInvite={setInvite} /> : <Badge>No account</Badge>}
+                      {s.hasAccount ? <Badge tone="ok">Active</Badge> : s.invitePending ? <Badge tone="warn">Invite pending</Badge> : can('users.invite') && s.email ? <ResendInvite staff={s} onInvite={(r) => { reload(); setInvite(r); }} /> : <Badge>No account</Badge>}
                     </td>
                     <td className="td text-xs text-ink-soft">{s.email ?? '—'}<br />{s.phone ?? ''}</td>
                   </tr>
@@ -68,41 +68,115 @@ export function StaffPage() {
           </div>
         )}
       </Card>
-      <AddStaffModal open={adding} onClose={() => setAdding(false)} onCreated={(name, url) => { reload(); if (url) setInvite({ name, url }); }} />
+      <AddStaffModal open={adding} onClose={() => setAdding(false)} onCreated={(r) => { reload(); if (r.url) setInvite(r); }} />
       <Modal open={!!invite} onClose={() => setInvite(null)} title="Invitation link ready">
-        {invite && <InviteLinkBody name={invite.name} url={invite.url} />}
+        {invite && <InviteLinkBody name={invite.name} url={invite.url!} emailed={invite.emailed} email={invite.email} />}
       </Modal>
     </div>
   );
 }
 
-function InviteLinkBody({ name, url }: { name: string; url: string }) {
+type InviteResult = { name: string; url: string | null; emailed?: boolean; email?: string };
+
+/** Staff roles the inviter chooses from. Each decides the dashboard and what the person can do. */
+const STAFF_ROLES: { key: string; name: string; what: string; leadership?: boolean }[] = [
+  { key: 'teacher', name: 'Teacher', what: 'Registers, marks, homework and their classes' },
+  { key: 'deputy', name: 'Deputy principal', what: 'Runs the school day: attendance, cover, discipline', leadership: true },
+  { key: 'principal', name: 'Principal / Head', what: 'Everything except billing and ownership', leadership: true },
+  { key: 'finance', name: 'Finance / Bursar', what: 'Fees, payments, expenses and payroll' },
+  { key: 'hr', name: 'HR officer', what: 'Staff records, leave and payroll' },
+  { key: 'registrar', name: 'Registrar / Admissions', what: 'Admissions, learner records and unit registration' },
+  { key: 'driver', name: 'Bus driver', what: 'Their route, pick-ups and drop-offs' },
+  { key: 'cook', name: 'Cook / Catering', what: 'Menus, meal counts and allergies' },
+  { key: 'security', name: 'Security / Gate', what: 'Gate log, visitors and pick-up checks' },
+  { key: 'nurse', name: 'School nurse', what: 'Sick bay visits and medical alerts' },
+  { key: 'librarian', name: 'Librarian', what: 'Books, loans and returns' },
+];
+
+/** Guess a sensible role from a job title, so "School Bus Driver" defaults to the driver role. */
+function roleFromTitle(title: string | null | undefined): string {
+  const t = (title ?? '').toLowerCase();
+  if (/driver|transport/.test(t)) return 'driver';
+  if (/cook|chef|catering|kitchen/.test(t)) return 'cook';
+  if (/security|guard|gate|watchman/.test(t)) return 'security';
+  if (/nurse|clinic|health/.test(t)) return 'nurse';
+  if (/librar/.test(t)) return 'librarian';
+  if (/bursar|account|finance|cashier/.test(t)) return 'finance';
+  if (/\bhr\b|human resource/.test(t)) return 'hr';
+  if (/registrar|admission|secretary/.test(t)) return 'registrar';
+  if (/deputy/.test(t)) return 'deputy';
+  return 'teacher';
+}
+
+/** Built-in staff roles plus any custom roles the school has made (visible to people who manage roles). */
+function RoleSelect({ value, onChange }: { value: string; onChange: (key: string) => void }) {
+  const { can } = useAuth();
+  const custom = useApi<any>(can('roles.manage') ? '/roles' : null);
+  const builtIn = new Set(STAFF_ROLES.map((r) => r.key).concat(['owner', 'parent', 'student']));
+  const extra = (custom.data?.roles ?? []).filter((r: any) => !builtIn.has(r.key));
+  const options = STAFF_ROLES.filter((r) => !r.leadership || can('roles.manage'));
+  const picked = STAFF_ROLES.find((r) => r.key === value);
+  return (
+    <Field label="Role" hint={picked ? picked.what : 'Custom role set up by your school'}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+        {extra.length > 0 && (
+          <optgroup label="Your school’s roles">
+            {extra.map((r: any) => <option key={r.key} value={r.key}>{r.name}</option>)}
+          </optgroup>
+        )}
+      </Select>
+    </Field>
+  );
+}
+
+function InviteLinkBody({ name, url, emailed, email }: { name: string; url: string; emailed?: boolean; email?: string }) {
   return (
     <div className="space-y-4">
-      <p className="text-sm text-ink-soft">Share this single-use link with <span className="font-medium text-ink">{name}</span>. It expires in 7 days.</p>
+      {emailed ? (
+        <Alert tone="ok" title="Invitation emailed">{name} will get an email{email ? ` at ${email}` : ''} with a link to join. They choose a password and confirm a 6-digit code.</Alert>
+      ) : (
+        <Alert tone="brand" title="Share this link">Email isn’t connected yet, so send this link to {name} by WhatsApp or SMS. They choose a password and confirm a 6-digit code.</Alert>
+      )}
+      <p className="text-sm text-ink-soft">Single-use link for <span className="font-medium text-ink">{name}</span>. It expires in 14 days.</p>
       <CopyField value={url} />
-      <Alert tone="brand">Automatic email and SMS delivery will be switched on once a messaging provider is connected. Until then, share the link through your usual channel.</Alert>
     </div>
   );
 }
 
-function ResendInvite({ staff, onInvite }: { staff: any; onInvite: (v: { name: string; url: string }) => void }) {
+function ResendInvite({ staff, onInvite }: { staff: any; onInvite: (v: InviteResult) => void }) {
+  const [open, setOpen] = useState(false);
+  const [roleKey, setRoleKey] = useState(() => roleFromTitle(staff.jobTitle));
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post<any>(`/staff/${staff.id}/invite`, { roleKey });
+      setOpen(false);
+      onInvite({ name: staff.fullName, url: r.inviteUrl, emailed: r.emailed, email: staff.email });
+    } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(false); }
+  };
   return (
-    <Button size="sm" variant="secondary" loading={busy} onClick={async () => {
-      setBusy(true);
-      try {
-        const r = await api.post<any>(`/staff/${staff.id}/invite`, { roleKey: 'teacher' });
-        onInvite({ name: staff.fullName, url: r.inviteUrl });
-      } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(false); }
-    }}>
-      <Mail className="h-3.5 w-3.5" /> Invite
-    </Button>
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        <Mail className="h-3.5 w-3.5" /> Invite
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Invite ${staff.fullName}`}>
+        <div className="space-y-4">
+          <p className="text-sm text-ink-soft">They’ll get a link at <span className="font-medium text-ink">{staff.email}</span> to set a password. The role decides their dashboard and what they can see.</p>
+          <RoleSelect value={roleKey} onChange={setRoleKey} />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button loading={busy} onClick={send}><Mail className="h-4 w-4" /> Send invitation</Button>
+          </div>
+        </div>
+      </Modal>
+    </>
   );
 }
 
-function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (name: string, url: string | null) => void }) {
+function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (r: InviteResult) => void }) {
   const empty = { fullName: '', email: '', phone: '', tscNo: '', jobTitle: 'Teacher', isTeaching: true, roleKey: 'teacher', invite: true, departmentId: '' };
   const [f, setF] = useState(empty);
   const [err, setErr] = useState<unknown>(null);
@@ -118,7 +192,7 @@ function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: (
       const r = await api.post<any>('/staff', { ...f, email: f.email || undefined, phone: f.phone || undefined, tscNo: f.tscNo || undefined, departmentId: f.departmentId || undefined, invite: f.invite && !!f.email });
       toast(`${f.fullName} added as ${r.staffNo}`);
       onClose();
-      onCreated(f.fullName, r.inviteUrl);
+      onCreated({ name: f.fullName, url: r.inviteUrl, emailed: r.emailed, email: f.email });
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   return (
@@ -129,7 +203,7 @@ function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Email" error={fe('email')} hint="Needed to invite them to sign in"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
           <Field label="Mobile" error={fe('phone')}><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="0712 345 678" inputMode="tel" /></Field>
-          <Field label="Job title" error={fe('jobTitle')}><Input value={f.jobTitle} onChange={(e) => setF({ ...f, jobTitle: e.target.value })} /></Field>
+          <Field label="Job title" error={fe('jobTitle')}><Input value={f.jobTitle} onChange={(e) => { const jobTitle = e.target.value; const roleKey = roleFromTitle(jobTitle); setF({ ...f, jobTitle, roleKey, isTeaching: roleKey === 'teacher' || roleKey === 'deputy' ? f.isTeaching : false }); }} /></Field>
           <Field label="TSC number (optional)"><Input value={f.tscNo} onChange={(e) => setF({ ...f, tscNo: e.target.value })} /></Field>
           <Field label="Department">
             <Select value={f.departmentId} onChange={(e) => setF({ ...f, departmentId: e.target.value })}>
@@ -137,19 +211,11 @@ function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: (
               {acad.data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </Select>
           </Field>
-          <Field label="Access role" hint="Controls what they can see and do">
-            <Select value={f.roleKey} onChange={(e) => setF({ ...f, roleKey: e.target.value })}>
-              <option value="teacher">Teacher</option>
-              {can('roles.manage') && <option value="deputy">Deputy principal</option>}
-              <option value="finance">Finance / Bursar</option>
-              <option value="hr">HR officer</option>
-              <option value="registrar">Registrar</option>
-            </Select>
-          </Field>
+          <RoleSelect value={f.roleKey} onChange={(roleKey) => setF({ ...f, roleKey })} />
         </div>
         <div className="rounded-lg border border-surface-line">
           <Checkbox label="Teaching staff" description="Can be allocated classes and learning areas" checked={f.isTeaching} onChange={(v) => setF({ ...f, isTeaching: v })} />
-          <Checkbox label="Create an invitation link" description="They set their own password; you share the link" checked={f.invite && !!f.email} disabled={!f.email} onChange={(v) => setF({ ...f, invite: v })} />
+          <Checkbox label="Invite them to sign in" description="We email a link; they set a password and confirm a 6-digit code" checked={f.invite && !!f.email} disabled={!f.email} onChange={(v) => setF({ ...f, invite: v })} />
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -638,6 +704,7 @@ export function StaffDetail() {
   const toast = useToast();
   const { data, error, reload } = useApi<any>(`/staff/${id}`);
   const [editing, setEditing] = useState(false);
+  const [invite, setInvite] = useState<InviteResult | null>(null);
   const summary = useMemo(() => {
     if (!data) return null;
     const a = data.attendance as any[];
@@ -664,6 +731,9 @@ export function StaffDetail() {
   return (
     <div>
       <button onClick={() => navigate(-1)} className="mb-3 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" /> Back</button>
+      <Modal open={!!invite} onClose={() => setInvite(null)} title="Invitation sent">
+        {invite?.url && <InviteLinkBody name={invite.name} url={invite.url} emailed={invite.emailed} email={invite.email} />}
+      </Modal>
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
           <Avatar name={data.fullName} size={56} />
@@ -683,6 +753,8 @@ export function StaffDetail() {
         <div className="flex flex-wrap gap-2">
           {data.phone && <a href={`tel:${data.phone}`}><Button variant="secondary"><Phone className="h-4 w-4" /> Call</Button></a>}
           {data.email && <a href={`mailto:${data.email}`}><Button variant="secondary"><Mail className="h-4 w-4" /> Email</Button></a>}
+          {can('payroll.manage') && <Link to={`/app/payroll?tab=people&staff=${data.id}`}><Button variant="secondary">Employment &amp; pay</Button></Link>}
+          {!data.userId && data.email && can('users.invite') && <ResendInvite staff={data} onInvite={(r) => { reload(); setInvite(r); }} />}
           {data.canEdit && <Button onClick={() => setEditing(true)}>Edit details</Button>}
         </div>
       </div>

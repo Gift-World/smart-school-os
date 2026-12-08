@@ -23,6 +23,8 @@ export interface Auth {
   roles: RoleRef[];
   activeRole: RoleRef | null;
   permissions: Set<string>;
+  /** Signed in through password-free demo mode: confined to demo schools. */
+  demo: boolean;
   /** Modules included in the institution's current plan (empty when no institution). */
   modules: Set<string>;
   locale: RequestLocale;
@@ -39,12 +41,12 @@ export function demoLoginEnabled() {
 
 export type Env = { Variables: { auth: Auth | null } };
 
-export async function createSession(c: Context, tx: Tx, userId: string, institutionId: string | null, roleId: string | null = null) {
+export async function createSession(c: Context, tx: Tx, userId: string, institutionId: string | null, roleId: string | null = null, opts: { demo?: boolean } = {}) {
   const token = newToken();
   await tx.query(
-    `insert into sessions (token_hash, user_id, institution_id, active_role_id, ip, user_agent, expires_at)
-     values ($1,$2,$3,$4,$5,$6, now() + interval '${SESSION_DAYS} days')`,
-    [sha256(token), userId, institutionId, roleId, c.req.header('x-forwarded-for') ?? null, c.req.header('user-agent')?.slice(0, 200) ?? null],
+    `insert into sessions (token_hash, user_id, institution_id, active_role_id, ip, user_agent, expires_at, is_demo)
+     values ($1,$2,$3,$4,$5,$6, now() + interval '${SESSION_DAYS} days', $7)`,
+    [sha256(token), userId, institutionId, roleId, c.req.header('x-forwarded-for') ?? null, c.req.header('user-agent')?.slice(0, 200) ?? null, !!opts.demo],
   );
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
@@ -68,11 +70,12 @@ export const loadAuth: MiddlewareHandler<Env> = async (c, next) => {
       // One round trip: session, user, the school's locale, this user's roles there and the plan's modules.
       const s = (
         await systemRead<any>(
-          `select s.id, s.institution_id, s.active_role_id, u.id as user_id, u.email, u.full_name, u.is_platform_admin,
+          `select s.id, s.institution_id, s.active_role_id, s.is_demo, u.id as user_id, u.email, u.full_name, u.is_platform_admin,
              i.country, i.timezone, i.currency, i.locale,
              coalesce((select json_agg(json_build_object('id', r.id, 'key', r.key, 'name', r.name, 'dashboard', r.dashboard, 'permissions', r.permissions))
                        from memberships m join roles r on r.id = m.role_id
-                       where m.user_id = u.id and m.institution_id = s.institution_id and m.status = 'active' and i.status = 'active'), '[]') as roles,
+                       where m.user_id = u.id and m.institution_id = s.institution_id and m.status = 'active' and i.status = 'active'
+                         and (not s.is_demo or i.is_demo)), '[]') as roles,
              coalesce((select p.modules from subscriptions sub join plans p on p.id = sub.plan_id
                        where sub.institution_id = s.institution_id and sub.status <> 'cancelled' order by sub.created_at desc limit 1), '{}') as modules
            from sessions s join users u on u.id = s.user_id
@@ -90,7 +93,9 @@ export const loadAuth: MiddlewareHandler<Env> = async (c, next) => {
       const strip = ({ permissions: _p, ...r }: RoleRef & { permissions: string[] }) => r;
       return {
         sessionId: s.id,
-        user: { id: s.user_id, email: s.email, fullName: s.full_name, isPlatformAdmin: s.is_platform_admin },
+        // A password-free demo session never gets platform-wide powers (it could see real schools).
+        user: { id: s.user_id, email: s.email, fullName: s.full_name, isPlatformAdmin: s.is_platform_admin && !s.is_demo },
+        demo: !!s.is_demo,
         institutionId: roles.length ? s.institution_id : null,
         roles: roles.map(strip),
         activeRole: activeRole ? strip(activeRole) : null,

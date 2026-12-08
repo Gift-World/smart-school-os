@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { DownloadSimple, Printer, PencilSimple, Paperclip, Trash, ChatText, LinkSimple } from '@phosphor-icons/react';
@@ -276,6 +277,7 @@ function NewAssessmentModal({ areas, defaults, periodId, onClose }: { areas: any
 // ───── Class summary
 function ClassSummary({ classes, periodId }: { classes: { id: string; name: string }[]; periodId: string }) {
   const [classId, setClassId] = useState(classes[0]?.id ?? '');
+  const [printing, setPrinting] = useState(false);
   const { data, error, loading, reload } = useApi<any>(classId ? `/assessments/summary?classId=${classId}&periodId=${periodId}` : null);
   if (!classes.length) return <Card><EmptyState title="No classes to summarise" /></Card>;
   const flagged = data?.learners.filter((l: any) => l.flagged).length ?? 0;
@@ -289,9 +291,11 @@ function ClassSummary({ classes, periodId }: { classes: { id: string; name: stri
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
           {classId && <a href={`/api/assessments/export?classId=${classId}&periodId=${periodId}`} download><Button variant="secondary" size="sm"><DownloadSimple className="h-4 w-4" /> KNEC SBA CSV</Button></a>}
+          {classId && <Button size="sm" onClick={() => setPrinting(true)}><Printer className="h-4 w-4" /> Print all report cards</Button>}
         </div>
       }
     >
+      {printing && data && <BulkReportCards classId={classId} className={data.class.name} periodId={periodId} onClose={() => setPrinting(false)} />}
       {error ? <div className="p-4"><ErrorState error={error} onRetry={reload} /></div> : loading || !data ? <div className="p-5"><Progress value={40} /></div> : data.learners.length === 0 ? <EmptyState title="No learners in this class" /> : (
         <>
           <div className="overflow-x-auto">
@@ -396,22 +400,10 @@ function NeedsAttention({ periodId }: { periodId: string }) {
 function RubricAndStrands({ subjects, onChanged }: { subjects: { id: string; name: string }[]; onChanged: () => void }) {
   const { data: rubrics, reload } = useApi<any[]>('/assessments/rubrics');
   const toast = useToast();
-  const [busy, setBusy] = useState(false);
   const [subjectId, setSubjectId] = useState(subjects[0]?.id ?? '');
   const { data: strands, reload: reloadStrands } = useApi<any[]>(subjectId ? `/assessments/strands?subjectId=${subjectId}` : null);
   const [newStrand, setNewStrand] = useState('');
   const [newSub, setNewSub] = useState<Record<string, string>>({});
-  const active = rubrics?.find((r) => r.isActive);
-
-  const activate = async (scale: string) => {
-    setBusy(true);
-    try {
-      await api.put('/assessments/rubrics/active', { scale });
-      toast('Rubric updated. Report cards now use this scale.');
-      reload();
-      onChanged();
-    } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(false); }
-  };
   const add = async (name: string, parentId?: string) => {
     if (name.trim().length < 2) return;
     try {
@@ -427,26 +419,7 @@ function RubricAndStrands({ subjects, onChanged }: { subjects: { id: string; nam
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="Performance levels" subtitle="The rubric used for new assessments and report cards">
-        {!rubrics ? <div className="p-5"><Progress value={30} /></div> : (
-          <div className="space-y-4 p-4 sm:p-5">
-            <div className="flex flex-wrap gap-2">
-              {rubrics.map((r) => <Button key={r.id} variant={r.isActive ? 'primary' : 'secondary'} size="sm" loading={busy && !r.isActive} onClick={() => !r.isActive && activate(r.scale)}>{r.name}</Button>)}
-            </div>
-            {active && (
-              <ul className="space-y-2">
-                {active.levels.map((l: Level) => (
-                  <li key={l.code} className="flex gap-3">
-                    <span className={clsx('flex h-8 w-11 shrink-0 items-center justify-center rounded-lg text-sm font-semibold', SOLID[l.band])}>{l.code}</span>
-                    <div><p className="text-sm font-medium">{l.label} <span className="text-xs font-normal text-ink-faint">· {l.points} pt{l.points > 1 ? 's' : ''} · tests ≥ {l.minPercent}%</span></p><p className="caption-5 text-ink-soft">{l.descriptor}</p></div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="caption-5 text-ink-faint">Switching scale keeps every recorded result; averages are rescaled for reports.</p>
-          </div>
-        )}
-      </Card>
+<RubricEditor rubrics={rubrics} onSaved={() => { reload(); onChanged(); }} />
       <Card title="Strands & sub-strands" action={<Select aria-label="Learning area" value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className="h-8 w-auto py-1 text-sm">{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}>
         <div className="space-y-3 p-4 sm:p-5">
           {!strands ? <Progress value={30} /> : strands.length === 0 ? <p className="body-6 text-ink-soft">No strands yet for this learning area.</p> : strands.map((s) => (
@@ -681,6 +654,284 @@ function PortfolioModal({ learner, subjectId, subjectName, onClose }: { learner:
 }
 
 // ═════════════ Report cards
+// ───── Rubric editor (managers): labels, descriptors, score cut-offs, live preview, scale switch
+function validateLevels(levels: Level[]): string | null {
+  for (const l of levels) {
+    if (l.label.trim().length < 2) return `Give ${l.code} a label`;
+    if (l.descriptor.trim().length < 2) return `Describe what ${l.code} looks like`;
+    if (!Number.isFinite(l.minPercent) || l.minPercent < 0 || l.minPercent > 100) return `${l.code}: the cut-off must be between 0 and 100%`;
+  }
+  for (let i = 1; i < levels.length; i++)
+    if (levels[i].minPercent >= levels[i - 1].minPercent) return `${levels[i].code} must start below ${levels[i - 1].code} (${levels[i - 1].minPercent}%)`;
+  if (levels.at(-1)!.minPercent !== 0) return 'The lowest level must start at 0% so every score has a level';
+  return null;
+}
+const levelFor = (levels: Level[], pct: number) => levels.find((l) => pct >= l.minPercent) ?? levels.at(-1)!;
+
+function RubricEditor({ rubrics, onSaved }: { rubrics: any[] | null; onSaved: () => void }) {
+  const toast = useToast();
+  const active = rubrics?.find((r) => r.isActive);
+  const [draft, setDraft] = useState<Level[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [score, setScore] = useState(62);
+  const [switchTo, setSwitchTo] = useState<any | null>(null);
+  useEffect(() => setDraft(null), [active?.id]);
+  if (!rubrics) return <Card title="Performance levels"><div className="p-5"><Progress value={30} /></div></Card>;
+  const levels: Level[] = draft ?? active?.levels ?? [];
+  const problem = draft ? validateLevels(draft) : null;
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(active?.levels);
+  const edit = (code: string, patch: Partial<Level>) => setDraft((draft ?? active.levels).map((l: Level) => (l.code === code ? { ...l, ...patch } : l)));
+  const save = async () => {
+    if (!draft || problem) return;
+    setBusy(true);
+    try {
+      await api.patch(`/assessments/rubrics/${active.id}`, { levels: draft.map(({ code, label, descriptor, minPercent }) => ({ code, label, descriptor, minPercent })) });
+      toast('Levels saved. Report cards and written tests use them from now on.');
+      setDraft(null);
+      onSaved();
+    } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(false); }
+  };
+  const activate = async () => {
+    setBusy(true);
+    try {
+      await api.put('/assessments/rubrics/active', { scale: switchTo.scale });
+      toast(`Now using the ${switchTo.name}`);
+      setSwitchTo(null);
+      onSaved();
+    } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(false); }
+  };
+  const preview = levels.length ? levelFor(levels, score) : null;
+  return (
+    <Card title="Performance levels" subtitle="The rubric used for new assessments and report cards">
+      <div className="space-y-5 p-4 sm:p-5">
+        <div>
+          <p className="caption-3 mb-2 text-ink-soft">Active scale</p>
+          <div className="flex flex-wrap gap-2">
+            {rubrics.map((r) => <Button key={r.id} variant={r.isActive ? 'primary' : 'secondary'} size="sm" onClick={() => !r.isActive && setSwitchTo(r)}>{r.isActive && <CheckCheck className="h-4 w-4" />}{r.name}</Button>)}
+          </div>
+        </div>
+
+        {/* Cut-off map: where each level starts on a 0–100% written test */}
+        <div>
+          <div className="flex h-3 overflow-hidden rounded-full" aria-hidden>
+            {[...levels].reverse().map((l, i, arr) => {
+              const next = arr[i + 1]?.minPercent ?? 100;
+              return <span key={l.code} className={clsx('h-full', SOLID[l.band].split(' ')[0], 'border-r border-white last:border-r-0')} style={{ width: `${Math.max(0, next - l.minPercent)}%` }} />;
+            })}
+          </div>
+          <div className="mt-1 flex justify-between text-[11px] text-ink-faint money"><span>0%</span><span>50%</span><span>100%</span></div>
+        </div>
+
+        <ul className="space-y-3">
+          {levels.map((l, idx) => (
+            <li key={l.code} className="rounded-2xl border border-surface-line p-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className={clsx('flex h-8 w-11 shrink-0 items-center justify-center rounded-lg text-sm font-semibold', SOLID[l.band])}>{l.code}</span>
+                <input aria-label={`${l.code} label`} className="input h-9 min-w-0 flex-1 py-1 text-sm font-medium" value={l.label} maxLength={60} onChange={(e) => edit(l.code, { label: e.target.value })} />
+                <label className="flex shrink-0 items-center gap-1 text-xs text-ink-soft">
+                  from
+                  <input aria-label={`${l.code} starts at percent`} type="number" min={0} max={100} disabled={idx === levels.length - 1}
+                    className="input money h-9 w-16 py-1 text-right text-sm disabled:bg-surface-sunken" value={l.minPercent}
+                    onChange={(e) => edit(l.code, { minPercent: e.target.value === '' ? NaN : Number(e.target.value) })} />%
+                </label>
+              </div>
+              <textarea aria-label={`${l.code} descriptor`} className="input mt-2 min-h-[52px] text-sm" value={l.descriptor} maxLength={400} onChange={(e) => edit(l.code, { descriptor: e.target.value })} />
+              <p className="caption-5 mt-1 text-ink-faint">{l.points} point{l.points > 1 ? 's' : ''} · band {l.band}</p>
+            </li>
+          ))}
+        </ul>
+
+        <div className="rounded-2xl bg-surface-sunken p-4">
+          <p className="caption-3 text-ink-soft">Try a score</p>
+          <div className="mt-2 flex min-w-0 items-center gap-3">
+            <input type="range" min={0} max={100} value={score} onChange={(e) => setScore(Number(e.target.value))} className="min-w-0 flex-1 accent-brand" aria-label="Test score in percent" />
+            <span className="money w-12 shrink-0 text-right text-sm font-semibold">{score}%</span>
+          </div>
+          {preview && (
+            <p className="mt-2 flex min-w-0 items-center gap-2 text-sm">
+              <span className={clsx('inline-flex h-7 min-w-[2.75rem] shrink-0 items-center justify-center rounded-lg px-1.5 text-xs font-semibold transition-colors duration-300', SOLID[preview.band])}>{preview.code}</span>
+              <span className="min-w-0"><span className="font-medium">{preview.label || preview.code}</span> <span className="text-ink-soft">· {preview.points} pt{preview.points > 1 ? 's' : ''}</span></span>
+            </p>
+          )}
+        </div>
+
+        {problem && <Alert tone="bad">{problem}</Alert>}
+        {dirty && (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" onClick={() => setDraft(null)}>Discard</Button>
+            <Button loading={busy} disabled={!!problem} onClick={save}>Save levels</Button>
+          </div>
+        )}
+        <p className="caption-5 text-ink-faint">Cut-offs turn written-test scores into levels. Changing them never rewrites results already recorded.</p>
+      </div>
+      <Modal open={!!switchTo} onClose={() => setSwitchTo(null)} title={`Switch to the ${switchTo?.name ?? ''}?`}>
+        <div className="space-y-4">
+          <Alert tone="warn" title="This changes how every report card reads">
+            <ul className="list-disc space-y-1 pl-5">
+              <li>New assessments are recorded on the {switchTo?.levels.length}-level scale.</li>
+              <li>Results already recorded are kept and rescaled for averages, so a learner’s level may read differently this term.</li>
+              <li>Teachers part-way through marking will see the new levels next time they open an assessment.</li>
+            </ul>
+          </Alert>
+          <p className="body-6 text-ink-soft">You can switch back at any time. The change is recorded in the audit log.</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setSwitchTo(null)}>Cancel</Button>
+            <Button loading={busy} onClick={activate}>Switch scale</Button>
+          </div>
+        </div>
+      </Modal>
+    </Card>
+  );
+}
+
+// ───── Bulk report cards: build a class's cards page by page, then print one learner per page
+const BULK_PRINT_CSS = `
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body * { visibility: hidden !important; }
+  #bulk-report-cards, #bulk-report-cards * { visibility: visible !important; }
+  #bulk-report-cards { position: absolute; left: 0; top: 0; width: 100%; background: white; }
+  #bulk-report-cards .rc-sheet { box-shadow: none !important; border: 0 !important; margin: 0 !important; max-width: none !important; break-after: page; page-break-after: always; }
+  #bulk-report-cards .rc-sheet:last-child { break-after: auto; page-break-after: auto; }
+  #bulk-report-cards section { break-inside: avoid; }
+  #bulk-report-cards * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}`;
+
+function BulkReportCards({ classId, className, periodId, onClose }: { classId: string; className: string; periodId: string; onClose: () => void }) {
+  const [onlyComplete, setOnlyComplete] = useState(false);
+  const [run, setRun] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; cards: any[]; total: number; done: number; error?: string }>({ status: 'idle', cards: [], total: 0, done: 0 });
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
+  }, [onClose]);
+  const build = async () => {
+    setRun({ status: 'loading', cards: [], total: 0, done: 0 });
+    const cards: any[] = [];
+    let offset: number | null = 0;
+    try {
+      while (offset != null) {
+        const r: any = await api.get(`/report-cards/class?classId=${classId}&periodId=${periodId}&offset=${offset}&limit=8&onlyComplete=${onlyComplete}`);
+        cards.push(...r.cards);
+        const done = r.nextOffset ?? r.total;
+        setRun({ status: 'loading', cards: [...cards], total: r.total, done });
+        offset = r.nextOffset;
+      }
+      setRun({ status: 'ready', cards, total: cards.length, done: cards.length });
+    } catch (e) {
+      setRun((x) => ({ ...x, status: 'error', error: (e as Error).message }));
+    }
+  };
+  const pct = run.total ? Math.round((100 * run.done) / run.total) : 0;
+  // Portal to <body>: escapes any transformed ancestor and keeps the print CSS simple.
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex flex-col bg-surface-sunken animate-fade" role="dialog" aria-modal="true" aria-label={`Report cards for ${className}`}>
+      <style>{BULK_PRINT_CSS}</style>
+      <div className="flex min-w-0 flex-wrap items-center gap-3 border-b border-surface-line bg-white px-4 py-3 print:hidden sm:px-6">
+        <button onClick={onClose} className="rounded-lg p-1.5 text-ink-soft hover:bg-surface-sunken" aria-label="Close"><ArrowLeft className="h-5 w-5" /></button>
+        <div className="min-w-0 flex-1">
+          <p className="title-3 truncate font-semibold">Report cards · {className}</p>
+          <p className="caption-5 text-ink-soft">{run.status === 'ready' ? `${run.cards.length} ready to print, one learner per A4 page` : 'Print the whole class in one go'}</p>
+        </div>
+        {run.status === 'ready' && run.cards.length > 0 && <Button onClick={() => window.print()}><Printer className="h-4 w-4" /> Print {run.cards.length}</Button>}
+      </div>
+      <div className="flex-1 overflow-auto px-4 py-6 sm:px-6">
+        {run.status === 'idle' && (
+          <div className="mx-auto max-w-md space-y-4 rounded-3xl bg-white p-6 shadow-card">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-soft text-brand"><Printer className="h-6 w-6" /></span>
+            <div>
+              <p className="heading-6">Print every report card</p>
+              <p className="body-6 mt-1 text-ink-soft">Each learner gets their own page with the school header, levels per learning area, attendance and remarks. Auto-drafted remarks print as they are, so review them first.</p>
+            </div>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-surface-line p-3">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand" checked={onlyComplete} onChange={(e) => setOnlyComplete(e.target.checked)} />
+              <span className="text-sm"><span className="block font-medium">Only learners with complete results</span><span className="caption-5 text-ink-soft">Skip anyone missing a result in any learning area this term.</span></span>
+            </label>
+            <Button className="w-full" onClick={build}>Prepare report cards</Button>
+          </div>
+        )}
+        {run.status === 'loading' && (
+          <div className="mx-auto max-w-md space-y-3 rounded-3xl bg-white p-6 shadow-card" aria-live="polite">
+            <p className="title-3 font-semibold">Preparing report cards…</p>
+            <Progress value={pct} />
+            <p className="caption-5 money text-ink-soft">{run.done} of {run.total || '…'} learners · {run.cards.length} card{run.cards.length === 1 ? '' : 's'} ready</p>
+          </div>
+        )}
+        {run.status === 'error' && <div className="mx-auto max-w-md"><Alert tone="bad" title="Could not prepare the report cards">{run.error}</Alert><Button className="mt-3" onClick={build}>Try again</Button></div>}
+        {run.status === 'ready' && run.cards.length === 0 && (
+          <div className="mx-auto max-w-md rounded-3xl bg-white"><EmptyState title="No report cards to print" description={onlyComplete ? 'No learner in this class has results in every learning area yet. Untick the filter to print them all.' : 'This class has no active learners.'} /></div>
+        )}
+        <div id="bulk-report-cards" className="mx-auto max-w-[210mm] space-y-6">
+          {run.cards.map((c) => <PrintableReportCard key={c.learner.id} data={c} />)}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function PrintableReportCard({ data }: { data: any }) {
+  const l = data.learner;
+  const att = data.attendance;
+  const showScores = data.areas.some((a: any) => a.scorePct != null);
+  return (
+    <article className="rc-sheet overflow-hidden rounded-2xl border border-surface-line bg-white shadow-card">
+      <header className="flex items-center gap-4 border-b-2 px-6 py-4" style={{ borderColor: data.school.primaryColor || '#101B2D' }}>
+        {data.school.logoUrl ? <img src={data.school.logoUrl} alt="" className="h-14 w-14 shrink-0 object-contain" /> : <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-navy text-lg font-semibold text-white">{data.school.name.split(' ').map((w: string) => w[0]).slice(0, 2).join('')}</span>}
+        <div className="min-w-0 flex-1">
+          <h2 className="heading-6 leading-tight">{data.school.name}</h2>
+          {data.school.motto && <p className="caption-4 italic text-ink-soft">“{data.school.motto}”</p>}
+          <p className="caption-5 text-ink-soft">{[data.school.region, data.school.phone, data.school.email].filter(Boolean).join(' · ')}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="eyebrow text-brand">Progress report</p>
+          <p className="text-sm font-semibold">{data.period.name}</p>
+        </div>
+      </header>
+      <div className="grid grid-cols-4 gap-3 border-b border-surface-line px-6 py-3 text-sm">
+        <Info label="Learner" value={`${l.firstName} ${l.lastName}`} />
+        <Info label="Class" value={l.className ?? '—'} />
+        <Info label="Admission no." value={l.admissionNo} />
+        <Info label="Attendance" value={att.rate != null ? `${att.rate}% (${att.present + att.late}/${att.total})` : '—'} />
+      </div>
+      <table className="w-full text-sm">
+        <thead className="border-b border-surface-line bg-surface-sunken/60">
+          <tr><th className="th">Learning area</th>{showScores && <th className="th text-right">Score</th>}<th className="th text-center">Level</th><th className="th">Comment</th></tr>
+        </thead>
+        <tbody className="divide-y divide-surface-line">
+          {data.areas.map((a: any) => (
+            <tr key={a.subjectId}>
+              <td className="td align-top"><p className="font-medium">{a.name}</p><p className="caption-5 text-ink-soft">{a.teacherName ?? ''}</p></td>
+              {showScores && <td className="td money text-right align-top">{a.scorePct != null ? `${a.scorePct}%` : '—'}</td>}
+              <td className="td text-center align-top"><LevelChip code={a.overall?.level} className="min-w-[2.75rem]" /></td>
+              <td className="td align-top text-xs text-ink-soft">{a.comment}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="flex flex-wrap items-center gap-3 border-t border-surface-line px-6 py-3 text-sm">
+        <span className="text-ink-soft">Overall</span>
+        <LevelChip code={data.overall?.level} className="min-w-[2.75rem]" />
+        <span className="font-medium">{data.overall?.levelLabel ?? 'Not yet assessed'}</span>
+        {data.meanScorePct != null && <span className="money ml-auto text-ink-soft">Mean score {data.meanScorePct}%</span>}
+      </div>
+      <section className="grid grid-cols-2 gap-4 border-t border-surface-line px-6 py-3">
+        <div><p className="caption-3 mb-1 text-ink-soft">Class teacher’s remark</p><p className="body-6">{data.remarks.classTeacher}</p></div>
+        <div><p className="caption-3 mb-1 text-ink-soft">Principal’s remark</p><p className="body-6">{data.remarks.principal}</p></div>
+      </section>
+      <section className="border-t border-surface-line px-6 py-2">
+        <p className="caption-5 text-ink-soft">{data.rubric.levels.map((lv: Level) => `${lv.code} ${lv.label}`).join(' · ')}</p>
+      </section>
+      <footer className="flex justify-between gap-2 border-t border-surface-line px-6 py-2 text-[11px] text-ink-faint">
+        <span>{data.period.name}: {fmtDate(data.period.startsOn, { day: 'numeric', month: 'short', year: 'numeric' })} to {fmtDate(data.period.endsOn, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+        <span>Signature & stamp ____________________</span>
+      </footer>
+    </article>
+  );
+}
+
 export function ReportCardPage() {
   const { studentId } = useParams();
   const { can } = useAuth();

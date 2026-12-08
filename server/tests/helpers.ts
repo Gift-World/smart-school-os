@@ -21,8 +21,16 @@ export class Client {
       headers: { 'content-type': 'application/json', ...(this.cookie ? { cookie: this.cookie } : {}), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const set = res.headers.get('set-cookie');
-    if (set?.startsWith('sso_session=')) this.cookie = set.split(';')[0];
+    // Keep a small cookie jar: the session and the trusted-device cookie.
+    for (const line of res.headers.getSetCookie?.() ?? []) {
+      const [pair] = line.split(';');
+      const [name, ...rest] = pair.split('=');
+      const value = rest.join('=');
+      const jar = new Map(this.cookie ? this.cookie.split('; ').map((kv) => [kv.split('=')[0], kv.slice(kv.indexOf('=') + 1)] as [string, string]) : []);
+      if (!value || /max-age=0/i.test(line)) jar.delete(name);
+      else jar.set(name, value);
+      this.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+    }
     const text = await res.text();
     let json: any = null;
     try {
@@ -45,4 +53,18 @@ export class Client {
 
 export async function idOf(sql: string, params: unknown[] = []) {
   return withSystem(async (tx) => (await tx.query<{ id: string }>(sql, params)).rows[0]?.id);
+}
+
+/** Email verification for sign-up (tests run with email simulated, so the code comes back on screen). */
+export async function signupVerification(c: Client, email: string) {
+  const r = await c.post('/api/auth/signup/send-code', { email });
+  if (r.status !== 200 || !r.body.devCode) throw new Error(`send-code failed: ${r.status} ${JSON.stringify(r.body)}`);
+  return { codeId: r.body.codeId, code: r.body.devCode };
+}
+
+/** Accept an invitation the way a new person does: emailed code, then a password. */
+export async function acceptInvite(c: Client, token: string, extra: Record<string, unknown>) {
+  const sent = await c.post(`/api/auth/invitations/${token}/send-code`, {});
+  if (sent.status !== 200) return sent;
+  return c.post(`/api/auth/invitations/${token}/accept`, { ...extra, verification: { codeId: sent.body.codeId, code: sent.body.devCode } });
 }

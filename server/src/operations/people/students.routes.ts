@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { requirePerm, tenant, audit, can, myStaffId, type Env, type TenantAuth } from '../../core/identity/context.js';
 import { body, query, HttpError, zDate, zPhone, zOptEmail, zUuid, isUniqueViolation } from '../../core/lib/http.js';
-import { createInvitation } from './invite.js';
+import { createInvitation, sendInvitationEmail } from './invite.js';
 import { localDate, addDays } from '../../core/lib/time.js';
 import type { Tx } from '../../core/db/client.js';
 
@@ -111,7 +111,8 @@ studentRoutes.post('/students', async (c) => {
       if (input.inviteGuardian && input.guardian.email) {
         const hasUser = (await tx.query<{ user_id: string | null }>('select user_id from guardians where id = $1', [guardian.id])).rows[0].user_id;
         if (!hasUser)
-          inviteUrl = await createInvitation(tx, { institutionId: auth.institutionId, invitedBy: auth.user.id, email: input.guardian.email, fullName: input.guardian.fullName, roleKey: 'parent', guardianId: guardian.id });
+          inviteUrl = await createInvitation(tx, { institutionId: auth.institutionId, invitedBy: auth.user.id, email: input.guardian.email, fullName: input.guardian.fullName, roleKey: 'parent', phone: input.guardian.phone, guardianId: guardian.id });
+          await sendInvitationEmail(tx, { to: input.guardian.email, fullName: input.guardian.fullName, url: inviteUrl!, roleKey: 'parent', invitedBy: auth.user.id });
       }
       await audit(tx, auth, 'student.registered', 'student', s.id, { admissionNo, classId: input.classId });
       return { id: s.id, admissionNo, inviteUrl };

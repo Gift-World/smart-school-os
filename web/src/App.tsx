@@ -200,10 +200,12 @@ export default function App() {
           <Route element={<RequirePerm perms={['admissions.manage']} />}>
             <Route path="admissions" element={<AdmissionsPage />} />
           </Route>
-          <Route element={<RequirePerm perms={['boarding.manage']} />}>
+          {/* House parents reach boarding through their duty; the API limits them to their own house. */}
+          <Route element={<RequirePerm perms={['boarding.manage', 'attendance.clock', 'gate.operate']} />}>
             <Route path="boarding" element={<BoardingPage />} />
           </Route>
-          <Route element={<RequirePerm perms={['inventory.manage']} />}>
+          {/* Any staff member can ask the store for supplies; managers get the full page. */}
+          <Route element={<RequirePerm perms={['inventory.manage', 'attendance.clock']} />}>
             <Route path="inventory" element={<InventoryPage />} />
           </Route>
           <Route element={<RequirePerm perms={['payroll.manage', 'attendance.clock']} />}>

@@ -6,7 +6,7 @@ import { localDate, addDays } from '../../core/lib/time.js';
 import type { Permission } from '../../core/authz/permissions.js';
 import type { Tx } from '../../core/db/client.js';
 import { queueMessage, smsMoney } from '../../core/messaging/outbox.js';
-import { BAL_CTE, confirmPayment, formatDocNo, paybillNumber, primaryGuardian, reserveNumbers, statement, studentBalance, tzName } from './ledger.js';
+import { BAL_CTE, confirmPayment, formatDocNo, nextDocNo, paybillNumber, primaryGuardian, reserveNumbers, statement, studentBalance, tzName } from './ledger.js';
 import { handleC2bConfirmation, handleStkCallback, mpesaMode, normalizeMpesaPhone, sendStkPush, settleDueSimulation } from './mpesa.js';
 import { insertRows, round2 } from './util.js';
 
@@ -368,13 +368,24 @@ async function learnerAccount(tx: Tx, studentId: string, opts: { staff: boolean 
   const payments = (
     await tx.query(
       `select p.id, p.method, p.channel, p.status, p.amount::float8 as amount, p.reference, p.receipt_no as "receiptNo", p.phone, p.failure_reason as "failureReason",
-         p.paid_at as "paidAt", p.created_at as "createdAt", u.full_name as "recordedBy"
+         p.paid_at as "paidAt", p.created_at as "createdAt", u.full_name as "recordedBy",
+         (select json_build_object('id', r.id, 'status', r.status, 'reasonCode', r.reason_code, 'reversalNo', r.reversal_no) from payment_reversals r
+           where r.payment_id = p.id and r.status <> 'rejected' limit 1) as reversal
        from payments p left join users u on u.id = p.recorded_by
-       where p.student_id = $1 ${opts.staff ? '' : `and (p.status = 'confirmed' or p.created_at > now() - interval '2 days')`}
+       where p.student_id = $1 ${opts.staff ? '' : `and (p.status in ('confirmed','reversed') or p.created_at > now() - interval '2 days')`}
        order by coalesce(p.paid_at, p.created_at) desc limit 100`,
       [studentId],
     )
   ).rows;
+  const refunds = opts.staff
+    ? (
+        await tx.query(
+          `select f.id, f.refund_no as "refundNo", f.amount::float8 as amount, f.method, f.reference, f.paid_to as "paidTo", f.reason, f.refunded_at as "refundedAt", u.full_name as "recordedBy"
+           from finance_refunds f left join users u on u.id = f.recorded_by where f.student_id = $1 order by f.refunded_at desc`,
+          [studentId],
+        )
+      ).rows
+    : [];
   return {
     learner: s,
     guardian: g ? { name: g.name, phone: g.phone, mpesaPhone: normalizeMpesaPhone(g.phone), smsOk: g.smsOk } : null,
@@ -382,6 +393,7 @@ async function learnerAccount(tx: Tx, studentId: string, opts: { staff: boolean 
     statement: rows,
     invoices,
     payments,
+    refunds,
   };
 }
 
@@ -400,7 +412,7 @@ financeRoutes.get('/finance/payments', async (c) => {
     z.object({
       q: z.string().trim().max(60).optional(),
       method: z.enum(['mpesa', 'bank', 'cash', 'cheque']).optional(),
-      status: z.enum(['pending', 'confirmed', 'failed', 'unmatched']).optional(),
+      status: z.enum(['pending', 'confirmed', 'failed', 'unmatched', 'reversed']).optional(),
       classId: zUuid.optional(),
       from: zDate.optional(),
       to: zDate.optional(),
@@ -452,7 +464,7 @@ const paymentSchema = z
 async function duplicateMessage(tx: Tx, reference: string) {
   const d = (
     await tx.query<any>(
-      `select p.receipt_no, p.status, ${learnerName} as name from payments p left join students s on s.id = p.student_id where upper(p.reference) = upper($1) limit 1`,
+      `select p.receipt_no, p.status, ${learnerName} as name from payments p left join students s on s.id = p.student_id where upper(p.reference) = upper($1) and p.status <> 'reversed' limit 1`,
       [reference],
     )
   ).rows[0];
@@ -519,7 +531,17 @@ financeRoutes.get('/finance/payments/:id', async (c) => {
     if (!isFinanceStaff(auth) && !(p.studentId && (await isGuardianOf(tx, auth, p.studentId)))) throw new HttpError(404, 'Payment not found');
     const school = await schoolName(tx, auth.institutionId);
     const balance = p.studentId ? (await studentBalance(tx, p.studentId)).balance : null;
-    return { ...p, methodLabel: METHOD_LABEL[p.method], school: school.name, balance };
+    const reversal = (await tx.query<any>(`${REVERSAL_SELECT} where r.payment_id = $1 and r.status <> 'rejected' limit 1`, [id])).rows[0] ?? null;
+    const staffView = isFinanceStaff(auth);
+    return {
+      ...p,
+      methodLabel: METHOD_LABEL[p.method],
+      school: school.name,
+      balance,
+      // Guardians see that a payment was reversed and why in plain words, never who asked.
+      reversal: reversal ? (staffView ? reversal : { status: reversal.status, reasonLabel: reversal.reasonLabel, reversalNo: reversal.reversalNo, decidedAt: reversal.decidedAt }) : null,
+      canReverse: can(auth, 'finance.manage') && p.status === 'confirmed' && !reversal,
+    };
   });
   return c.json(r);
 });
@@ -623,6 +645,229 @@ financeRoutes.post('/finance/unmatched/:id/assign', async (c) => {
     return { id, receiptNo, balance: (await studentBalance(tx, input.studentId)).balance };
   });
   return c.json(r);
+});
+
+// ───────────────────────── Reversals & refunds
+// A confirmed payment is never deleted. Reversing it records a reversal entry (REV-…) and marks the
+// payment 'reversed', so the statement shows both and every balance, summary and arrears list
+// (which count only confirmed payments) updates. A school may require a second approver.
+export const REVERSAL_REASONS = {
+  bounced_cheque: 'Bounced cheque',
+  wrong_learner: 'Paid to the wrong learner',
+  duplicate: 'Duplicate payment',
+  data_entry: 'Recording error',
+  other: 'Other',
+} as const;
+type ReasonCode = keyof typeof REVERSAL_REASONS;
+const REASON_LABEL_SQL = `case r.reason_code ${Object.entries(REVERSAL_REASONS).map(([k, v]) => `when '${k}' then '${v}'`).join(' ')} end`;
+const REVERSAL_SELECT = `select r.id, r.payment_id as "paymentId", r.reversal_no as "reversalNo", r.reason_code as "reasonCode", ${REASON_LABEL_SQL} as "reasonLabel",
+    r.reason, r.status, r.requested_at as "requestedAt", r.decided_at as "decidedAt", r.decision_note as "decisionNote",
+    r.requested_by as "requestedById", rq.full_name as "requestedBy", dc.full_name as "decidedBy",
+    r.reassign_to_student_id as "reassignToStudentId", (select rs.first_name || ' ' || rs.last_name from students rs where rs.id = r.reassign_to_student_id) as "reassignToName",
+    r.new_payment_id as "newPaymentId", (select np.receipt_no from payments np where np.id = r.new_payment_id) as "newReceiptNo"
+  from payment_reversals r left join users rq on rq.id = r.requested_by left join users dc on dc.id = r.decided_by`;
+
+async function financeSettings(tx: Tx) {
+  const r = (await tx.query<{ reversal_needs_approval: boolean }>(`select reversal_needs_approval from finance_settings limit 1`)).rows[0];
+  return { reversalNeedsApproval: !!r?.reversal_needs_approval };
+}
+
+financeRoutes.get('/finance/settings', async (c) => {
+  const auth = staff(c, ...VIEW);
+  return c.json(await tenant(auth, async (tx) => ({ ...(await financeSettings(tx)), canManage: can(auth, 'finance.manage') })));
+});
+
+financeRoutes.put('/finance/settings', async (c) => {
+  const auth = staff(c, 'finance.manage');
+  const input = await body(c, z.object({ reversalNeedsApproval: z.boolean() }));
+  return c.json(
+    await tenant(auth, async (tx) => {
+      await tx.query(
+        `insert into finance_settings (institution_id, reversal_needs_approval, updated_by) values ($1,$2,$3)
+         on conflict (institution_id) do update set reversal_needs_approval = excluded.reversal_needs_approval, updated_by = excluded.updated_by, updated_at = now()`,
+        [auth.institutionId, input.reversalNeedsApproval, auth.user.id],
+      );
+      await audit(tx, auth, 'finance.settings_updated', 'finance_settings', null, input);
+      return financeSettings(tx);
+    }),
+  );
+});
+
+/** Applies a pending reversal: marks the payment reversed and, for a wrong learner, re-records it for the right one. */
+async function applyReversal(tx: Tx, auth: TenantAuth, reversalId: string, decidedBy: string, note: string | null) {
+  const r = (await tx.query<any>(`select id, payment_id, reason_code, reason, reassign_to_student_id from payment_reversals where id = $1 and status = 'pending' for update`, [reversalId])).rows[0];
+  if (!r) throw new HttpError(409, 'This reversal has already been decided');
+  const p = (await tx.query<any>(`select id, status, student_id, method, amount::float8 as amount, reference, receipt_no, phone, payer_name, paid_at from payments where id = $1 for update`, [r.payment_id])).rows[0];
+  if (!p || p.status !== 'confirmed') throw new HttpError(409, 'Only a confirmed payment can be reversed');
+  const reversalNo = await nextDocNo(tx, auth.institutionId, 'reversal');
+  await tx.query(`update payments set status = 'reversed' where id = $1`, [p.id]);
+  await tx.query(`update payment_reversals set status = 'approved', reversal_no = $2, decided_by = $3, decided_at = now(), decision_note = $4 where id = $1`, [r.id, reversalNo, decidedBy, note]);
+  let newPayment: { id: string; receiptNo: string | null } | null = null;
+  if (r.reassign_to_student_id) {
+    const id = (
+      await tx.query<{ id: string }>(
+        `insert into payments (institution_id, student_id, method, channel, status, amount, reference, phone, payer_name, note, recorded_by, paid_at)
+         values ($1,$2,$3,'manual','pending',$4,$5,$6,$7,$8,$9,$10) returning id`,
+        [auth.institutionId, r.reassign_to_student_id, p.method, p.amount, p.reference, p.phone, p.payer_name, `Reassigned from ${p.receipt_no ?? 'an earlier payment'} (${reversalNo})`, decidedBy, p.paid_at],
+      )
+    ).rows[0].id;
+    const { receiptNo } = await confirmPayment(tx, auth.institutionId, id, { createdBy: decidedBy });
+    await tx.query(`update payment_reversals set new_payment_id = $2 where id = $1`, [r.id, id]);
+    newPayment = { id, receiptNo };
+  }
+  await audit(tx, auth, 'payment.reversed', 'payment', p.id, {
+    reversalId: r.id, reversalNo, reasonCode: r.reason_code, reason: r.reason, amount: p.amount, receiptNo: p.receipt_no,
+    reassignedTo: r.reassign_to_student_id, newPaymentId: newPayment?.id ?? null, approvedBy: decidedBy,
+  });
+  return { reversalNo, newPayment, studentId: p.student_id as string };
+}
+
+const reverseSchema = z
+  .object({
+    reasonCode: z.enum(Object.keys(REVERSAL_REASONS) as [ReasonCode, ...ReasonCode[]]),
+    reason: z.string().trim().min(3, 'Say briefly why this payment is reversed').max(500),
+    reassignToStudentId: zUuid.optional().nullable(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.reasonCode === 'wrong_learner' && !v.reassignToStudentId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['reassignToStudentId'], message: 'Choose the learner the money belongs to' });
+  });
+
+financeRoutes.post('/finance/payments/:id/reverse', async (c) => {
+  const auth = staff(c, 'finance.manage');
+  const id = zUuid.parse(c.req.param('id'));
+  const input = await body(c, reverseSchema);
+  const r = await tenant(auth, async (tx) => {
+    const p = (await tx.query<{ status: string; student_id: string | null }>(`select status, student_id from payments where id = $1 for update`, [id])).rows[0];
+    if (!p) throw new HttpError(404, 'Payment not found');
+    if (p.status === 'reversed') throw new HttpError(409, 'This payment is already reversed');
+    if (p.status !== 'confirmed') throw new HttpError(409, 'Only a confirmed payment can be reversed');
+    if ((await tx.query(`select 1 from payment_reversals where payment_id = $1 and status = 'pending'`, [id])).rows.length) throw new HttpError(409, 'A reversal for this payment is already waiting for approval');
+    if (input.reassignToStudentId) {
+      if (input.reassignToStudentId === p.student_id) throw new HttpError(422, 'Choose a different learner', { reassignToStudentId: ['This is the same learner'] });
+      if (!(await tx.query(`select 1 from students where id = $1`, [input.reassignToStudentId])).rows.length) throw new HttpError(422, 'Choose a learner', { reassignToStudentId: ['Not found'] });
+    }
+    const settings = await financeSettings(tx);
+    const reversalId = (
+      await tx.query<{ id: string }>(
+        `insert into payment_reversals (institution_id, payment_id, reason_code, reason, reassign_to_student_id, requested_by) values ($1,$2,$3,$4,$5,$6) returning id`,
+        [auth.institutionId, id, input.reasonCode, input.reason, input.reassignToStudentId ?? null, auth.user.id],
+      )
+    ).rows[0].id;
+    if (settings.reversalNeedsApproval) {
+      await audit(tx, auth, 'payment.reversal_requested', 'payment', id, { reversalId, reasonCode: input.reasonCode, reason: input.reason, reassignTo: input.reassignToStudentId ?? null });
+      return { id: reversalId, status: 'pending' as const, message: 'Sent for approval. A second finance manager must approve before the balance changes.' };
+    }
+    const done = await applyReversal(tx, auth, reversalId, auth.user.id, null);
+    return {
+      id: reversalId,
+      status: 'approved' as const,
+      reversalNo: done.reversalNo,
+      newPayment: done.newPayment,
+      balance: (await studentBalance(tx, done.studentId)).balance,
+      message: `Payment reversed (${done.reversalNo}).${done.newPayment ? ` Re-recorded for the right learner as ${done.newPayment.receiptNo}.` : ''}`,
+    };
+  });
+  return c.json(r, r.status === 'pending' ? 202 : 200);
+});
+
+financeRoutes.get('/finance/reversals', async (c) => {
+  const auth = staff(c, ...VIEW);
+  const q = query(c, z.object({ status: z.enum(['pending', 'approved', 'rejected']).optional() }));
+  return c.json(
+    await tenant(auth, async (tx) => {
+      const reversals = (
+        await tx.query<any>(
+          `select x.*, p.amount::float8 as amount, p.method, p.reference, p.receipt_no as "receiptNo", p.paid_at as "paidAt",
+             s.id as "studentId", s.first_name || ' ' || s.last_name as "studentName", s.admission_no as "admissionNo"
+           from (${REVERSAL_SELECT}) x join payments p on p.id = x."paymentId" left join students s on s.id = p.student_id
+           where ($1::text is null or x.status = $1) order by x.status = 'pending' desc, coalesce(x."decidedAt", x."requestedAt") desc limit 200`,
+          [q.status ?? null],
+        )
+      ).rows.map((r) => ({ ...r, canDecide: r.status === 'pending' && can(auth, 'finance.manage') && r.requestedById !== auth.user.id, isMine: r.requestedById === auth.user.id }));
+      const refunds = (
+        await tx.query(
+          `select f.id, f.refund_no as "refundNo", f.amount::float8 as amount, f.method, f.reference, f.paid_to as "paidTo", f.reason, f.refunded_at as "refundedAt",
+             s.id as "studentId", s.first_name || ' ' || s.last_name as "studentName", s.admission_no as "admissionNo", u.full_name as "recordedBy"
+           from finance_refunds f join students s on s.id = f.student_id left join users u on u.id = f.recorded_by order by f.refunded_at desc limit 100`,
+        )
+      ).rows;
+      return { reversals, refunds, settings: await financeSettings(tx), canManage: can(auth, 'finance.manage') };
+    }),
+  );
+});
+
+financeRoutes.post('/finance/reversals/:id/approve', async (c) => {
+  const auth = staff(c, 'finance.manage');
+  const id = zUuid.parse(c.req.param('id'));
+  const input = await body(c, z.object({ note: z.string().trim().max(300).optional() }));
+  const r = await tenant(auth, async (tx) => {
+    const rv = (await tx.query<{ requested_by: string | null; status: string }>(`select requested_by, status from payment_reversals where id = $1`, [id])).rows[0];
+    if (!rv) throw new HttpError(404, 'Reversal not found');
+    if (rv.status !== 'pending') throw new HttpError(409, 'This reversal has already been decided');
+    if (rv.requested_by === auth.user.id) throw forbidden('A second finance manager must approve a reversal you requested');
+    const done = await applyReversal(tx, auth, id, auth.user.id, input.note || null);
+    return { id, status: 'approved', reversalNo: done.reversalNo, newPayment: done.newPayment, balance: (await studentBalance(tx, done.studentId)).balance };
+  });
+  return c.json(r);
+});
+
+/** Reject (another manager) or withdraw (the requester) a pending reversal. The payment stays as it was. */
+financeRoutes.post('/finance/reversals/:id/reject', async (c) => {
+  const auth = staff(c, 'finance.manage');
+  const id = zUuid.parse(c.req.param('id'));
+  const input = await body(c, z.object({ note: z.string().trim().max(300).optional() }));
+  await tenant(auth, async (tx) => {
+    const rv = (await tx.query<{ payment_id: string; requested_by: string | null }>(`update payment_reversals set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = $3 where id = $1 and status = 'pending' returning payment_id, requested_by`, [id, auth.user.id, input.note || null])).rows[0];
+    if (!rv) throw new HttpError(409, 'This reversal is not waiting for a decision');
+    await audit(tx, auth, rv.requested_by === auth.user.id ? 'payment.reversal_withdrawn' : 'payment.reversal_rejected', 'payment', rv.payment_id, { reversalId: id, note: input.note ?? null });
+  });
+  return c.json({ ok: true });
+});
+
+const refundSchema = z
+  .object({
+    amount: zMoney,
+    method: z.enum(['cash', 'bank', 'cheque', 'mpesa']),
+    reference: zOptText(40),
+    paidTo: zOptText(120),
+    reason: z.string().trim().min(3, 'Say briefly why the credit is refunded').max(500),
+    refundedOn: zOptDate,
+  })
+  .superRefine((v, ctx) => {
+    if (v.method !== 'cash' && !v.reference) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['reference'], message: 'Enter the transaction, cheque or slip reference' });
+  });
+
+/** Refund of a learner's credit balance: an outgoing movement that brings the credit back towards zero. */
+financeRoutes.post('/finance/learners/:id/refunds', async (c) => {
+  const auth = staff(c, 'finance.manage');
+  const studentId = zUuid.parse(c.req.param('id'));
+  const input = await body(c, refundSchema);
+  if (input.refundedOn && input.refundedOn > localDate()) throw new HttpError(422, 'The refund date cannot be in the future', { refundedOn: ['In the future'] });
+  const r = await tenant(auth, async (tx) => {
+    if (!(await tx.query(`select 1 from students where id = $1 for update`, [studentId])).rows.length) throw new HttpError(404, 'Learner not found');
+    const bal = await studentBalance(tx, studentId);
+    const credit = round2(-bal.balance);
+    if (credit <= 0) throw new HttpError(409, 'This learner has no credit balance to refund');
+    if (input.amount > credit + 0.001) throw new HttpError(422, `The refund cannot be more than the credit of ${credit.toLocaleString('en-KE')}`, { amount: ['More than the credit balance'] });
+    const refundNo = await nextDocNo(tx, auth.institutionId, 'refund');
+    const at = paidAtFor(input.refundedOn);
+    const params: unknown[] = [auth.institutionId, studentId, refundNo, input.amount, input.method, input.reference ?? null, input.paidTo ?? null, input.reason, auth.user.id];
+    let atSql = at.sql;
+    if (at.param) {
+      params.push(at.param);
+      atSql = at.sql.replace('$P', `$${params.length}`);
+    }
+    const id = (
+      await tx.query<{ id: string }>(
+        `insert into finance_refunds (institution_id, student_id, refund_no, amount, method, reference, paid_to, reason, recorded_by, refunded_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9, ${atSql}) returning id`,
+        params,
+      )
+    ).rows[0].id;
+    await audit(tx, auth, 'refund.recorded', 'student', studentId, { refundId: id, refundNo, amount: input.amount, method: input.method, reference: input.reference ?? null });
+    return { id, refundNo, balance: (await studentBalance(tx, studentId)).balance };
+  });
+  return c.json(r, 201);
 });
 
 // ───────────────────────── Expenses
@@ -745,7 +990,10 @@ financeRoutes.get('/finance/summary', async (c) => {
     ),
     one(
       `select count(*) filter (where status = 'unmatched')::int as unmatched, coalesce(sum(amount) filter (where status = 'unmatched'), 0)::float8 as "unmatchedAmount",
-         count(*) filter (where status = 'pending' and created_at > now() - interval '1 hour')::int as "pendingStk"
+         count(*) filter (where status = 'pending' and created_at > now() - interval '1 hour')::int as "pendingStk",
+         count(*) filter (where status = 'reversed')::int as reversed, coalesce(sum(amount) filter (where status = 'reversed'), 0)::float8 as "reversedAmount",
+         (select count(*) from payment_reversals where status = 'pending')::int as "pendingReversals",
+         (select coalesce(sum(amount), 0) from finance_refunds)::float8 as refunded
        from payments`,
     ),
     one(`select p.name, y.name as year from academic_periods p join academic_years y on y.id = p.academic_year_id where p.is_current limit 1`),

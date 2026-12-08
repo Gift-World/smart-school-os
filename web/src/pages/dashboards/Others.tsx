@@ -11,6 +11,8 @@ import { useTerms } from '../../lib/terms';
 import { firstNameOf } from '../../lib/format';
 import { useChildDay, TodayLessons, TodayMenu, RecentResults, TellTheSchool, SchoolContacts, SafetyAndConsent, RecentAlerts, KidHome, ParentNotesCard, AssessmentsToFinishCard } from './Portal';
 import { CampusDutyCards, ParentCampusCard } from '../campus';
+import { BoardingDutyCard, ParentBoardingCard } from '../boarding';
+import { MyPayslipsCard } from '../payroll';
 import { ReportCardView } from '../assessments';
 import { fmtMoney, fmtMoneyShort } from '../../lib/format';
 import { api } from '../../lib/api';
@@ -100,11 +102,13 @@ export function TeacherDashboard() {
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{greeting()}, {firstNameOf(me?.user?.fullName)}</h1>
       </div>
       <ClockCard />
+      <BoardingDutyCard />
       <TodayTimetableCard />
       <TeacherHomeworkCard />
       <ParentNotesCard />
       <AssessmentsToFinishCard />
       <MyCalendarCard />
+      <MyPayslipsCard />
       {pending.length > 0 && (
         <Alert tone="warn" title={`${t.register[0].toUpperCase() + t.register.slice(1)} due for ${pending.map((c: any) => c.name).join(', ')}`}>
           {`Take your ${t.klass} ${t.register} so ${t.guardian}s of absent ${t.learners} can be informed.`}{' '}
@@ -221,8 +225,10 @@ export function StaffDashboard() {
       </div>
       <ClockCard />
       <CampusDutyCards />
+      <BoardingDutyCard />
       {can('finance.view') && <FeeSummaryCard />}
       <MyCalendarCard />
+      <MyPayslipsCard />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Announcements">{ann.data ? <AnnouncementList items={ann.data.slice(0, 6)} /> : <Spinner />}</Card>
         <Card title="Your tools">
@@ -311,6 +317,7 @@ export function StudentDashboard() {
       <LearnerToday studentId={s.id} />
       <MyHomeworkCard studentId={s.id} />
       <ParentCampusCard studentId={s.id} />
+      <ParentBoardingCard studentId={s.id} />
       <Card title="Last 10 school days"><div className="p-5"><AttendanceStrip recent={data.recent} /></div></Card>
       <Card title="My subjects">
         <ul className="divide-y divide-surface-line">
@@ -384,6 +391,7 @@ function ChildSections({ c, announcements }: { c: any; announcements: any[] }) {
       {day.data ? <TodayLessons day={day.data} /> : day.error ? null : <Skeleton className="h-32" />}
       <MyHomeworkCard studentId={c.id} />
       <ParentCampusCard studentId={c.id} />
+      <ParentBoardingCard studentId={c.id} />
       <div className="grid grid-cols-3 gap-3">
         {[
           ['Attendance', c.attendance.rate == null ? '—' : `${c.attendance.rate}%`],
