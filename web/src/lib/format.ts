@@ -10,6 +10,11 @@ export function setDisplayLocale(l: { locale?: string; timezone?: string; curren
 export const schoolToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: display.timeZone }).format(new Date());
 
 export const fmtMoney = (n: number) => new Intl.NumberFormat(display.locale, { style: 'currency', currency: display.currency, maximumFractionDigits: 0 }).format(n);
+/** Short money for tight spaces: "Ksh 5.37M", "Ksh 478K"; small amounts stay exact. */
+export const fmtMoneyShort = (n: number) =>
+  Math.abs(n) < 100_000
+    ? fmtMoney(n)
+    : new Intl.NumberFormat(display.locale, { style: 'currency', currency: display.currency, notation: 'compact', maximumFractionDigits: Math.abs(n) >= 10_000_000 ? 1 : 2 }).format(n);
 
 export const fmtDate = (d: string | Date, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) =>
   new Intl.DateTimeFormat(display.locale, { timeZone: display.timeZone, ...opts }).format(typeof d === 'string' && d.length === 10 ? new Date(d + 'T12:00:00Z') : new Date(d));

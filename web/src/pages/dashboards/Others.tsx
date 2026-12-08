@@ -12,7 +12,7 @@ import { firstNameOf } from '../../lib/format';
 import { useChildDay, TodayLessons, TodayMenu, RecentResults, TellTheSchool, SchoolContacts, SafetyAndConsent, RecentAlerts, KidHome, ParentNotesCard, AssessmentsToFinishCard } from './Portal';
 import { CampusDutyCards, ParentCampusCard } from '../campus';
 import { ReportCardView } from '../assessments';
-import { fmtMoney } from '../../lib/format';
+import { fmtMoney, fmtMoneyShort } from '../../lib/format';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtLongDate, fmtTime, greeting, timeAgo } from '../../lib/format';
@@ -177,17 +177,20 @@ export function FeeSummaryCard({ compact }: { compact?: boolean }) {
   if (error) return null; // not in plan or no permission: stay quiet
   if (!data) return <Card title="Fee collection"><div className="p-5"><Skeleton className="h-20" /></div></Card>;
   const rate = data.collectionRate ?? 0;
+  // Narrow card: short figures ("Ksh 5.37M") with the exact amount on hover.
+  const money = (n: number) => (compact ? <span title={fmtMoney(n)}>{fmtMoneyShort(n)}</span> : fmtMoney(n));
   return (
-    <Card title="Fee collection" subtitle={data.term ? `${data.term} · ${data.learnersOwing} learners still owe` : undefined} action={<Link to="/app/finance" className="text-xs font-medium text-brand">Finance →</Link>}>
-      <div className="grid grid-cols-2 gap-4 border-b border-surface-line p-5 sm:grid-cols-4">
-        <div><p className="text-xs text-ink-soft">Collected</p><p className="text-lg font-semibold">{fmtMoney(data.collected)}</p></div>
-        <div><p className="text-xs text-ink-soft">Outstanding</p><p className="text-lg font-semibold text-bad">{fmtMoney(data.outstanding)}</p></div>
-        <div><p className="text-xs text-ink-soft">Today</p><p className="text-lg font-semibold">{fmtMoney(data.collectedToday)}</p><p className="text-xs text-ink-faint">{data.paymentsToday} payment{data.paymentsToday === 1 ? '' : 's'}</p></div>
-        <div><p className="text-xs text-ink-soft">Collection rate</p><p className="text-lg font-semibold">{rate}%</p><Progress value={rate} tone={rate >= 80 ? 'ok' : rate >= 60 ? 'warn' : 'bad'} /></div>
+    <Card title="Fee collection" subtitle={data.term ? `${data.term} · ${data.learnersOwing} learners still owe` : undefined} action={<Link to="/app/finance" className="whitespace-nowrap text-xs font-medium text-brand">Finance →</Link>}>
+      {/* Two columns in narrow cards (e.g. beside the calendar); four only when there is room. */}
+      <div className={clsx('grid grid-cols-2 gap-x-4 gap-y-5 border-b border-surface-line p-5', !compact && 'md:grid-cols-4')}>
+        <div><p className="text-xs text-ink-soft">Collected</p><p className="money mt-0.5 whitespace-nowrap text-lg font-semibold">{money(data.collected)}</p></div>
+        <div><p className="text-xs text-ink-soft">Outstanding</p><p className="money mt-0.5 whitespace-nowrap text-lg font-semibold text-bad">{money(data.outstanding)}</p></div>
+        <div><p className="text-xs text-ink-soft">Today</p><p className="money mt-0.5 whitespace-nowrap text-lg font-semibold">{money(data.collectedToday)}</p><p className="text-xs text-ink-faint">{data.paymentsToday} payment{data.paymentsToday === 1 ? '' : 's'}</p></div>
+        <div><p className="text-xs text-ink-soft">Collection rate</p><p className="money mt-0.5 text-lg font-semibold">{rate}%</p><Progress value={rate} tone={rate >= 80 ? 'ok' : rate >= 60 ? 'warn' : 'bad'} /></div>
       </div>
       {data.unmatched > 0 && (
         <Link to="/app/finance?tab=unmatched" className="flex items-center justify-between border-b border-surface-line bg-amber-50 px-5 py-2.5 text-sm text-amber-800 hover:bg-amber-100">
-          <span>{data.unmatched} M-Pesa payment{data.unmatched > 1 ? 's' : ''} ({fmtMoney(data.unmatchedAmount)}) need matching to a learner</span><span className="font-medium">Match →</span>
+          <span className="min-w-0">{data.unmatched} M-Pesa payment{data.unmatched > 1 ? 's' : ''} ({fmtMoney(data.unmatchedAmount)}) need matching to a learner</span><span className="shrink-0 whitespace-nowrap pl-3 font-medium">Match →</span>
         </Link>
       )}
       {!compact && data.arrears.length > 0 && (

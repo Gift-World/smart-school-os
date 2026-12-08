@@ -12,6 +12,12 @@
   .grid > * {
     min-width: 0;
   }
+  /* Money and big figures: aligned digits, and they wrap instead of overlapping a neighbour. */
+  .money {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
+  }
   /* Safety net: floating buttons and toasts must never make a phone page scroll sideways. */
   html,
   body {
