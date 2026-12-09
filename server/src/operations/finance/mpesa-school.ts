@@ -216,15 +216,23 @@ export async function schoolOAuth(cfg: SchoolDaraja, fresh = false): Promise<str
 export async function registerC2bUrls(cfg: SchoolDaraja, urls: { confirmation: string; validation: string }) {
   const token = await schoolOAuth(cfg);
   const shortCode = cfg.type === 'till' && cfg.storeNumber ? cfg.storeNumber : cfg.shortcode;
-  const { status, data } = await darajaJson(`${darajaHost(cfg.environment)}/mpesa/c2b/v2/registerurl`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    // 'Completed': if our validation URL cannot be reached, M-Pesa completes the payment anyway.
-    body: JSON.stringify({ ShortCode: shortCode, ResponseType: 'Completed', ConfirmationURL: urls.confirmation, ValidationURL: urls.validation }),
+  const call = (version: 'v1' | 'v2') =>
+    darajaJson(`${darajaHost(cfg.environment)}/mpesa/c2b/${version}/registerurl`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      // 'Completed': if our validation URL cannot be reached, M-Pesa completes the payment anyway.
+      body: JSON.stringify({ ShortCode: shortCode, ResponseType: 'Completed', ConfirmationURL: urls.confirmation, ValidationURL: urls.validation }),
+    });
+  const read = ({ status, data }: { status: number; data: any }) => ({
+    ok: String(data?.ResponseCode ?? '') === '0' || /success/i.test(String(data?.ResponseDescription ?? '')),
+    message: String(data?.ResponseDescription ?? data?.errorMessage ?? (status ? `HTTP ${status}` : 'No answer from Safaricom')).slice(0, 300),
   });
-  const ok = String(data?.ResponseCode ?? '') === '0' || /success/i.test(String(data?.ResponseDescription ?? ''));
-  const message = String(data?.ResponseDescription ?? data?.errorMessage ?? (status ? `HTTP ${status}` : 'No answer from Safaricom')).slice(0, 300);
-  return { ok, message };
+  const v2 = read(await call('v2'));
+  if (v2.ok) return v2;
+  // The Daraja sandbox's v2 service is often down ("Service is currently unreachable");
+  // the older v1 service registers the same URLs, so try it before giving up.
+  const v1 = read(await call('v1'));
+  return v1.ok ? v1 : { ok: false, message: v1.message || v2.message };
 }
 
 /**
