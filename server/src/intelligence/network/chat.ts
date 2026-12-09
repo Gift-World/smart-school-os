@@ -1,5 +1,5 @@
 /**
- * EduOS Network chat: direct and group conversations between staff of different schools.
+ * Owlbrain Network chat: direct and group conversations between staff of different schools.
  *
  *   - Only people who opted in (network_people.open_to_chat) can be messaged.
  *   - Schools that are connected chat straight away; otherwise the first message is a
@@ -186,7 +186,7 @@ export function registerChatRoutes(r: Hono<Env>) {
     const result = await tenant(auth, async (tx) => {
       await requireListed(tx, auth);
       if (input.kind === 'direct') {
-        if (input.to.institutionId === auth.institutionId) throw new HttpError(422, 'Network chat is for talking with other schools. Use EduOS messages for colleagues.');
+        if (input.to.institutionId === auth.institutionId) throw new HttpError(422, 'Network chat is for talking with other schools. Use Owlbrain messages for colleagues.');
         if (!(await contactable(tx, input.to))) throw notFound('Person');
         const existing = (
           await tx.query<{ id: string }>(

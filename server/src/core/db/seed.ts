@@ -2,7 +2,7 @@
  * Development seed. Creates fully populated, isolated sample institutions with realistic
  * Kenyan data (Mwangaza Comprehensive plus one school of every other type: primary, CBE
  * senior, 8-4-4 secondary, TVET and university), the minimal Lakeview isolation tenant,
- * a handful of smaller EduOS Network peer schools, and Charles, the overall admin who is
+ * a handful of smaller Owlbrain Network peer schools, and Charles, the overall admin who is
  * Owner and Principal in every sample institution (Principal only in Mwangaza).
  * Demo sign-in accounts and their shared development password are documented
  * in README.md ("Demo accounts"). These are test-only values.
@@ -790,7 +790,7 @@ export async function seedDemo() {
       }
     }
 
-    // ══════════════ EduOS Network ══════════════
+    // ══════════════ Owlbrain Network ══════════════
     // Mwangaza opts in; Lakeview stays private (the default). A handful of smaller peer
     // schools share anonymised aggregates so benchmarks clear the k-anonymity threshold.
     await tx.query(

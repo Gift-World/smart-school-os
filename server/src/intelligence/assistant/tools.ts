@@ -3,7 +3,7 @@ import type { Permission } from '../../core/authz/permissions.js';
 import type { Source } from './types.js';
 
 /**
- * Data tools. Each one is a whitelisted, read-only EduOS endpoint called through the app
+ * Data tools. Each one is a whitelisted, read-only Owlbrain endpoint called through the app
  * itself with the signed-in user's own session cookie, so the endpoint's permission
  * checks, plan modules and Postgres row-level security apply exactly as they do on the page.
  * The assistant never reads data in system context.
@@ -143,6 +143,12 @@ export const TOOLS = {
     path: () => '/api/finance/my/children',
     source: () => 'Fees · my children',
   },
+  my_homework: {
+    description: "Homework for the signed-in parent's own children (or the signed-in learner): items set in the last 4 weeks with due date, status (not_started, missing = overdue, submitted, returned) and counts.",
+    perms: ['children.view', 'self.view'],
+    path: () => '/api/homework/mine',
+    source: () => 'Homework · my children',
+  },
   leave_requests: {
     description: 'Staff leave requests (default pending), with the balance each would leave.',
     params: { status: { type: 'string', description: 'pending | approved | declined | all', enum: ['pending', 'approved', 'declined', 'all'] } },
@@ -202,7 +208,7 @@ export const MODEL_TOOLS: ToolName[] = TOOL_NAMES.filter((n) => n !== 'sms_previ
 export type ToolResult<T = any> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
 let appPromise: Promise<{ request: (path: string, init: RequestInit) => Response | Promise<Response> }> | null = null;
-/** The EduOS app, created lazily (importing it at module load would be circular). */
+/** The Owlbrain app, created lazily (importing it at module load would be circular). */
 function internalApp() {
   appPromise ??= import('../../app.js').then((m) => m.createApp());
   return appPromise;

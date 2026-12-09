@@ -56,7 +56,7 @@ export function Tilt({ children, className, max = 5 }: { children: ReactNode; cl
   );
 }
 
-export function Laptop({ children, className, url = 'EduOS · Mwangaza Comprehensive' }: { children: ReactNode; className?: string; url?: string }) {
+export function Laptop({ children, className, url = 'Owlbrain · Mwangaza Comprehensive' }: { children: ReactNode; className?: string; url?: string }) {
   return (
     <figure className={clsx('relative', className)}>
       <div className="rounded-[20px] bg-navy-800 p-2 shadow-pop ring-1 ring-white/10">

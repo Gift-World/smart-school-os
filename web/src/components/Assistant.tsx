@@ -10,7 +10,7 @@ import { AssistantPanel } from './assistant/Panel';
 import type { ChatMsg } from './assistant/types';
 
 /**
- * EduOS AI assistant: floating launcher + chat panel (Ctrl/⌘+J). Mounted once in
+ * Owlbrain AI assistant: floating launcher + chat panel (Ctrl/⌘+J). Mounted once in
  * AppShell and PortalShell. Conversation and open state live in sessionStorage, so the
  * panel stays open when it navigates to a page, and history is kept for the session.
  */
@@ -72,17 +72,17 @@ export function Assistant() {
       {state.open && <AssistantPanel messages={state.messages} setMessages={setMessages} onClose={() => setOpen(false)} />}
       <button
         onClick={() => setOpen((o) => !o)}
-        aria-label={state.open ? 'Close the EduOS assistant' : 'Open the EduOS assistant'}
+        aria-label={state.open ? 'Close the Owlbrain assistant' : 'Open the Owlbrain assistant'}
         aria-expanded={state.open}
-        title="EduOS assistant (Ctrl+J)"
+        title="Owlbrain assistant (Ctrl+J)"
         className={clsx(
-          'fixed right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-navy pl-4 pr-5 text-white shadow-pop transition duration-300 ease-out hover:-translate-y-0.5 hover:bg-navy-800 sm:right-6',
+          'fixed right-4 z-40 flex h-14 w-14 items-center justify-center gap-2 rounded-full bg-navy text-white sm:w-auto sm:justify-start sm:pl-4 sm:pr-5 shadow-pop transition duration-300 ease-out hover:-translate-y-0.5 hover:bg-navy-800 sm:right-6',
           state.open && 'hidden sm:flex',
         )}
         style={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--assistant-offset, 1rem))' }}
       >
         <Sparkles className="h-5 w-5 text-sky" weight="fill" />
-        <span className="text-sm font-semibold">{state.open ? t('ai.close') : t('ai.ask')}</span>
+        <span className="hidden text-sm font-semibold sm:inline">{state.open ? t('ai.close') : t('ai.ask')}</span>
       </button>
     </>
   );

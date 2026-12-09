@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { withSystem } from '../db/client.js';
 import { body, HttpError } from '../lib/http.js';
 import { languageColumnReady } from '../messaging/lang.js';
+import { photoColumnReady, photoUrl } from './photo.js';
 import { requireAuth, type Env } from './context.js';
 
 /** The signed-in person's own preferences. Mounted at /api. */
@@ -17,4 +18,51 @@ profileRoutes.put('/me/language', async (c) => {
     await tx.query('update users set language = $2 where id = $1', [auth.user.id, input.language]);
   });
   return c.json({ language: input.language });
+});
+
+// ───── Profile photo
+const MAX_PHOTO_BYTES = 300_000;
+const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/;
+
+/** Upload or replace the signed-in person's photo (a data URL the browser already resized). */
+profileRoutes.put('/me/photo', async (c) => {
+  const auth = requireAuth(c);
+  const input = await body(c, z.object({ photo: z.string().max(450_000, 'That photo is too large. Try another one.') }));
+  const m = PHOTO_RE.exec(input.photo);
+  if (!m) throw new HttpError(422, 'Use a JPEG, PNG or WebP photo', { photo: ['Use a JPEG, PNG or WebP photo'] });
+  if (Buffer.from(m[2], 'base64').length > MAX_PHOTO_BYTES) throw new HttpError(422, 'That photo is too large. Try another one.', { photo: ['Too large'] });
+  const at = await withSystem(async (tx) => {
+    if (!(await photoColumnReady(tx))) throw new HttpError(503, 'Profile photos need database update 0027.');
+    return (await tx.query<{ at: string }>('update users set photo = $2, photo_updated_at = now() where id = $1 returning photo_updated_at as at', [auth.user.id, input.photo])).rows[0].at;
+  });
+  return c.json({ photoUrl: photoUrl(auth.user.id, at) });
+});
+
+profileRoutes.delete('/me/photo', async (c) => {
+  const auth = requireAuth(c);
+  await withSystem(async (tx) => {
+    if (await photoColumnReady(tx)) await tx.query('update users set photo = null, photo_updated_at = null where id = $1', [auth.user.id]);
+  });
+  return c.json({ photoUrl: null });
+});
+
+/** A person's photo, for anyone signed in who shares a school with them (or the person themselves). */
+profileRoutes.get('/users/:id/photo', async (c) => {
+  const auth = requireAuth(c);
+  const id = c.req.param('id');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'Not found');
+  const row = await withSystem(async (tx) => {
+    if (!(await photoColumnReady(tx))) return null;
+    return (
+      await tx.query<{ photo: string | null }>(
+        `select u.photo from users u where u.id = $1 and u.photo is not null and (
+           u.id = $2 or exists (select 1 from memberships a join memberships b on a.institution_id = b.institution_id
+                                where a.user_id = u.id and b.user_id = $2 and a.status = 'active' and b.status = 'active'))`,
+        [id, auth.user.id],
+      )
+    ).rows[0];
+  });
+  const m = row?.photo ? PHOTO_RE.exec(row.photo) : null;
+  if (!m) throw new HttpError(404, 'No photo');
+  return c.body(Buffer.from(m[2], 'base64'), 200, { 'Content-Type': `image/${m[1]}`, 'Cache-Control': 'private, max-age=31536000, immutable' });
 });

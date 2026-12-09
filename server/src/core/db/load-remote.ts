@@ -2,7 +2,7 @@ import { initDb, closeDb, withSystem, SCHEMA } from './client.js';
 import { seedDemo } from './seed.js';
 
 /**
- * Fresh start on the database in DATABASE_URL (e.g. Supabase): deletes the EduOS schema,
+ * Fresh start on the database in DATABASE_URL (e.g. Supabase): deletes the Owlbrain schema,
  * recreates every table and loads the demo schools. Same result as running
  * supabase/00-reset-eduos.sql + eduos-schema.sql + every demo-data part, in one command.
  *
@@ -13,7 +13,7 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 if (!process.argv.includes('--yes')) {
-  console.error(`[db] This DELETES all EduOS data in schema "${SCHEMA}" on ${new URL(process.env.DATABASE_URL).host} and loads the demo schools.`);
+  console.error(`[db] This DELETES all Owlbrain data in schema "${SCHEMA}" on ${new URL(process.env.DATABASE_URL).host} and loads the demo schools.`);
   console.error('[db] Run again with --yes to confirm:  npm run db:load-demo -- --yes');
   process.exit(1);
 }

@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { PaperPlaneRight, Trash, ArrowsInSimple, Database } from '@phosphor-icons/react';
+import { PaperPlaneRight, Trash, ArrowsInSimple, Database, ArrowSquareOut } from '@phosphor-icons/react';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useTerms } from '../../lib/terms';
+import { useT } from '../../lib/i18n';
 import { Badge, Toggle } from '../ui';
 import { Sparkles, X, Settings, Info, ArrowLeft } from '../icons';
 import { Markdown } from './Markdown';
+import { ChatBlocks } from './Blocks';
 import { ProposalCard } from './ProposalCard';
 import { assistantRole, starterPrompts } from './prompts';
 import type { AssistantStatus, ChatMsg, ChatReply, ProposalState } from './types';
@@ -22,6 +24,7 @@ function pageTitle() {
 export function AssistantPanel({ messages, setMessages, onClose }: { messages: ChatMsg[]; setMessages: (fn: (m: ChatMsg[]) => ChatMsg[]) => void; onClose: () => void }) {
   const { me } = useAuth();
   const t = useTerms();
+  const tr = useT();
   const navigate = useNavigate();
   const location = useLocation();
   const [input, setInput] = useState('');
@@ -41,7 +44,16 @@ export function AssistantPanel({ messages, setMessages, onClose }: { messages: C
   }, []);
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
+    const list = listRef.current;
+    if (!list) return;
+    // A long answer (cards, tables) is shown from its start; otherwise follow the bottom.
+    const all = list.querySelectorAll<HTMLElement>('[data-msg]');
+    const last = all[all.length - 1];
+    if (!busy && last?.dataset.msg === 'assistant' && last.offsetHeight > list.clientHeight - 48) {
+      list.scrollTo({ top: list.scrollTop + last.getBoundingClientRect().top - list.getBoundingClientRect().top - 12, behavior: 'smooth' });
+      return;
+    }
+    list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
   }, [messages.length, busy]);
 
   const go = (path: string) => {
@@ -59,7 +71,8 @@ export function AssistantPanel({ messages, setMessages, onClose }: { messages: C
       const r = await api.post<ChatReply>('/assistant/chat', { message, history, page: { path: location.pathname, title: pageTitle() } });
       const { text: replyText, ...reply } = r;
       setMessages((m) => [...m, { id: uid(), role: 'assistant', text: replyText, at: Date.now(), reply }]);
-      if (r.navigate) go(r.navigate.path);
+      // Answers stay in the chat. Only an explicit "open / go to" request changes page by itself.
+      if (r.navigate?.auto) go(r.navigate.path);
     } catch (e) {
       setMessages((m) => [...m, { id: uid(), role: 'assistant', text: e instanceof ApiError ? e.message : 'Something went wrong. Please try again.', at: Date.now(), error: true }]);
     } finally {
@@ -90,7 +103,7 @@ export function AssistantPanel({ messages, setMessages, onClose }: { messages: C
   return (
     <section
       role="dialog"
-      aria-label="EduOS assistant"
+      aria-label="Owlbrain assistant"
       className="fixed inset-0 z-50 flex animate-rise flex-col bg-white sm:inset-auto sm:bottom-24 sm:right-6 sm:h-[min(680px,calc(100vh-8rem))] sm:w-[420px] sm:overflow-hidden sm:rounded-3xl sm:border sm:border-surface-line sm:shadow-pop"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
@@ -105,7 +118,7 @@ export function AssistantPanel({ messages, setMessages, onClose }: { messages: C
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <p className="title-4 leading-tight text-ink">{settingsOpen ? 'Assistant settings' : 'EduOS assistant'}</p>
+          <p className="title-4 leading-tight text-ink">{settingsOpen ? 'Assistant settings' : 'Owlbrain assistant'}</p>
           <p className="caption-5 text-ink-faint">Answers only from what you can already see</p>
         </div>
         <Badge tone={engine === 'claude' ? 'brand' : 'neutral'}>{engine === 'claude' ? 'Claude' : 'Built-in'}</Badge>
@@ -134,13 +147,13 @@ export function AssistantPanel({ messages, setMessages, onClose }: { messages: C
             label="Use Claude (external AI provider)"
             description={
               <>
-                When on, questions and the records the assistant reads to answer them (which can include {t.learner} names, attendance, {t.reportCard}s and fee balances) are sent to Anthropic to generate the answer. Only data the person asking can already see is ever sent. When off, the built-in assistant answers inside EduOS and no data leaves your school's system.
+                When on, questions and the records the assistant reads to answer them (which can include {t.learner} names, attendance, {t.reportCard}s and fee balances) are sent to Anthropic to generate the answer. Only data the person asking can already see is ever sent. When off, the built-in assistant answers inside Owlbrain and no data leaves your school's system.
               </>
             }
           />
           {!status.keyConfigured && (
             <p className="caption-5 flex items-start gap-2 rounded-xl bg-surface-sunken p-3 text-ink-soft">
-              <Info className="mt-0.5 h-4 w-4 shrink-0" /> No Claude API key is configured on this EduOS server, so the built-in assistant will keep answering even when this is on.
+              <Info className="mt-0.5 h-4 w-4 shrink-0" /> No Claude API key is configured on this Owlbrain server, so the built-in assistant will keep answering even when this is on.
             </p>
           )}
           {settingError && <p className="caption-5 text-bad">{settingError}</p>}
@@ -169,18 +182,24 @@ export function AssistantPanel({ messages, setMessages, onClose }: { messages: C
             )}
             {messages.map((m, i) =>
               m.role === 'user' ? (
-                <div key={m.id} className="flex justify-end">
+                <div key={m.id} data-msg="user" className="flex justify-end">
                   <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand px-3.5 py-2 text-sm text-white">{m.text}</p>
                 </div>
               ) : (
-                <div key={m.id} className="max-w-full">
+                <div key={m.id} data-msg="assistant" className="max-w-full">
                   <div className={clsx('rounded-2xl rounded-bl-md px-3.5 py-2.5', m.error ? 'bg-red-50 text-bad' : 'bg-surface-sunken')}>
                     {m.error ? <p className="text-sm">{m.text}</p> : <Markdown text={m.text} onLink={go} />}
                     {m.reply?.notice && <p className="caption-5 mt-2 text-warn">{m.reply.notice}</p>}
                   </div>
+                  {!!m.reply?.blocks?.length && <ChatBlocks blocks={m.reply.blocks} />}
                   {m.reply?.navigate && (
-                    <button onClick={() => go(m.reply!.navigate!.path)} className="caption-5 mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 font-semibold text-brand">
-                      Opened {m.reply.navigate.label}
+                    <button
+                      type="button"
+                      onClick={() => go(m.reply!.navigate!.path)}
+                      className="caption-5 mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 font-semibold text-brand transition duration-300 ease-out hover:bg-brand/15"
+                    >
+                      <ArrowSquareOut className="h-3.5 w-3.5" />
+                      {tr(m.reply.navigate.auto && location.pathname === m.reply.navigate.path ? 'assistant.opened' : 'assistant.openPage', { page: m.reply.navigate.label })}
                     </button>
                   )}
                   {m.reply?.proposals.map((p) => (

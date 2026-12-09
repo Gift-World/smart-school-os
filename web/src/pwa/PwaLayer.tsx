@@ -6,9 +6,9 @@ import { flushQueue, onQueueChange, readQueue } from './registerQueue';
 
 /**
  * Floating PWA chrome, mounted in its own root next to the app:
- *  - "New version of EduOS" prompt when a fresh service worker is waiting (never stale code)
+ *  - "New version of Owlbrain" prompt when a fresh service worker is waiting (never stale code)
  *  - offline pill and "3 registers waiting to sync" with Sync now
- *  - a subtle, dismissible "Install EduOS" card
+ *  - a subtle, dismissible "Install Owlbrain" card
  * Bottom-left on desktop, full width above the bottom edge on phones; never covers a save bar
  * for long, and every piece can be dismissed.
  */
@@ -122,7 +122,7 @@ export function PwaLayer({ updateReady }: { updateReady: boolean }) {
       {update && (
         <div className="pointer-events-auto flex min-w-0 items-center gap-3 rounded-2xl bg-navy px-4 py-3 text-white shadow-pop animate-rise">
           <ArrowsClockwise className="h-5 w-5 shrink-0 text-sky" />
-          <p className="min-w-0 flex-1 text-sm"><span className="font-semibold">A new version of EduOS is ready.</span> <span className="text-white/70">Reload to use it.</span></p>
+          <p className="min-w-0 flex-1 text-sm"><span className="font-semibold">A new version of Owlbrain is ready.</span> <span className="text-white/70">Reload to use it.</span></p>
           <button onClick={reload} className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-sm font-semibold text-navy transition hover:bg-sky-soft">Reload</button>
           <button onClick={() => setUpdate(false)} aria-label="Later" className="shrink-0 rounded-lg p-1 text-white/60 hover:text-white"><X className="h-4 w-4" /></button>
         </div>
@@ -149,7 +149,7 @@ export function PwaLayer({ updateReady }: { updateReady: boolean }) {
         <div className="pointer-events-auto flex min-w-0 items-center gap-3 rounded-2xl border border-surface-line bg-white px-4 py-3 shadow-pop animate-rise">
           <img src="/icons/icon-192.png" alt="" className="h-10 w-10 shrink-0 rounded-xl" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Install EduOS</p>
+            <p className="text-sm font-semibold">Install Owlbrain</p>
             <p className="caption-5 text-ink-soft">{install ? 'Opens like an app and takes registers offline.' : <>Tap <span className="font-semibold">Share</span>, then <span className="font-semibold">Add to Home Screen</span>.</>}</p>
           </div>
           {install && <button onClick={doInstall} className="shrink-0 rounded-xl bg-brand px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-brand/90"><DeviceMobile className="mr-1 inline h-4 w-4" />Install</button>}

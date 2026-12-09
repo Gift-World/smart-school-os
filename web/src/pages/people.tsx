@@ -26,11 +26,11 @@ export function StaffPage() {
     <div>
       <PageHeader
         title="Staff"
-        description="Teaching and support staff, their accounts and teaching allocations."
+        description="Teachers and support staff."
         actions={(can('staff.manage') || can('users.invite')) && (
           <div className="flex flex-wrap gap-2">
             {can('users.invite') && <PendingInvitesButton onSent={reload} />}
-            {can('staff.manage') && <Button variant="secondary" onClick={() => setImporting(true)}>Import from spreadsheet</Button>}
+            {can('staff.manage') && <Button variant="secondary" onClick={() => setImporting(true)}>Import</Button>}
             {can('staff.manage') && <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Add staff</Button>}
           </div>
         )}
@@ -50,9 +50,9 @@ export function StaffPage() {
           <EmptyState icon={<Users className="h-5 w-5" />} title={q ? 'No staff match your search' : 'No staff yet'} description="Add teachers and support staff, then invite them to sign in." action={can('staff.manage') && !q && <Button onClick={() => setAdding(true)}>Add staff</Button>} />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px]">
+            <table className="w-full md:min-w-[720px]">
               <thead className="border-b border-surface-line bg-surface-sunken/60">
-                <tr><th className="th">Name</th><th className="th">Role</th><th className="th">Allocation</th><th className="th">Account</th><th className="th">Contact</th></tr>
+                <tr><th className="th">Name</th><th className="th hidden sm:table-cell">Role</th><th className="th hidden md:table-cell">Allocation</th><th className="th">Account</th><th className="th hidden md:table-cell">Contact</th></tr>
               </thead>
               <tbody className="divide-y divide-surface-line">
                 {rows.map((s) => (
@@ -60,15 +60,15 @@ export function StaffPage() {
                     <td className="td">
                       <div className="flex items-center gap-3">
                         <Avatar name={s.fullName} />
-                        <div><Link to={`/app/staff/${s.id}`} className="font-medium hover:text-brand hover:underline">{s.fullName}</Link><p className="text-xs text-ink-soft">{s.staffNo}{s.tscNo && ` · TSC ${s.tscNo}`}</p></div>
+                        <div><Link to={`/app/staff/${s.id}`} className="font-medium hover:text-brand hover:underline">{s.fullName}</Link><p className="text-xs text-ink-soft">{s.staffNo}{s.tscNo && ` · TSC ${s.tscNo}`}</p><p className="text-xs text-ink-soft sm:hidden">{s.jobTitle}</p></div>
                       </div>
                     </td>
-                    <td className="td"><p>{s.jobTitle}</p><p className="text-xs text-ink-soft">{s.department ?? '—'}</p></td>
-                    <td className="td text-ink-soft">{s.isTeaching ? <>{s.classTeacherOf ? <Badge tone="brand">Class teacher</Badge> : null} <span className="text-xs">{s.subjectAssignments} learning area{s.subjectAssignments === 1 ? '' : 's'}</span></> : <span className="text-xs">Non-teaching</span>}</td>
+                    <td className="td hidden sm:table-cell"><p>{s.jobTitle}</p><p className="text-xs text-ink-soft">{s.department ?? '—'}</p></td>
+                    <td className="td hidden text-ink-soft md:table-cell">{s.isTeaching ? <>{s.classTeacherOf ? <Badge tone="brand">Class teacher</Badge> : null} <span className="text-xs">{s.subjectAssignments} learning area{s.subjectAssignments === 1 ? '' : 's'}</span></> : <span className="text-xs">Non-teaching</span>}</td>
                     <td className="td">
                       {s.hasAccount ? <Badge tone="ok">Active</Badge> : s.invitePending ? <Badge tone="warn">Invite pending</Badge> : can('users.invite') && s.email ? <ResendInvite staff={s} onInvite={(r) => { reload(); setInvite(r); }} /> : <Badge>No account</Badge>}
                     </td>
-                    <td className="td text-xs text-ink-soft">{s.email ?? '—'}<br />{s.phone ?? ''}</td>
+                    <td className="td hidden text-xs text-ink-soft md:table-cell">{s.email ?? '—'}<br />{s.phone ?? ''}</td>
                   </tr>
                 ))}
               </tbody>
@@ -283,7 +283,7 @@ function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: (
         </div>
         <div className="rounded-lg border border-surface-line">
           <Checkbox label="Teaching staff" description="Can be allocated classes and learning areas" checked={f.isTeaching} onChange={(v) => setF({ ...f, isTeaching: v })} />
-          <Checkbox label="Invite them to sign in" description="We email a link; they set a password and confirm a 6-digit code" checked={f.invite && !!f.email} disabled={!f.email} onChange={(v) => setF({ ...f, invite: v })} />
+          <Checkbox label="Invite them to sign in" description="We email them a sign-in link" checked={f.invite && !!f.email} disabled={!f.email} onChange={(v) => setF({ ...f, invite: v })} />
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -301,7 +301,7 @@ export function ClassesPage() {
   const [adding, setAdding] = useState(false);
   return (
     <div>
-      <PageHeader title="Classes" description="Streams, class teachers and learning-area allocations." actions={can('classes.manage') && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New class</Button>} />
+      <PageHeader title="Classes" description="Streams, class teachers and subjects." actions={can('classes.manage') && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New class</Button>} />
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : data!.length === 0 ? (
         <Card><EmptyState icon={<School className="h-5 w-5" />} title="No classes yet" description="Create a class for each stream, e.g. Grade 4 East." action={can('classes.manage') && <Button onClick={() => setAdding(true)}>Create first class</Button>} /></Card>
       ) : (
@@ -461,7 +461,7 @@ export function StudentsPage() {
     <div>
       <PageHeader title="Learners" description={can('students.view') ? 'All active learners' : 'Learners in the classes you teach'} actions={can('students.manage') && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setImporting(true)}>Import from spreadsheet</Button>
+          <Button variant="secondary" onClick={() => setImporting(true)}>Import</Button>
           <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Register learner</Button>
         </div>
       )} />
@@ -482,14 +482,14 @@ export function StudentsPage() {
           <EmptyState icon={<GraduationCap className="h-5 w-5" />} title={q || classId ? 'No learners match these filters' : 'No learners yet'} action={can('students.manage') && !q && <Button onClick={() => setAdding(true)}>Register a learner</Button>} />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px]">
-              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Learner</th><th className="th">Class</th><th className="th">Guardian</th><th className="th w-44">Attendance (4 wks)</th></tr></thead>
+            <table className="w-full md:min-w-[680px]">
+              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Learner</th><th className="th hidden sm:table-cell">Class</th><th className="th hidden md:table-cell">Guardian</th><th className="th w-28 sm:w-44">Attendance (4 wks)</th></tr></thead>
               <tbody className="divide-y divide-surface-line">
                 {data!.map((s) => (
                   <tr key={s.id} className="cursor-pointer hover:bg-surface-sunken/50">
-                    <td className="td"><Link to={`/app/students/${s.id}`} className="flex items-center gap-3"><Avatar name={`${s.firstName} ${s.lastName}`} /><span><span className="font-medium">{s.firstName} {s.lastName}</span><span className="block text-xs text-ink-soft">Adm. {s.admissionNo}</span></span></Link></td>
-                    <td className="td">{s.className ?? '—'}</td>
-                    <td className="td text-xs"><span className="text-ink">{s.guardianName ?? '—'}</span><br /><span className="text-ink-soft">{s.guardianPhone ?? ''}</span></td>
+                    <td className="td"><Link to={`/app/students/${s.id}`} className="flex items-center gap-3"><Avatar name={`${s.firstName} ${s.lastName}`} /><span><span className="font-medium">{s.firstName} {s.lastName}</span><span className="block text-xs text-ink-soft">Adm. {s.admissionNo}<span className="sm:hidden"> · {s.className ?? '—'}</span></span></span></Link></td>
+                    <td className="td hidden sm:table-cell">{s.className ?? '—'}</td>
+                    <td className="td hidden text-xs md:table-cell"><span className="text-ink">{s.guardianName ?? '—'}</span><br /><span className="text-ink-soft">{s.guardianPhone ?? ''}</span></td>
                     <td className="td">{s.attendanceRate == null ? <span className="text-xs text-ink-faint">No records</span> : <div className="flex items-center gap-2"><Progress value={s.attendanceRate} tone={s.attendanceRate >= 90 ? 'ok' : s.attendanceRate >= 80 ? 'warn' : 'bad'} /><span className="w-9 text-right text-xs tabular-nums">{s.attendanceRate}%</span></div>}</td>
                   </tr>
                 ))}
@@ -628,7 +628,7 @@ export function StudentDetail() {
     ['Date of birth', data.dateOfBirth ? `${fmtDate(data.dateOfBirth, { day: 'numeric', month: 'short', year: 'numeric' })}${age != null ? ` (${age} yrs)` : ''}` : '—'],
     ['Admitted', data.admittedOn ? fmtDate(data.admittedOn, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'],
     ['Status', data.status[0].toUpperCase() + data.status.slice(1)],
-    ['EduOS account', data.hasAccount ? 'Yes, signs in' : 'No'],
+    ['Owlbrain account', data.hasAccount ? 'Yes, signs in' : 'No'],
   ];
   return (
     <div>
@@ -800,7 +800,7 @@ export function StaffDetail() {
     ['TSC number', data.tscNo ?? '—'],
     ['Employment', EMPLOYMENT[data.employmentType] ?? data.employmentType],
     ['Department', data.department ?? '—'],
-    ['On EduOS since', fmtDate(data.joinedAt, { day: 'numeric', month: 'short', year: 'numeric' })],
+    ['On Owlbrain since', fmtDate(data.joinedAt, { day: 'numeric', month: 'short', year: 'numeric' })],
     ['Last signed in', data.lastLoginAt ? fmtDate(data.lastLoginAt, { day: 'numeric', month: 'short', year: 'numeric' }) : data.userId ? 'Not yet' : 'No account'],
   ];
   return (

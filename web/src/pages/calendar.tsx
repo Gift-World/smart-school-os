@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ProfilePhoto } from '../components/ProfilePhoto';
 import { Link, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { CaretLeft, DownloadSimple, PencilSimple, Trash, CalendarBlank, Rows, SquaresFour, ListBullets } from '@phosphor-icons/react';
@@ -168,7 +169,7 @@ export function CalendarPage() {
       <PageHeader
         eyebrow="Calendar"
         title={viewingOther && data ? `${data.subject.name}’s calendar` : 'Calendar'}
-        description={viewingOther && data ? data.subject.subtitle : 'School events, term dates, your lessons, leave, assessments and fee dates in one place.'}
+        description={viewingOther && data ? data.subject.subtitle : 'Events, term dates, lessons, leave and deadlines.'}
         actions={
           <>
             {viewingOther && (
@@ -743,7 +744,7 @@ export function MyProfilePage() {
   return (
     <div className="space-y-5">
       <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
-        <Avatar name={p.user.fullName} size={64} />
+        <ProfilePhoto size={64} />
         <div className="min-w-0 flex-1">
           <h1 className="heading-5 break-words">{p.user.fullName}</h1>
           <p className="body-6 text-ink-soft">{subtitle} · {p.institution?.name}</p>

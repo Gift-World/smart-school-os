@@ -86,7 +86,7 @@ export function FeedTab({ onOpenSchool, onOpenProfile, school, compose }: { onOp
     <div className="mx-auto max-w-2xl space-y-4">
       {!school && !listed && (
         <Alert tone="brand" title="Join the conversation">
-          Your school isn’t listed in the EduOS Network yet, so you can’t see other schools’ posts or share your own.{' '}
+          Your school isn’t listed in the Owlbrain Network yet, so you can’t see other schools’ posts or share your own.{' '}
           {can('network.manage') && onOpenProfile && (
             <button onClick={onOpenProfile} className="font-semibold text-brand underline underline-offset-4">List your school</button>
           )}
@@ -736,7 +736,7 @@ export function ReportModal({ open, onClose, path, what, extra }: { open: boolea
   return (
     <Modal open={open} onClose={onClose} title={`Report this ${what}`}>
       <div className="space-y-4">
-        <p className="body-6 text-ink-soft">Reports go to the leaders of the school responsible{what === 'conversation' ? ' and the EduOS team' : ''}. The other school is not told who reported.</p>
+        <p className="body-6 text-ink-soft">Reports go to the leaders of the school responsible{what === 'conversation' ? ' and the Owlbrain team' : ''}. The other school is not told who reported.</p>
         <Field label="What’s wrong?">
           <Select value={reason} onChange={(e) => setReason(e.target.value)}>
             <option value="inappropriate">Inappropriate for schools</option>

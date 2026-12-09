@@ -50,13 +50,13 @@ securityRoutes.post('/password/forgot', async (c) => {
     const first = String(user.full_name).split(' ')[0];
     const mail = (link: string) =>
       emailLayout({
-        from: inst?.name ?? 'EduOS',
+        from: inst?.name ?? 'Owlbrain',
         accent: inst?.primary_color,
         heading: 'Choose a new password',
-        preheader: `Reset your EduOS password. The link works for ${RESET_MINUTES} minutes.`,
-        paragraphs: [`Hello ${first},`, `Someone (hopefully you) asked to reset the password for your EduOS account, ${user.email}. Choose a new one with the button below. The link works once, for ${RESET_MINUTES} minutes.`],
+        preheader: `Reset your Owlbrain password. The link works for ${RESET_MINUTES} minutes.`,
+        paragraphs: [`Hello ${first},`, `Someone (hopefully you) asked to reset the password for your Owlbrain account, ${user.email}. Choose a new one with the button below. The link works once, for ${RESET_MINUTES} minutes.`],
         button: { label: 'Choose a new password', url: link },
-        footnote: 'If you did not ask for this, you can ignore this email: your password stays the same. Nobody from EduOS or your school will ever ask you for your password.',
+        footnote: 'If you did not ask for this, you can ignore this email: your password stays the same. Nobody from Owlbrain or your school will ever ask you for your password.',
       });
     if (inst) {
       // The outbox keeps a redacted copy: staff who can read the outbox must never see a working link.
@@ -64,13 +64,13 @@ securityRoutes.post('/password/forgot', async (c) => {
       const real = mail(url);
       await queueMessage(tx, {
         institutionId: inst.id, channel: 'email', to: user.email, toName: user.full_name, toUserId: user.id, template: 'password_reset',
-        subject: 'Reset your EduOS password', body: redacted.text, sensitiveBody: real.text, html: real.html, entity: 'user', entityId: user.id,
+        subject: 'Reset your Owlbrain password', body: redacted.text, sensitiveBody: real.text, html: real.html, entity: 'user', entityId: user.id,
       });
       if (user.phone)
         await queueMessage(tx, {
           institutionId: inst.id, channel: 'sms', to: user.phone, toName: user.full_name, toUserId: user.id, template: 'password_reset',
-          body: `EduOS: a password reset was requested for ${user.email}. Use the link we sent [hidden]. Not you? Ignore this message.`,
-          sensitiveBody: `EduOS: reset your password at ${url} (works for ${RESET_MINUTES} min). Not you? Ignore this message.`,
+          body: `Owlbrain: a password reset was requested for ${user.email}. Use the link we sent [hidden]. Not you? Ignore this message.`,
+          sensitiveBody: `Owlbrain: reset your password at ${url} (works for ${RESET_MINUTES} min). Not you? Ignore this message.`,
           entity: 'user', entityId: user.id,
         });
       return 'outbox';
@@ -78,8 +78,8 @@ securityRoutes.post('/password/forgot', async (c) => {
     return 'direct';
   });
   if (delivery === 'direct') {
-    const real = emailLayout({ heading: 'Choose a new password', paragraphs: [`Someone asked to reset the password for your EduOS account, ${user.email}. The link works once, for ${RESET_MINUTES} minutes.`], button: { label: 'Choose a new password', url }, footnote: 'If you did not ask for this, ignore this email.' });
-    await sendDirectEmail({ to: user.email, subject: 'Reset your EduOS password', text: real.text, html: real.html });
+    const real = emailLayout({ heading: 'Choose a new password', paragraphs: [`Someone asked to reset the password for your Owlbrain account, ${user.email}. The link works once, for ${RESET_MINUTES} minutes.`], button: { label: 'Choose a new password', url }, footnote: 'If you did not ask for this, ignore this email.' });
+    await sendDirectEmail({ to: user.email, subject: 'Reset your Owlbrain password', text: real.text, html: real.html });
   }
   if (demoLoginEnabled()) response.devResetUrl = url;
   return c.json(response);
@@ -137,10 +137,10 @@ async function notifyPasswordChanged(tx: import('../db/client.js').Tx, userId: s
     from: inst.name,
     accent: inst.primary_color,
     heading: 'Your password was changed',
-    paragraphs: [`Hello ${String(u.full_name).split(' ')[0]},`, 'The password for your EduOS account was just changed, and other devices were signed out.', 'If this was you, there is nothing else to do. If it was not, reset your password straight away and tell your school administrator.'],
+    paragraphs: [`Hello ${String(u.full_name).split(' ')[0]},`, 'The password for your Owlbrain account was just changed, and other devices were signed out.', 'If this was you, there is nothing else to do. If it was not, reset your password straight away and tell your school administrator.'],
     button: { label: 'Reset my password', url: `${appUrl()}/forgot-password` },
   });
-  await queueMessage(tx, { institutionId: inst.id, channel: 'email', to: u.email, toName: u.full_name, toUserId: userId, template: 'password_changed', subject: 'Your EduOS password was changed', body: mail.text, html: mail.html, entity: 'user', entityId: userId });
+  await queueMessage(tx, { institutionId: inst.id, channel: 'email', to: u.email, toName: u.full_name, toUserId: userId, template: 'password_changed', subject: 'Your Owlbrain password was changed', body: mail.text, html: mail.html, entity: 'user', entityId: userId });
 }
 
 // ───────────── Change password (signed in)

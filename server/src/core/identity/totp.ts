@@ -71,7 +71,7 @@ export function verifyTotp(secret: string, code: string, lastUsedStep: number | 
 }
 
 /** otpauth:// URI that authenticator apps read from the QR code. */
-export function otpauthUrl(secret: string, account: string, issuer = 'EduOS') {
+export function otpauthUrl(secret: string, account: string, issuer = 'Owlbrain') {
   const label = `${encodeURIComponent(issuer)}:${encodeURIComponent(account)}`;
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${TOTP_STEP_SECONDS}`;
 }

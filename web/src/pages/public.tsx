@@ -17,7 +17,7 @@ import { LanguageSwitch } from '../components/LanguageSwitch';
 
 function BrandLink({ dark }: { dark?: boolean }) {
   return (
-    <Link to="/" aria-label="EduOS home" className="rounded-xl">
+    <Link to="/" aria-label="Owlbrain home" className="rounded-xl">
       <Logo dark={dark} />
     </Link>
   );
@@ -102,15 +102,15 @@ export function LegalPage() {
         <BrandLink />
         <main id="main" className="card mt-8 p-6 sm:p-8">
           <p className="eyebrow text-brand">{privacy ? 'Privacy' : 'Terms'}</p>
-          <h1 className="heading-5 mt-2">{privacy ? 'How EduOS handles school data' : 'Using EduOS'}</h1>
+          <h1 className="heading-5 mt-2">{privacy ? 'How Owlbrain handles school data' : 'Using Owlbrain'}</h1>
           <Alert tone="warn" title="Draft summary">This page summarises how the product works today. The formal policy is being prepared with legal counsel and will replace it before general availability.</Alert>
           <div className="body-6 mt-6 space-y-4 text-ink-soft">
             {privacy ? (
               <>
-                <p>Each school is the data controller for its learner, guardian and staff records under the Kenya Data Protection Act, 2019. EduOS processes that data on the school’s instructions.</p>
+                <p>Each school is the data controller for its learner, guardian and staff records under the Kenya Data Protection Act, 2019. Owlbrain processes that data on the school’s instructions.</p>
                 <p>Schools are isolated from each other at the database level. Staff see only what their role permits, and sensitive actions are recorded in an audit log the school can read.</p>
                 <p>Guardian consent is recorded per purpose (records, parent portal, SMS, photos and more) and kept as a history.</p>
-                <p>EduOS Network sharing is off by default. When a school opts in, only its public profile and anonymised aggregates are used; learner level data never leaves the school.</p>
+                <p>Owlbrain Network sharing is off by default. When a school opts in, only its public profile and anonymised aggregates are used; learner level data never leaves the school.</p>
                 <p>We never sell learner data.</p>
               </>
             ) : (
@@ -121,7 +121,7 @@ export function LegalPage() {
               </>
             )}
           </div>
-          <Link to="/" className="mt-8 inline-block"><Button variant="secondary">Back to EduOS</Button></Link>
+          <Link to="/" className="mt-8 inline-block"><Button variant="secondary">Back to Owlbrain</Button></Link>
         </main>
       </div>
     </div>

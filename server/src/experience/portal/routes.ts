@@ -164,7 +164,7 @@ portalRoutes.post('/portal/child/:id/notes', async (c) => {
         toName: t.full_name,
         toUserId: t.user_id,
         template: 'parent_note',
-        body: `EduOS: ${auth.user.fullName} (parent of ${t.learner}, ${t.class}): ${input.kind === 'message' ? '' : `${t.learner.split(' ')[0]} ${NOTE_LABEL[input.kind]}${forDate ? ` on ${forDate}` : ''}. `}${input.body}`.slice(0, 480),
+        body: `Owlbrain: ${auth.user.fullName} (parent of ${t.learner}, ${t.class}): ${input.kind === 'message' ? '' : `${t.learner.split(' ')[0]} ${NOTE_LABEL[input.kind]}${forDate ? ` on ${forDate}` : ''}. `}${input.body}`.slice(0, 480),
         entity: 'parent_note',
         entityId: n.id,
         createdBy: auth.user.id,

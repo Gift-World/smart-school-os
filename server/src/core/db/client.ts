@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 /**
- * EduOS Core · data access.
+ * Owlbrain Core · data access.
  *
  * Two drivers sit behind one tiny interface:
  *   - PGlite (real Postgres compiled to WASM) for local development and tests. Zero setup.
@@ -191,7 +191,7 @@ const sqlLit = (v: string) => `'${v.replace(/'/g, "''")}'`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Every transaction runs with the EduOS schema first on the search path (transaction-local).
+ * Every transaction runs with the Owlbrain schema first on the search path (transaction-local).
  * Extra settings (tenant context, role) ride along in the same statement.
  */
 function inSchema<T>(fn: (tx: Tx) => Promise<T>, extra: [string, string][] = []): Promise<T> {

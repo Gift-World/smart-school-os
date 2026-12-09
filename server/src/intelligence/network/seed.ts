@@ -2,7 +2,7 @@ import type { DemoSeed } from '../../core/db/seed-context.js';
 import type { Tx } from '../../core/db/client.js';
 
 /**
- * EduOS Network 2.0 demo data.
+ * Owlbrain Network 2.0 demo data.
  *
  * Runs once per sample institution (Mwangaza first, then Hekima, Imara, Kisima, Mlima and
  * Kilele). Each call opts its own school into the directory and lists its head as open to
@@ -76,7 +76,7 @@ export const seedNetworkSocial: DemoSeed = async (tx, ctx) => {
     // Mwangaza's own directory profile comes from the core seed; here only its people.
     const charles = await idBy(tx, `select id from users where email = $1`, 'charles@eduos.test');
     await tx.query(`insert into network_people (institution_id, user_id, title, bio, open_to_chat) values ($1,$2,'Principal','Happy to share how we run Junior School science and our weekly reading hour.',true) on conflict do nothing`, [ctx.institutionId, ctx.users.principal]);
-    if (charles) await tx.query(`insert into network_people (institution_id, user_id, title, bio, open_to_chat) values ($1,$2,'Principal (EduOS demo lead)','Ask me anything about running your school on EduOS.',true) on conflict do nothing`, [ctx.institutionId, charles]);
+    if (charles) await tx.query(`insert into network_people (institution_id, user_id, title, bio, open_to_chat) values ($1,$2,'Principal (Owlbrain demo lead)','Ask me anything about running your school on Owlbrain.',true) on conflict do nothing`, [ctx.institutionId, charles]);
   }
 
   // ── Cross-school content, exactly once, as soon as every school involved exists.
@@ -286,7 +286,7 @@ async function seedCrossSchool(
   await comment('kcse', 'grace', 'Point 2 is gold. Feedback within 48 hours changed our Grade 9 results too.', 130);
   await comment('kcse', 'ruth', 'I would add a short daily quiz at the start of each lesson. It keeps revision alive.', 120);
   await comment('electives', 'jacob', 'Our Faculty of Education timetable team can share how we block electives. It might translate well.', 300);
-  await comment('electives', 'charles', 'In EduOS you can build pathway blocks first and slot electives into them. Happy to show you on a call.', 290);
+  await comment('electives', 'charles', 'In Owlbrain you can build pathway blocks first and slot electives into them. Happy to show you on a call.', 290);
   await comment('sports', 'grace', 'Mwangaza Junior School will bring two athletics teams!', 100);
   await comment('labday', 'ruth', 'We will be there with two of our science teachers. Thank you for hosting.', 30);
   await comment('ambassadors', 'joseph', 'Booking you for a Friday in January. Our Grade 10s will be thrilled.', 150);
@@ -351,7 +351,7 @@ async function seedCrossSchool(
 
   // Charles ↔ Ruth
   await thread('direct', null, 'active', 'charles', ['charles', 'ruth'], [
-    ['charles', 'Hi Ruth, welcome to EduOS Network. Shout if anything about the timetable or registers is unclear.', 72],
+    ['charles', 'Hi Ruth, welcome to Owlbrain Network. Shout if anything about the timetable or registers is unclear.', 72],
     ['ruth', 'Thank you Charles. The QR gate kiosk is already a hit with our staff.', 70],
     ['charles', 'Great to hear. Did your bursar find the M-Pesa reconciliation?', 30],
     ['ruth', 'Yes, it saved her a whole afternoon. One question: can parents see homework in the portal?', 3],

@@ -1,4 +1,4 @@
-// Generates the EduOS app icons (PNG) from the logo mark: a navy tile, three light-blue
+// Generates the Owlbrain app icons (PNG) from the logo mark: a navy tile, three light-blue
 // timetable lines and one green dot. No image libraries: a tiny supersampled rasteriser
 // and a hand-rolled PNG encoder. Run: node web/src/pwa/make-icons.mjs
 import { deflateSync } from 'node:zlib';

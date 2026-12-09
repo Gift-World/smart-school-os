@@ -80,7 +80,7 @@ function AnnouncementList({ items }: { items: any[] }) {
       {items.map((a) => (
         <li key={a.id} className="px-5 py-3">
           <p className="text-sm font-medium">{a.title}</p>
-          <p className="mt-0.5 text-sm text-ink-soft">{a.body}</p>
+          <p className="mt-0.5 line-clamp-3 text-sm text-ink-soft">{a.body}</p>
           <p className="mt-1 text-xs text-ink-faint">{timeAgo(a.publishedAt)}{a.publishedBy && ` · ${a.publishedBy}`}</p>
         </li>
       ))}
@@ -103,20 +103,16 @@ export function TeacherDashboard() {
         <p className="text-sm text-ink-soft">{fmtLongDate(data.today)}{data.period && ` · ${data.period.name}`}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight [text-wrap:balance]">{greeting()}, {firstNameOf(me?.user?.fullName)}</h1>
       </div>
-      <ClockCard />
-      <BoardingDutyCard />
-      <TodayTimetableCard />
-      <TeacherHomeworkCard />
-      <ParentNotesCard />
-      <AssessmentsToFinishCard />
-      <MyCalendarCard />
-      <MyPayslipsCard />
+      {/* The day's first job comes first: an untaken register. */}
       {pending.length > 0 && (
         <Alert tone="warn" title={t('tch.registerDue', { classes: pending.map((c: any) => c.name).join(', ') })}>
           {t('tch.registerDueBody')}{' '}
           <Link className="font-medium underline" to={`/app/attendance/register/${pending[0].id}`}>{t('tch.takeNow')}</Link>
         </Alert>
       )}
+      <ClockCard />
+      <TodayTimetableCard />
+      <BoardingDutyCard />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title={t('tch.myClasses')} subtitle={t('tch.myClassesSub')}>
           {data.classes.length === 0 ? (
@@ -162,17 +158,21 @@ export function TeacherDashboard() {
           )}
         </Card>
       </div>
+      <TeacherHomeworkCard />
+      <ParentNotesCard />
+      <AssessmentsToFinishCard />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title={t('tch.staffAnn')}><AnnouncementList items={data.announcements} /></Card>
         <Card title={t('tch.quick')}>
           <div className="flex flex-col p-2 text-sm">
             <Link to="/app/assessments" className="flex items-center gap-2 rounded-lg px-3 py-2.5 hover:bg-surface-sunken"><BookOpen className="h-4 w-4 shrink-0 text-brand" /> {t('tch.recordAssessment')}</Link>
-            <Link to="/app/timetable" className="flex items-center gap-2 rounded-lg px-3 py-2.5 hover:bg-surface-sunken"><Clock className="h-4 w-4 shrink-0 text-brand" /> {t('tch.myTimetable')}</Link>
             <Link to="/app/leave" className="flex items-center gap-2 rounded-lg px-3 py-2.5 hover:bg-surface-sunken"><Sun className="h-4 w-4 shrink-0 text-brand" /> {t('tch.requestLeave')}</Link>
             <Link to="/app/attendance/corrections" className="flex items-center gap-2 rounded-lg px-3 py-2.5 hover:bg-surface-sunken"><CalendarCheck2 className="h-4 w-4 shrink-0 text-brand" /> {t('tch.correctMark')}</Link>
           </div>
         </Card>
       </div>
+      <MyCalendarCard />
+      <MyPayslipsCard />
     </div>
   );
 }
@@ -231,24 +231,19 @@ export function StaffDashboard() {
       <CampusDutyCards />
       <BoardingDutyCard />
       {can('finance.view') && <FeeSummaryCard />}
-      <MyCalendarCard />
-      <MyPayslipsCard />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title={t('staff.announcements')}>{ann.data ? <AnnouncementList items={ann.data.slice(0, 6)} /> : <Spinner />}</Card>
         <Card title={t('staff.tools')}>
           <div className="grid gap-2 p-4">
-            {can('students.view') && <Link to="/app/students"><Button variant="secondary" className="w-full justify-start">{t('staff.learnerDir')}</Button></Link>}
-            {can('staff.view') && <Link to="/app/staff"><Button variant="secondary" className="w-full justify-start">{t('staff.staffDir')}</Button></Link>}
             {can('finance.collect') && <Link to="/app/finance?tab=learners"><Button className="w-full justify-start"><Wallet className="h-4 w-4" /> {t('staff.recordPayment')}</Button></Link>}
-            {can('finance.view', 'finance.collect') && <Link to="/app/finance"><Button variant="secondary" className="w-full justify-start"><Wallet className="h-4 w-4" /> {t('staff.feesOverview')}</Button></Link>}
             {can('finance.view') && <Link to="/app/finance?tab=unmatched"><Button variant="secondary" className="w-full justify-start">{t('staff.matchMpesa')}</Button></Link>}
             {can('finance.manage') && <Link to="/app/finance?tab=expenses"><Button variant="secondary" className="w-full justify-start">{t('staff.recordExpense')}</Button></Link>}
-            {can('reports.analytics') && <Link to="/app/reports"><Button variant="secondary" className="w-full justify-start">{t('nav.reports')}</Button></Link>}
-            {can('messages.send') && <Link to="/app/messages"><Button variant="secondary" className="w-full justify-start">{t('nav.messages')}</Button></Link>}
             {can('leave.request') && <Link to="/app/leave"><Button variant="secondary" className="w-full justify-start">{t('staff.myLeave')}</Button></Link>}
           </div>
         </Card>
       </div>
+      <MyCalendarCard />
+      <MyPayslipsCard />
     </div>
   );
 }

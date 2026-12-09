@@ -14,13 +14,21 @@ export interface Proposal {
 
 export type ProposalState = { status: 'pending' | 'working' | 'done' | 'cancelled' | 'error'; message?: string; body?: Record<string, unknown> };
 
+export type ChatTone = 'good' | 'warn' | 'bad' | 'neutral';
+export type ChatBlock =
+  | { type: 'stats'; title?: string; items: { label: string; value: string; hint?: string; tone?: ChatTone }[] }
+  | { type: 'table'; title?: string; columns: string[]; rows: (string | number)[][]; more?: number }
+  | { type: 'list'; title?: string; items: { primary: string; secondary?: string; tone?: ChatTone }[] };
+
 export interface ChatReply {
   engine: 'builtin' | 'claude';
   model: string | null;
   notice?: string;
   text: string;
   sources: { label: string }[];
-  navigate?: { path: string; label: string };
+  /** Shown as an "Open" chip; the panel only changes page by itself when `auto` is set. */
+  navigate?: { path: string; label: string; auto?: boolean };
+  blocks?: ChatBlock[];
   proposals: Proposal[];
   suggestions: string[];
   refused?: boolean;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { clsx } from 'clsx';
 import { PaperPlaneTilt, ArrowCounterClockwise } from '@phosphor-icons/react';
-import { Mail, Search, Info, Users, X } from '../components/icons';
+import { Mail, Phone, Plus, Search, Info, Users, X } from '../components/icons';
 import { useApi } from '../lib/hooks';
 import { api, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -45,14 +45,14 @@ export function MessagesPage() {
       <PageHeader
         eyebrow="Communication"
         title="Messages & SMS"
-        description="Every SMS EduOS sends to guardians and staff, including automatic absence alerts."
+        description="Every SMS Owlbrain sends to guardians and staff, including automatic absence alerts."
         actions={can('messages.send') && <Button onClick={() => setComposing(true)}><PaperPlaneTilt className="h-4 w-4" /> New SMS</Button>}
       />
       <div className="mb-4">
         {m.provider.live ? (
           <Alert tone="ok" title="Live: Africa's Talking">{m.provider.description}</Alert>
         ) : (
-          <Alert tone="warn" title="Simulated: messages are recorded here but not sent">No SMS leaves EduOS until an SMS provider (Africa's Talking) is connected. Contact guardians directly for anything urgent.</Alert>
+          <Alert tone="warn" title="Simulated: messages are recorded here but not sent">No SMS leaves Owlbrain until an SMS provider (Africa's Talking) is connected. Contact guardians directly for anything urgent.</Alert>
         )}
       </div>
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -190,7 +190,7 @@ const AUDIENCES: { key: AudienceType; label: string; hint: string }[] = [
   { key: 'parents_classes', label: 'Parents of classes', hint: 'Pick one or more classes' },
   { key: 'parents_levels', label: 'Parents of grades', hint: 'Pick one or more grades' },
   { key: 'staff_all', label: 'All staff', hint: 'Teaching and support staff' },
-  { key: 'people', label: 'Specific people', hint: 'Search guardians and staff' },
+  { key: 'people', label: 'People or a number', hint: 'Find a name, or type any phone number or email' },
 ];
 
 function Compose({ meta, onClose, onSent }: { meta: any; onClose: () => void; onSent: () => void }) {
@@ -208,7 +208,14 @@ function Compose({ meta, onClose, onSent }: { meta: any; onClose: () => void; on
   const audience = useMemo(() => {
     if (type === 'parents_classes') return { type, classIds };
     if (type === 'parents_levels') return { type, levelIds };
-    if (type === 'people') return { type, guardianIds: people.filter((p) => p.kind === 'guardian').map((p) => p.id), staffIds: people.filter((p) => p.kind === 'staff').map((p) => p.id) };
+    if (type === 'people')
+      return {
+        type,
+        guardianIds: people.filter((p) => p.kind === 'guardian').map((p) => p.id),
+        staffIds: people.filter((p) => p.kind === 'staff').map((p) => p.id),
+        numbers: people.filter((p) => p.kind === 'number').map((p) => p.id),
+        emails: people.filter((p) => p.kind === 'email').map((p) => p.id),
+      };
     return { type };
   }, [type, classIds, levelIds, people]);
   useEffect(() => setPreview(null), [audience, text]);
@@ -308,11 +315,25 @@ function Chips({ items, selected, onChange }: { items: any[]; selected: string[]
   );
 }
 
+/** A typed phone number or email, to send to someone who is not on the system. */
+function typedContact(q: string): { kind: 'number' | 'email'; id: string; name: string } | null {
+  const t = q.trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return { kind: 'email', id: t.toLowerCase(), name: t.toLowerCase() };
+  if (/^\+?[\d\s-]{9,16}$/.test(t) && t.replace(/\D/g, '').length >= 9) return { kind: 'number', id: t.replace(/[\s-]/g, ''), name: t.replace(/[\s-]/g, '') };
+  return null;
+}
+
 function PeoplePicker({ value, onChange }: { value: any[]; onChange: (v: any[]) => void }) {
   const [q, setQ] = useState('');
+  const typed = typedContact(q);
+  const addTyped = () => {
+    if (!typed) return;
+    if (!value.some((v) => v.kind === typed.kind && v.id === typed.id)) onChange([...value, typed]);
+    setQ('');
+  };
   const [results, setResults] = useState<any[]>([]);
   useEffect(() => {
-    if (q.trim().length < 2) { setResults([]); return; }
+    if (q.trim().length < 2 || typedContact(q)) { setResults([]); return; }
     const t = setTimeout(() => api.get<any[]>(`/messages/people?q=${encodeURIComponent(q.trim())}`).then(setResults).catch(() => setResults([])), 250);
     return () => clearTimeout(t);
   }, [q]);
@@ -322,6 +343,7 @@ function PeoplePicker({ value, onChange }: { value: any[]; onChange: (v: any[]) 
         <div className="flex flex-wrap gap-2">
           {value.map((p) => (
             <span key={p.kind + p.id} className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-3 py-1 text-sm">
+              {p.kind === 'number' ? <Phone className="h-3.5 w-3.5 text-ink-soft" aria-hidden /> : p.kind === 'email' ? <Mail className="h-3.5 w-3.5 text-ink-soft" aria-hidden /> : null}
               {p.name}
               <button aria-label={`Remove ${p.name}`} onClick={() => onChange(value.filter((x) => x !== p))}><X className="h-3.5 w-3.5" /></button>
             </span>
@@ -330,8 +352,25 @@ function PeoplePicker({ value, onChange }: { value: any[]; onChange: (v: any[]) 
       )}
       <div className="relative">
         <Search className="absolute left-3 top-2.5 h-4 w-4 text-ink-faint" />
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a guardian, learner or staff name" className="pl-9" />
+        <Input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && typed) { e.preventDefault(); addTyped(); } }}
+          placeholder="Name, phone number (07…) or email"
+          className="pl-9"
+          inputMode="text"
+        />
       </div>
+      {typed && (
+        <button type="button" onClick={addTyped} className="flex w-full items-center gap-3 rounded-xl border border-brand/40 bg-brand-soft px-3 py-2.5 text-left transition duration-300 ease-out hover:border-brand">
+          {typed.kind === 'number' ? <Phone className="h-4 w-4 text-brand" aria-hidden /> : <Mail className="h-4 w-4 text-brand" aria-hidden />}
+          <span className="min-w-0 flex-1">
+            <span className="body-5 block truncate">Send to {typed.name}</span>
+            <span className="caption-5 text-ink-soft">{typed.kind === 'number' ? 'As an SMS' : 'As an email'} · press Enter</span>
+          </span>
+          <Plus className="h-4 w-4 text-brand" aria-hidden />
+        </button>
+      )}
       {results.length > 0 && (
         <ul className="max-h-56 divide-y divide-surface-line overflow-y-auto rounded-xl border border-surface-line">
           {results.filter((r) => !value.some((v) => v.id === r.id)).map((r) => (
@@ -364,6 +403,7 @@ function PreviewPanel({ p }: { p: any }) {
           {' '}Guardians with several children get one message.
         </p>
       )}
+      {p.emails > 0 && <p className="caption-4 text-ink-soft">{p.emails === 1 ? '1 goes' : `${p.emails} go`} by email (no SMS charge).</p>}
       {!p.provider.live && <p className="caption-4 text-warn">Simulated: estimated cost only, nothing will be charged or sent.</p>}
       {p.sample.length > 0 && (
         <ul className="space-y-2">

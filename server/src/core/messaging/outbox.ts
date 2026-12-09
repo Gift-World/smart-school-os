@@ -25,12 +25,12 @@ function afterCommit(task: () => Promise<void>) {
 }
 
 /**
- * EduOS message outbox. Every SMS (and later email/WhatsApp) goes through queueMessage(),
+ * Owlbrain message outbox. Every SMS (and later email/WhatsApp) goes through queueMessage(),
  * which records it in `notifications` and hands it to the configured provider.
  *
  * Providers:
  *   - Africa's Talking, when AT_USERNAME and AT_API_KEY are set (AT_SENDER_ID optional).
- *   - Resend for email, when RESEND_API_KEY and EMAIL_FROM are set (e.g. "EduOS <hello@school.ac.ke>").
+ *   - Resend for email, when RESEND_API_KEY and EMAIL_FROM are set (e.g. "Owlbrain <hello@school.ac.ke>").
  *   - SMTP for email (e.g. a Gmail account with an app password), when SMTP_USER and SMTP_PASS
  *     are set. SMTP_HOST defaults to smtp.gmail.com, SMTP_PORT to 465. Used when Resend isn't.
  *   - Simulated otherwise: the message is stored with status "simulated" and never leaves
@@ -85,10 +85,10 @@ function smtpTransport(): Transporter {
   return smtp;
 }
 
-/** "EduOS <me@gmail.com>": Gmail only sends as the signed-in account, so default to it. */
+/** "Owlbrain <me@gmail.com>": Gmail only sends as the signed-in account, so default to it. */
 function fromAddress(): string {
   if (process.env.EMAIL_FROM) return process.env.EMAIL_FROM;
-  return `EduOS <${process.env.SMTP_USER}>`;
+  return `Owlbrain <${process.env.SMTP_USER}>`;
 }
 
 function providerFor(channel: OutgoingMessage['channel']) {
@@ -214,7 +214,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ESC[ch]);
  */
 export function emailLayout(o: { preheader?: string; heading: string; paragraphs: string[]; button?: { label: string; url: string }; footnote?: string; from?: string; accent?: string; lang?: Lang }): { text: string; html: string } {
   const lang = o.lang ?? 'en';
-  const from = o.from ?? 'EduOS';
+  const from = o.from ?? 'Owlbrain';
   const accent = o.accent && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#2563eb';
   const text = [
     o.heading,

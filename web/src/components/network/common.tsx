@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { TYPE_LABEL } from '../../lib/format';
 
-/** Shared types and small building blocks for EduOS Network 2.0. */
+/** Shared types and small building blocks for Owlbrain Network 2.0. */
 
 export interface SchoolCard {
   id: string;

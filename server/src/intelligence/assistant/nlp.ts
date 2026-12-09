@@ -16,7 +16,7 @@ export const VOCAB = [
   'acknowledge', 'insight', 'insights', 'attention', 'urgent', 'priorities', 'issues',
   'summarise', 'summarize', 'summary', 'explain', 'page', 'screen',
   'open', 'navigate', 'learners', 'learner', 'students', 'student', 'pupils', 'teachers', 'teacher', 'staff', 'parents', 'parent', 'guardians', 'classes',
-  'week', 'month', 'term', 'friday', 'monday', 'tuesday', 'wednesday', 'thursday', 'saturday', 'sunday', 'settings', 'dashboard', 'finance',
+  'week', 'month', 'term', 'friday', 'monday', 'tuesday', 'wednesday', 'thursday', 'saturday', 'sunday', 'settings', 'dashboard', 'overview', 'snapshot', 'finance',
   'children', 'child', 'daughter', 'son', 'kids', 'help', 'hello', 'transport', 'library', 'meals', 'kitchen', 'health', 'billing', 'roles', 'audit',
 ];
 const VOCAB_SET = new Set(VOCAB);

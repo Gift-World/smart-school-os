@@ -5,7 +5,7 @@ import { initials } from '../lib/format';
 import { tr } from '../lib/i18n';
 
 /**
- * EduOS component kit. Tokens live in tailwind.config.js; named text styles
+ * Owlbrain component kit. Tokens live in tailwind.config.js; named text styles
  * (heading-*, title-*, body-*, caption-*) in index.css. See docs/DESIGN-SYSTEM.md.
  */
 
@@ -177,7 +177,8 @@ export function Progress({ value, tone = 'brand' }: { value: number; tone?: 'bra
   );
 }
 
-export function Avatar({ name, size = 32, className }: { name: string; size?: number; className?: string }) {
+export function Avatar({ name, size = 32, className, src }: { name: string; size?: number; className?: string; src?: string | null }) {
+  if (src) return <img src={src} alt="" width={size} height={size} className={clsx('shrink-0 rounded-full object-cover', className)} style={{ width: size, height: size }} />;
   const hue = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
   return (
     <span className={clsx('inline-flex shrink-0 items-center justify-center rounded-full font-semibold', className)} style={{ width: size, height: size, fontSize: size * 0.38, background: `hsl(${hue} 70% 94%)`, color: `hsl(${hue} 45% 32%)` }} aria-hidden>
@@ -256,14 +257,14 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex animate-fade items-end justify-center bg-navy/50 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className={clsx('max-h-[92vh] w-full animate-rise overflow-y-auto rounded-t-3xl bg-white shadow-pop sm:rounded-3xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')} onMouseDown={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={clsx('max-h-[92vh] max-h-[92dvh] w-full animate-rise overflow-y-auto rounded-t-3xl bg-white shadow-pop sm:rounded-3xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')} onMouseDown={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-surface-line bg-white px-5 py-4">
           <h2 className="title-2 font-semibold">{title}</h2>
           <button onClick={onClose} className="rounded-lg p-2 text-ink-faint transition duration-300 ease-out hover:bg-navy/5 hover:text-ink" aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="modal-body p-5">{children}</div>
       </div>
     </div>
   );
@@ -315,23 +316,34 @@ export function CopyField({ value }: { value: string }) {
 }
 
 // ───── Brand
-/** The EduOS mark: three timetable lines, and one learner (green) noticed in time. */
+/** The Owlbrain AI mark: an owl's face (wisdom) whose eyes glow green (the AI that notices). */
+export const LOGO_BROW = 'M5.5 9.5 11 12.2 16 14.6 21 12.2 26.5 9.5';
+export const LOGO_BEAK = 'M14.5 21h3L16 23.6z';
 export function LogoMark({ size = 32, className }: { size?: number; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" className={className} aria-hidden>
       <rect width="32" height="32" rx="9" fill="#101B2D" />
-      <path d="M9 11h14M9 16h9M9 21h14" stroke="#60A5FA" strokeWidth="2.6" strokeLinecap="round" />
-      <circle cx="23" cy="16" r="2.4" fill="#16A34A" />
+      <path d={LOGO_BROW} fill="none" stroke="#60A5FA" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="11" cy="17.5" r="4.6" fill="none" stroke="#60A5FA" strokeWidth="2.4" />
+      <circle cx="21" cy="17.5" r="4.6" fill="none" stroke="#60A5FA" strokeWidth="2.4" />
+      <circle cx="11" cy="17.5" r="1.9" fill="#34D399" />
+      <circle cx="21" cy="17.5" r="1.9" fill="#34D399" />
+      <path d={LOGO_BEAK} fill="#E0F2FE" />
     </svg>
   );
 }
 
-export function Logo({ dark, className }: { dark?: boolean; className?: string }) {
+export function Logo({ dark, className, compact }: { dark?: boolean; className?: string; compact?: boolean }) {
   return (
     <span className={clsx('inline-flex items-center gap-2', className)}>
       <LogoMark size={30} className={dark ? 'rounded-[9px] ring-1 ring-white/15' : undefined} />
-      <span className={clsx('text-lg font-bold tracking-tight', dark ? 'text-white' : 'text-navy')}>
-        Edu<span className={dark ? 'text-sky' : 'text-[#2563EB]'}>OS</span>
+      <span className={clsx('inline-flex items-baseline gap-1.5 text-lg font-bold tracking-tight', dark ? 'text-white' : 'text-navy')}>
+        <span>
+          Owl<span className={dark ? 'text-sky' : 'text-[#2563EB]'}>brain</span>
+        </span>
+        {!compact && (
+          <span className={clsx('rounded-md px-1.5 py-px text-[10px] font-bold leading-4 tracking-wider', dark ? 'bg-white/10 text-emerald-300' : 'bg-emerald-50 text-emerald-700')}>AI</span>
+        )}
       </span>
     </span>
   );

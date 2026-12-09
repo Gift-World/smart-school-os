@@ -1,4 +1,4 @@
-// Builds EduOS for Vercel using the Build Output API (https://vercel.com/docs/build-output-api):
+// Builds Owlbrain for Vercel using the Build Output API (https://vercel.com/docs/build-output-api):
 //   .vercel/output/static/                 the web app (Vite build)
 //   .vercel/output/functions/api.func/     the API as one Node serverless function
 //   .vercel/output/config.json             routes: /api/* → function, everything else → SPA

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Receipt, Printer, Trash, PencilSimple, Bank, Money, HandCoins, ArrowCounterClockwise } from '@phosphor-icons/react';
+import { Receipt, Printer, Trash, PencilSimple, Bank, Money, HandCoins, ArrowCounterClockwise, UploadSimple } from '@phosphor-icons/react';
+import { parseTable } from '../components/BulkImport';
 import { Wallet, Search, Plus, Smartphone, CheckCircle2, AlertTriangle, ArrowLeft, Megaphone, Users, Clock, ChevronRight, Info, TrendUp } from '../components/icons';
 import { useApi } from '../lib/hooks';
 import { api, fieldError } from '../lib/api';
@@ -644,7 +645,8 @@ export function FinancePage() {
   const visible = TABS.filter((t) => canView || !['overview', 'expenses'].includes(t.key));
   const tab = visible.find((t) => t.key === params.get('tab'))?.key ?? visible[0].key;
   const opts = useApi<any>('/finance/options');
-  const [modal, setModal] = useState<null | 'pay' | 'mpesa' | 'remind'>(null);
+  const [modal, setModal] = useState<null | 'pay' | 'mpesa' | 'remind' | 'bank'>(null);
+  const t = useT();
   const [version, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
   const simulator = opts.data?.mpesa === 'simulator';
@@ -658,6 +660,7 @@ export function FinancePage() {
           <>
             {can('finance.manage', 'finance.collect') && opts.data?.canSms && <Button variant="secondary" onClick={() => setModal('remind')}><Megaphone className="h-4 w-4" /> Fee reminders</Button>}
             {can('finance.collect') && <Button variant="secondary" onClick={() => setModal('mpesa')}><Smartphone className="h-4 w-4" /> Request M-Pesa</Button>}
+            {can('finance.collect') && <Button variant="secondary" onClick={() => setModal('bank')}><Bank className="h-4 w-4" /> {t('bank.button')}</Button>}
             {can('finance.collect') && <Button onClick={() => setModal('pay')}><Plus className="h-4 w-4" /> Record payment</Button>}
           </>
         }
@@ -693,7 +696,213 @@ export function FinancePage() {
       <RecordPaymentModal open={modal === 'pay'} onClose={() => setModal(null)} onDone={bump} />
       <MpesaModal open={modal === 'mpesa'} onClose={() => setModal(null)} onDone={bump} simulator={simulator} />
       <RemindersModal open={modal === 'remind'} onClose={() => setModal(null)} classes={opts.data?.classes ?? []} />
+      <BankImportModal open={modal === 'bank'} onClose={() => setModal(null)} onDone={bump} />
     </div>
+  );
+}
+
+// ═════════════ Bank statement import
+type BankRow = { date: string; amount: number; reference: string; description: string; payerName: string };
+const bankNorm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
+const BANK_COLS: Record<keyof BankRow | 'credit' | 'debit', string[]> = {
+  date: ['date', 'transactiondate', 'transdate', 'txndate', 'valuedate', 'postingdate', 'bookingdate', 'trandate'],
+  credit: ['credit', 'credits', 'creditamount', 'moneyin', 'deposit', 'deposits', 'paidin', 'cr'],
+  debit: ['debit', 'debits', 'debitamount', 'moneyout', 'withdrawal', 'withdrawals', 'paidout', 'dr'],
+  amount: ['amount', 'amountkes', 'transactionamount', 'value'],
+  reference: ['reference', 'ref', 'refno', 'referenceno', 'referencenumber', 'transactionid', 'transactionref', 'transactionreference', 'txnid', 'txnref', 'receiptno', 'chequeno', 'bankreference', 'customerreference'],
+  description: ['description', 'narration', 'narrative', 'details', 'particulars', 'transactiondetails', 'remarks', 'memo'],
+  payerName: ['payer', 'payername', 'name', 'customername', 'depositor', 'depositorname', 'paidby', 'sender', 'sendername'],
+};
+const bankMoney = (s: string | undefined) => {
+  const v = (s ?? '').trim();
+  if (!v) return null;
+  const n = Number(v.replace(/[^0-9.]/g, ''));
+  if (!Number.isFinite(n)) return null;
+  return /^\(|^-|\)$|dr$/i.test(v) ? -n : n;
+};
+
+/** Statement text → rows. Skips bank preamble lines above the heading row. */
+function parseStatement(text: string): BankRow[] | null {
+  const table = parseTable(text);
+  for (let h = 0; h < Math.min(table.length, 15); h++) {
+    const col: Partial<Record<keyof typeof BANK_COLS, number>> = {};
+    table[h].forEach((cell, i) => {
+      const n = bankNorm(cell);
+      const k = (Object.keys(BANK_COLS) as (keyof typeof BANK_COLS)[]).find((k) => col[k] === undefined && BANK_COLS[k].includes(n));
+      if (k) col[k] = i;
+    });
+    if ((col.amount === undefined && col.credit === undefined) || (col.reference === undefined && col.description === undefined)) continue;
+    const cell = (r: string[], k: keyof typeof BANK_COLS) => (col[k] === undefined ? '' : (r[col[k]!] ?? '').trim());
+    return table.slice(h + 1).map((r) => {
+      const credit = bankMoney(cell(r, 'credit'));
+      const debit = bankMoney(cell(r, 'debit'));
+      const amount = col.credit !== undefined ? (credit ? Math.abs(credit) : debit ? -Math.abs(debit) : 0) : (bankMoney(cell(r, 'amount')) ?? 0);
+      return { date: cell(r, 'date'), amount, reference: cell(r, 'reference'), description: cell(r, 'description'), payerName: cell(r, 'payerName') };
+    });
+  }
+  return null;
+}
+
+const BANK_WHY: Record<string, Key> = {
+  'Not a credit': 'bank.why.notCredit',
+  'No reference': 'bank.why.noRef',
+  'Date not recognised': 'bank.why.date',
+  'No date': 'bank.why.date',
+  'Already recorded': 'bank.why.recorded',
+  'Repeated in this file': 'bank.why.repeated',
+  'Several admission numbers': 'bank.why.several',
+  'Name fits several learners': 'bank.why.several',
+  'No admission number or name found': 'bank.why.none',
+};
+
+function BankImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+  const t = useT();
+  const toast = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState('');
+  const [rows, setRows] = useState<BankRow[]>([]);
+  const [check, setCheck] = useState<any | null>(null);
+  const [chosen, setChosen] = useState<Record<number, any>>({});
+  const [picking, setPicking] = useState<number | null>(null);
+  const [result, setResult] = useState<any | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setText(''); setRows([]); setCheck(null); setChosen({}); setPicking(null); setResult(null); setError(null);
+  }, [open]);
+
+  const load = async (file: File) => {
+    if (/\.xlsx?$/i.test(file.name)) return setError(t('bank.intro'));
+    setError(null);
+    setText(await file.text());
+  };
+  const runCheck = async () => {
+    const parsed = parseStatement(text);
+    if (!parsed?.length) return setError(t('bank.noColumns'));
+    if (parsed.length > 1000) return setError(t('bank.tooMany'));
+    setBusy(true); setError(null);
+    try {
+      setRows(parsed);
+      setCheck(await api.post<any>('/finance/bank-import', { rows: parsed }));
+      setChosen({}); setPicking(null);
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toPost = check ? check.rows.filter((r: any) => (r.status === 'matched' || r.status === 'unmatched') && (chosen[r.row] || r.status === 'matched')).length : 0;
+  const post = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await api.post<any>('/finance/bank-import', { dryRun: false, rows: rows.map((x, i) => ({ ...x, studentId: chosen[i + 1]?.id ?? null })) });
+      setResult(r);
+      toast(t('bank.posted', { n: r.summary.posted }));
+      onDone();
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chip = (r: any) =>
+    r.status === 'matched' ? <Badge tone="ok">{t('bank.matched')}</Badge>
+    : r.status === 'unmatched' ? <Badge tone="warn">{t('bank.needsLearner')}</Badge>
+    : r.status === 'duplicate' ? <Badge tone="neutral">{t('bank.duplicate')}</Badge>
+    : <Badge tone="neutral">{t('bank.skipped')}</Badge>;
+
+  const s = check?.summary;
+  return (
+    <Modal open={open} onClose={onClose} title={t('bank.button')} wide>
+      {result ? (
+        <div className="space-y-4 text-center">
+          <CheckCircle2 weight="fill" className="mx-auto h-12 w-12 text-growth" />
+          <p className="heading-6">{t('bank.posted', { n: result.summary.posted })}</p>
+          {result.summary.unmatched > 0 && <p className="body-6 text-ink-soft">{t('bank.leftOver', { n: result.summary.unmatched })}</p>}
+          <div className="flex justify-center gap-2">
+            {result.summary.unmatched > 0 && <Button variant="secondary" onClick={() => { setCheck(result); setResult(null); setChosen({}); }}>{t('bank.back')}</Button>}
+            <Button onClick={onClose}>{t('common.done')}</Button>
+          </div>
+        </div>
+      ) : !check ? (
+        <div className="space-y-3">
+          <p className="body-6 text-ink-soft">{t('bank.intro')}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={() => fileRef.current?.click()}><UploadSimple className="h-4 w-4" /> {t('bank.upload')}</Button>
+            <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv,.xlsx,.xls" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = ''; }} />
+          </div>
+          <textarea
+            value={text}
+            onChange={(e) => { setText(e.target.value); setError(null); }}
+            placeholder={t('bank.paste')}
+            aria-label={t('bank.paste')}
+            rows={6}
+            className="w-full rounded-xl border border-surface-line bg-white p-3 font-mono text-xs outline-none focus:border-brand focus:ring-4 focus:ring-brand/15"
+          />
+          <p className="caption-5 text-ink-faint">{t('bank.columns')}</p>
+          {error && <Alert tone="bad">{error}</Alert>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button loading={busy} disabled={!text.trim()} onClick={runCheck}>{t('bank.check')}</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            <Badge tone="ok">{t('bank.matched')} {s.matched}</Badge>
+            {s.unmatched > 0 && <Badge tone="warn">{t('bank.needsLearner')} {s.unmatched}</Badge>}
+            {s.duplicate > 0 && <Badge>{t('bank.duplicate')} {s.duplicate}</Badge>}
+            {s.ignored > 0 && <Badge>{t('bank.skipped')} {s.ignored}</Badge>}
+          </div>
+          <ul className="max-h-[55vh] divide-y divide-surface-line overflow-y-auto rounded-xl border border-surface-line">
+            {check.rows.map((r: any) => {
+              const pick = chosen[r.row];
+              const learner = pick ?? r.learner;
+              const canPick = !r.posted && (r.status === 'matched' || r.status === 'unmatched');
+              return (
+                <li key={r.row} className={clsx('px-3 py-2.5', (r.status === 'duplicate' || r.status === 'ignored') && 'opacity-60')}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{r.description || r.payerName || r.reference || '—'}</p>
+                      <p className="truncate text-xs text-ink-soft">{[r.date ? fmtDate(r.date) : null, r.reference, r.payerName && r.description ? r.payerName : null].filter(Boolean).join(' · ')}</p>
+                    </div>
+                    <span className={clsx('money shrink-0 text-sm font-semibold', r.amount > 0 ? 'text-ink' : 'text-ink-faint')}>{fmtMoney(r.amount)}</span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    {pick ? <Badge tone="ok">{t('bank.matched')}</Badge> : chip(r)}
+                    {learner && (r.status === 'matched' || pick) ? (
+                      <span className="text-xs">
+                        <span className="font-semibold">{learner.name}</span> · Adm {learner.admissionNo}
+                        {!pick && r.matchedBy === 'name' && <span className="text-ink-soft"> · {t('bank.byName')}</span>}
+                        {!pick && r.confidence === 'medium' && <span className="text-warn"> · {t('bank.check2')}</span>}
+                      </span>
+                    ) : r.reason ? (
+                      <span className="text-xs text-ink-soft">{BANK_WHY[r.reason] ? t(BANK_WHY[r.reason]) : r.reason}</span>
+                    ) : null}
+                    {canPick && picking !== r.row && (
+                      <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setPicking(r.row)}>{learner && (r.status === 'matched' || pick) ? t('bank.change') : t('bank.choose')}</Button>
+                    )}
+                  </div>
+                  {picking === r.row && (
+                    <div className="mt-2">
+                      <LearnerPicker value={null} onChange={(l) => { if (l) setChosen((c) => ({ ...c, [r.row]: l })); setPicking(null); }} />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {toPost === 0 && <p className="caption-5 text-ink-soft">{t('bank.nothing')}</p>}
+          {error && <Alert tone="bad">{error}</Alert>}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="secondary" onClick={() => { setCheck(null); setError(null); }}>{t('bank.back')}</Button>
+            <Button loading={busy} disabled={toPost === 0} onClick={post}>{toPost === 1 ? t('bank.postOne') : t('bank.post', { n: toPost })}</Button>
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }
 

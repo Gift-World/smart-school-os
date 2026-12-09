@@ -47,20 +47,20 @@ function AttendanceOverview() {
       {loading && !data ? <Spinner /> : tab === 'learners' ? (
         <Card title={`${totals.taken} of ${data.classes.filter((c: any) => c.learners).length} registers taken`} subtitle={`${totals.present} present · ${totals.absent} absent`}>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px]">
-              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Class</th><th className="th">Class teacher</th><th className="th">Present</th><th className="th">Absent</th><th className="th">Late</th><th className="th">Taken at</th><th className="th" /></tr></thead>
+            <table className="w-full md:min-w-[640px]">
+              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Class</th><th className="th hidden md:table-cell">Class teacher</th><th className="th">Present</th><th className="th hidden sm:table-cell">Absent</th><th className="th hidden sm:table-cell">Late</th><th className="th hidden sm:table-cell">Taken at</th><th className="th" /></tr></thead>
               <tbody className="divide-y divide-surface-line">
                 {data.classes.map((c: any) => {
                   const marked = c.present + c.late + c.absent + c.excused;
                   const r = pct(c.present + c.late, marked);
                   return (
                     <tr key={c.id}>
-                      <td className="td font-medium">{c.name}</td>
-                      <td className="td text-ink-soft">{c.classTeacher ?? <span className="text-warn">Unassigned</span>}</td>
-                      <td className="td">{marked ? <div className="flex items-center gap-2"><div className="w-20"><Progress value={r ?? 0} tone={r! >= 90 ? 'ok' : r! >= 85 ? 'warn' : 'bad'} /></div><span className="text-xs tabular-nums">{c.present + c.late}/{c.learners}</span></div> : '—'}</td>
-                      <td className="td tabular-nums">{marked ? c.absent : '—'}</td>
-                      <td className="td tabular-nums">{marked ? c.late : '—'}</td>
-                      <td className="td text-xs">{c.recordedAt ? fmtTime(c.recordedAt) : c.learners ? <Badge tone="warn">Not taken</Badge> : <span className="text-ink-faint">No learners</span>}</td>
+                      <td className="td font-medium">{c.name}{!c.recordedAt && c.learners > 0 && <span className="block text-xs font-normal text-warn sm:hidden">Not taken</span>}</td>
+                      <td className="td hidden text-ink-soft md:table-cell">{c.classTeacher ?? <span className="text-warn">Unassigned</span>}</td>
+                      <td className="td">{marked ? <div className="flex items-center gap-2"><div className="hidden w-20 sm:block"><Progress value={r ?? 0} tone={r! >= 90 ? 'ok' : r! >= 85 ? 'warn' : 'bad'} /></div><span className="text-xs tabular-nums">{c.present + c.late}/{c.learners}</span></div> : '—'}</td>
+                      <td className="td hidden tabular-nums sm:table-cell">{marked ? c.absent : '—'}</td>
+                      <td className="td hidden tabular-nums sm:table-cell">{marked ? c.late : '—'}</td>
+                      <td className="td hidden text-xs sm:table-cell">{c.recordedAt ? fmtTime(c.recordedAt) : c.learners ? <Badge tone="warn">Not taken</Badge> : <span className="text-ink-faint">No learners</span>}</td>
                       <td className="td text-right">{c.learners > 0 && <Link to={`/app/attendance/register/${c.id}?date=${date}`} className="text-xs font-medium text-brand">{c.recordedAt ? 'View' : 'Take'} →</Link>}</td>
                     </tr>
                   );
@@ -72,16 +72,16 @@ function AttendanceOverview() {
       ) : (
         <Card title={`${data.staff.filter((s: any) => s.clockInAt).length} of ${data.staff.length} staff clocked in`}>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px]">
-              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Staff</th><th className="th">In</th><th className="th">Out</th><th className="th">Status</th><th className="th">Method</th></tr></thead>
+            <table className="w-full md:min-w-[640px]">
+              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Staff</th><th className="th">In</th><th className="th hidden sm:table-cell">Out</th><th className="th">Status</th><th className="th hidden md:table-cell">Method</th></tr></thead>
               <tbody className="divide-y divide-surface-line">
                 {data.staff.map((s: any) => (
                   <tr key={s.id}>
                     <td className="td"><div className="flex items-center gap-2.5"><Avatar name={s.fullName} size={28} /><span><span className="font-medium">{s.fullName}</span><span className="block text-xs text-ink-soft">{s.jobTitle}</span></span></div></td>
                     <td className="td tabular-nums">{fmtTime(s.clockInAt)}</td>
-                    <td className="td tabular-nums">{fmtTime(s.clockOutAt)}{s.earlyDeparture && <Badge tone="warn" className="ml-1">Early</Badge>}</td>
+                    <td className="td hidden tabular-nums sm:table-cell">{fmtTime(s.clockOutAt)}{s.earlyDeparture && <Badge tone="warn" className="ml-1">Early</Badge>}</td>
                     <td className="td">{s.clockInAt ? <Badge tone={s.status === 'late' ? 'warn' : 'ok'}>{s.status === 'late' ? 'Late' : 'On time'}</Badge> : s.status === 'leave' ? <Badge tone="brand">Leave</Badge> : <Badge tone="bad">Not in</Badge>}</td>
-                    <td className="td text-xs text-ink-soft">{s.method ? (s.method === 'qr' ? 'Gate QR' : s.selfReported ? 'Self-reported' : s.method) : '—'}{s.duplicateScans > 0 && <span className="ml-1 text-ink-faint">· {s.duplicateScans} repeat scan{s.duplicateScans > 1 ? 's' : ''}</span>}</td>
+                    <td className="td hidden text-xs text-ink-soft md:table-cell">{s.method ? (s.method === 'qr' ? 'Gate QR' : s.selfReported ? 'Self-reported' : s.method) : '—'}{s.duplicateScans > 0 && <span className="ml-1 text-ink-faint">· {s.duplicateScans} repeat scan{s.duplicateScans > 1 ? 's' : ''}</span>}</td>
                   </tr>
                 ))}
               </tbody>

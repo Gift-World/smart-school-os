@@ -532,7 +532,7 @@ export function ProfileSettings() {
         <Moderation />
         <Card title="Consent" subtitle="Both are off until you switch them on. Changes are recorded in your audit log.">
           <div className="space-y-6 p-5">
-            <Toggle checked={f.listed} onChange={(v) => setF({ ...f, listed: v })} label="List our school in the network" description="Other schools on EduOS can see your name, type, county, size band, profile and posts. Never learner or staff records." />
+            <Toggle checked={f.listed} onChange={(v) => setF({ ...f, listed: v })} label="List our school in the network" description="Other schools on Owlbrain can see your name, type, county, size band, profile and posts. Never learner or staff records." />
             <Toggle
               checked={f.shareBenchmarks}
               onChange={(v) => setF({ ...f, shareBenchmarks: v })}

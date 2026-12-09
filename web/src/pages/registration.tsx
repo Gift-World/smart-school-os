@@ -409,7 +409,7 @@ export function RegistrationPage() {
   const students = data.students.filter((s: any) => !q || `${s.name} ${s.admissionNo} ${s.className}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="animate-fade">
-      <PageHeader eyebrow="Registry" title="Unit registration" description={`Offer units each ${t.period}, approve registrations, record marks and publish grades. GPA and transcripts update automatically.`}
+      <PageHeader eyebrow="Registry" title="Unit registration" description="Offer units, approve registrations, record marks, publish grades."
         actions={<Select value={period.id} onChange={(e) => set('period', e.target.value)} aria-label={t.Period} className="w-auto">{data.periods.map((p: any) => <option key={p.id} value={p.id}>{p.name} · {p.yearName}{p.isCurrent ? ' (current)' : ''}</option>)}</Select>} />
 
       <div className="card mb-5 flex flex-col gap-3 p-5 sm:flex-row sm:items-center">
@@ -743,7 +743,7 @@ export function TranscriptPage() {
             <p className="money font-mono text-sm font-semibold tracking-wider">{tr.verification.code}</p>
           </div>
         </section>
-        <p className="caption-5 border-t border-surface-line bg-surface-sunken px-5 py-2 text-center text-ink-faint">Issued through EduOS. Not valid if altered. Confirm the verification code with the Registry.</p>
+        <p className="caption-5 border-t border-surface-line bg-surface-sunken px-5 py-2 text-center text-ink-faint">Issued through Owlbrain. Not valid if altered. Confirm the verification code with the Registry.</p>
       </article>
       <p className="no-print caption-4 mx-auto mt-3 max-w-3xl text-ink-soft"><Warning className="mr-1 inline h-4 w-4" />Only published results appear on the transcript. <DownloadSimple className="ml-1 inline h-4 w-4" /> Use “Print or save PDF” to download.</p>
     </div>

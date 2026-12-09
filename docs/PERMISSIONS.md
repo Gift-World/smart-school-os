@@ -28,7 +28,7 @@ The catalog lives in `server/src/authz/permissions.ts`.
 | `insights.view` / `insights.manage` | See / acknowledge & resolve insights |
 | `audit.view` | Read the audit log |
 | `subscription.view` | Plan, entitlements, billing history |
-| `network.view` | EduOS Network: directory and peer benchmarks (owner, principal, deputy) |
+| `network.view` | Owlbrain Network: directory and peer benchmarks (owner, principal, deputy) |
 | `network.manage` | Opt in, edit the school profile, send and answer connection requests (owner, principal) |
 | `children.view` | Guardian: linked learners only |
 | `self.view` | Learner: own records only |

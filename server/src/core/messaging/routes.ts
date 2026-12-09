@@ -4,7 +4,8 @@ import { requirePerm, requireModule, tenant, audit, can, type Env, type TenantAu
 import { body, query, HttpError, zDate, zUuid } from '../lib/http.js';
 import { addDays, localDate } from '../lib/time.js';
 import type { Tx } from '../db/client.js';
-import { queueMessage, retryMessage, smsProvider } from './outbox.js';
+import { emailLayout, queueMessage, retryMessage, smsProvider } from './outbox.js';
+import { normalizePhone } from '../locale/countries.js';
 import { SMS_TEMPLATES, firstName, joinNames, renderSms, shortSchool, smsSegments, templateName } from './templates.js';
 
 export const messagingRoutes = new Hono<Env>();
@@ -154,7 +155,14 @@ const audienceSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('parents_classes'), classIds: z.array(zUuid).min(1, 'Choose at least one class').max(100) }),
   z.object({ type: z.literal('parents_levels'), levelIds: z.array(zUuid).min(1, 'Choose at least one grade').max(50) }),
   z.object({ type: z.literal('staff_all') }),
-  z.object({ type: z.literal('people'), guardianIds: z.array(zUuid).max(200).default([]), staffIds: z.array(zUuid).max(200).default([]) }),
+  z.object({
+    type: z.literal('people'),
+    guardianIds: z.array(zUuid).max(200).default([]),
+    staffIds: z.array(zUuid).max(200).default([]),
+    // Typed in by hand: someone who is not on the system (yet), or a number/address to use just this once.
+    numbers: z.array(z.string().trim().min(5).max(40)).max(50).default([]),
+    emails: z.array(z.string().trim().toLowerCase().email('Check the email address').max(200)).max(50).default([]),
+  }),
 ]);
 type Audience = z.infer<typeof audienceSchema>;
 
@@ -165,7 +173,8 @@ const composeSchema = z.object({
 });
 
 interface Recipient {
-  kind: 'guardian' | 'staff';
+  kind: 'guardian' | 'staff' | 'number' | 'email';
+  email?: string;
   id: string;
   name: string;
   phone: string | null;
@@ -178,7 +187,7 @@ interface Recipient {
  * Resolves an audience into one recipient per guardian (siblings share one message) or per
  * staff member, with the guardian's latest SMS consent.
  */
-async function resolveRecipients(tx: Tx, a: Audience): Promise<Recipient[]> {
+async function resolveRecipients(tx: Tx, a: Audience, country: string): Promise<Recipient[]> {
   const out: Recipient[] = [];
   const guardians = async (studentWhere: string, params: unknown[], guardianFilter = '') => {
     const rows = (
@@ -216,7 +225,14 @@ async function resolveRecipients(tx: Tx, a: Audience): Promise<Recipient[]> {
     case 'people':
       if (a.guardianIds.length) await guardians('true', [a.guardianIds], 'and g.id = any($1::uuid[])');
       if (a.staffIds.length) await staff('id = any($1::uuid[])', [a.staffIds]);
-      if (!a.guardianIds.length && !a.staffIds.length) throw new HttpError(422, 'Choose at least one person', { audience: ['Choose at least one person'] });
+      for (const raw of a.numbers) {
+        const phone = normalizePhone(raw, country);
+        if (!phone) throw new HttpError(422, `Check the phone number ${raw}`, { audience: [`Check the phone number ${raw}`] });
+        out.push({ kind: 'number', id: phone, name: raw, phone, userId: null, learners: [], consent: null });
+      }
+      for (const email of a.emails) out.push({ kind: 'email', id: email, name: email, phone: null, email, userId: null, learners: [], consent: null });
+      if (!out.length && !a.guardianIds.length && !a.staffIds.length && !a.numbers.length && !a.emails.length)
+        throw new HttpError(422, 'Choose at least one person or type a number', { audience: ['Choose at least one person or type a number'] });
       break;
   }
   return out;
@@ -224,12 +240,17 @@ async function resolveRecipients(tx: Tx, a: Audience): Promise<Recipient[]> {
 
 async function plan(tx: Tx, auth: TenantAuth, input: z.infer<typeof composeSchema>) {
   const school = shortSchool((await tx.query<{ name: string }>(`select name from institutions where id = $1`, [auth.institutionId])).rows[0]?.name ?? '');
-  const recipients = await resolveRecipients(tx, input.audience);
+  const recipients = await resolveRecipients(tx, input.audience, auth.locale.country);
   const send: (Recipient & { body: string })[] = [];
   const skipped = { noConsent: 0, noPhone: 0, duplicatePhone: 0 };
   const skippedPeople: { name: string; reason: string }[] = [];
   const phones = new Set<string>();
   for (const r of recipients) {
+    if (r.kind === 'email') {
+      if (!phones.has(r.email!)) send.push({ ...r, body: renderSms(input.body, { guardian: '', learner: '', school }) });
+      phones.add(r.email!);
+      continue;
+    }
     if (r.kind === 'guardian' && r.consent !== true) {
       skipped.noConsent++;
       skippedPeople.push({ name: r.name, reason: 'No SMS consent' });
@@ -245,14 +266,18 @@ async function plan(tx: Tx, auth: TenantAuth, input: z.infer<typeof composeSchem
       continue;
     }
     phones.add(r.phone);
-    send.push({ ...r, body: renderSms(input.body, { guardian: firstName(r.name), learner: joinNames(r.learners), school }) });
+    // A typed number has no name: {guardian} becomes the generic "Parent".
+    const body = r.kind === 'number' ? renderSms(input.body, { guardian: '', learner: '', school }) : renderSms(input.body, { guardian: firstName(r.name), learner: joinNames(r.learners), school });
+    send.push({ ...r, body });
   }
   const cost = await costPerSegment(tx);
-  const segments = send.reduce((n, r) => n + smsSegments(r.body).segments, 0);
+  const segments = send.reduce((n, r) => n + (r.kind === 'email' ? 0 : smsSegments(r.body).segments), 0);
+  const emails = send.filter((r) => r.kind === 'email').length;
   return {
     send,
     summary: {
       recipients: send.length,
+      emails,
       skipped: skipped.noConsent + skipped.noPhone + skipped.duplicatePhone,
       skippedBreakdown: skipped,
       skippedPeople: skippedPeople.slice(0, 50),
@@ -261,7 +286,7 @@ async function plan(tx: Tx, auth: TenantAuth, input: z.infer<typeof composeSchem
       costPerSegment: cost,
       currency: auth.locale.currency,
       provider: providerInfo(),
-      sample: send.slice(0, 25).map((r) => ({ name: r.name, phone: r.phone, kind: r.kind, learners: r.learners, body: r.body, ...smsSegments(r.body) })),
+      sample: send.slice(0, 25).map((r) => ({ name: r.name, phone: r.phone ?? r.email, kind: r.kind, learners: r.learners, body: r.body, ...smsSegments(r.body) })),
     },
   };
 }
@@ -280,7 +305,25 @@ messagingRoutes.post('/messages/send', async (c) => {
     const p = await plan(tx, auth, input);
     if (!p.send.length) throw new HttpError(422, 'Nobody in this audience can receive SMS. Check consent and phone numbers.');
     const batchId = crypto.randomUUID();
-    for (const r of p.send)
+    const schoolName = (await tx.query<{ name: string }>(`select name from institutions where id = $1`, [auth.institutionId])).rows[0]?.name ?? 'Your school';
+    for (const r of p.send) {
+      if (r.kind === 'email') {
+        const mail = emailLayout({ heading: `A message from ${schoolName}`, paragraphs: r.body.split(/\n+/), from: schoolName });
+        await queueMessage(tx, {
+          institutionId: auth.institutionId,
+          channel: 'email',
+          to: r.email!,
+          toName: null,
+          template: input.template,
+          body: r.body,
+          subject: `A message from ${schoolName}`,
+          html: mail.html,
+          entity: 'message_batch',
+          entityId: batchId,
+          createdBy: auth.user.id,
+        });
+        continue;
+      }
       await queueMessage(tx, {
         institutionId: auth.institutionId,
         to: r.phone!,
@@ -292,6 +335,7 @@ messagingRoutes.post('/messages/send', async (c) => {
         entityId: batchId,
         createdBy: auth.user.id,
       });
+    }
     await audit(tx, auth, 'messages.sent', 'message_batch', batchId, {
       audience: input.audience.type,
       template: input.template,

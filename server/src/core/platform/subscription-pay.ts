@@ -3,10 +3,10 @@ import { withSystem, type Tx } from '../db/client.js';
 import { HttpError } from '../lib/http.js';
 
 /**
- * EduOS subscription payments: the school pays its EduOS plan by M-Pesa STK Push.
+ * Owlbrain subscription payments: the school pays its Owlbrain plan by M-Pesa STK Push.
  *
  * Same shape as the school-fee M-Pesa driver (operations/finance/mpesa.ts), but the money goes to
- * EduOS, so it uses EduOS's own Daraja credentials (EDUOS_MPESA_CONSUMER_KEY, _CONSUMER_SECRET,
+ * Owlbrain, so it uses Owlbrain's own Daraja credentials (EDUOS_MPESA_CONSUMER_KEY, _CONSUMER_SECRET,
  * _SHORTCODE, _PASSKEY, _CALLBACK_URL, _CALLBACK_SECRET; EDUOS_MPESA_ENV=production for live) and
  * records into subscription_invoices / subscription_payments, never into school fee tables.
  * Without credentials a simulator completes the request after BILLING_SIM_DELAY_MS (default 4 s);
@@ -71,7 +71,7 @@ export function computeBillingState(
       const left = trialEnd != null ? Math.max(0, Math.ceil((trialEnd - now) / DAY)) : null;
       return { ...none, state: 'trial', graceDaysLeft: null, message: left != null ? `${left} day${left === 1 ? '' : 's'} of your free trial left.` : null };
     }
-    if (openInvoices.length) return { ...none, state: 'due', message: 'Your EduOS invoice for this term is ready to pay.' };
+    if (openInvoices.length) return { ...none, state: 'due', message: 'Your Owlbrain invoice for this term is ready to pay.' };
     return none;
   }
   const since = Math.min(...candidates);
@@ -79,14 +79,14 @@ export function computeBillingState(
   const overdueSince = new Date(since).toISOString();
   if (days <= GRACE_DAYS) {
     const left = GRACE_DAYS - days;
-    return { state: 'grace', overdueSince, daysOverdue: days, graceDaysLeft: left, message: `Your EduOS subscription payment is overdue. Everything keeps working for ${left} more day${left === 1 ? '' : 's'}; pay by M-Pesa to stay active.` };
+    return { state: 'grace', overdueSince, daysOverdue: days, graceDaysLeft: left, message: `Your Owlbrain subscription payment is overdue. Everything keeps working for ${left} more day${left === 1 ? '' : 's'}; pay by M-Pesa to stay active.` };
   }
   return {
     state: 'restricted',
     overdueSince,
     daysOverdue: days,
     graceDaysLeft: 0,
-    message: `Your EduOS subscription is ${days} days overdue. The school may be switched to read-only until it is paid. Your data and exports always stay available.`,
+    message: `Your Owlbrain subscription is ${days} days overdue. The school may be switched to read-only until it is paid. Your data and exports always stay available.`,
   };
 }
 
@@ -123,7 +123,7 @@ export async function syncBillingState(institutionId: string): Promise<BillingSt
  */
 export async function ensureTermInvoice(tx: Tx, institutionId: string, currency: string) {
   const sub = await subscriptionRow(tx, institutionId);
-  if (!sub) throw new HttpError(409, 'This school has no EduOS subscription. Contact EduOS support.');
+  if (!sub) throw new HttpError(409, 'This school has no Owlbrain subscription. Contact Owlbrain support.');
   const term = (
     await tx.query<{ name: string; year: string; starts_on: string; ends_on: string }>(
       `select p.name, y.name as year, p.starts_on::text, p.ends_on::text from academic_periods p join academic_years y on y.id = p.academic_year_id
@@ -151,7 +151,7 @@ export async function ensureTermInvoice(tx: Tx, institutionId: string, currency:
     model = 'per_learner_term';
     price = pick('per_learner_term');
   }
-  if (!price?.amount) throw new HttpError(409, `The ${sub.planName} plan is priced by quote. EduOS will send your invoice directly.`);
+  if (!price?.amount) throw new HttpError(409, `The ${sub.planName} plan is priced by quote. Owlbrain will send your invoice directly.`);
   const amount = model === 'per_learner_term' ? Math.round(price.amount * Math.max(1, learners)) : price.amount;
   // Payment is due when the trial ends, or 14 days into the term.
   const trialEnd = sub.status === 'trialing' && sub.trialEndsAt ? new Date(sub.trialEndsAt).toISOString().slice(0, 10) : null;
@@ -200,7 +200,7 @@ export async function startSubscriptionStk(opts: { institutionId: string; invoic
     return { id: pay.id, status: 'pending', phone, mode: 'simulator' as const, message: `Simulated request sent to ${phone.replace(/^254/, '0')}. It completes in a few seconds.` };
   }
   await sendDaraja(pay.id, phone, pay.amount, pay.invoiceNo);
-  return { id: pay.id, status: 'pending', phone, mode: 'daraja' as const, message: `Check the phone ${phone.replace(/^254/, '0')} and enter the M-Pesa PIN to pay EduOS.` };
+  return { id: pay.id, status: 'pending', phone, mode: 'daraja' as const, message: `Check the phone ${phone.replace(/^254/, '0')} and enter the M-Pesa PIN to pay Owlbrain.` };
 }
 
 function simReceipt() {
@@ -274,7 +274,7 @@ async function sendDaraja(paymentId: string, phone: string, amount: number, invo
         PhoneNumber: phone,
         CallBackURL: `${env('CALLBACK_URL')!.replace(/\/$/, '')}/${secret}`,
         AccountReference: invoiceNo.slice(0, 12),
-        TransactionDesc: 'EduOS plan',
+        TransactionDesc: 'Owlbrain plan',
       }),
     });
     const data: any = await res.json().catch(() => null);

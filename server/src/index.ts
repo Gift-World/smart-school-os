@@ -19,4 +19,4 @@ if (shouldSeed) {
   }
 }
 
-serve({ fetch: createApp().fetch, port }, () => console.log(`[api] EduOS API on http://localhost:${port}`));
+serve({ fetch: createApp().fetch, port }, () => console.log(`[api] Owlbrain API on http://localhost:${port}`));

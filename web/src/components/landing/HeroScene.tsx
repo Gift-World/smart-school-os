@@ -22,7 +22,7 @@ function Layer({ z, className, float, children }: { z: number; className?: strin
 export function HeroScene() {
   const { area, target } = useTilt<HTMLDivElement>(6);
   return (
-    <div ref={area} className="lp-scene relative mx-auto w-full max-w-[620px] pb-16 pt-8 sm:pb-20" aria-label="Preview of the EduOS principal command center and parent app" role="img">
+    <div ref={area} className="lp-scene relative mx-auto w-full max-w-[620px] pb-16 pt-8 sm:pb-20" aria-label="Preview of the Owlbrain principal command center and parent app" role="img">
       <div ref={target} className="lp-tilt lp-hero-tilt lp-3d relative">
         <div className="lp-z" aria-hidden>
           <Laptop>

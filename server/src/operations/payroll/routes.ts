@@ -346,7 +346,7 @@ payrollRoutes.get('/payroll/runs/:id/payment-schedule.csv', async (c) => {
 
 /**
  * Bank transfer list: everyone paid by bank, grouped by bank, with branch, masked account and net pay.
- * EduOS keeps only the last 4 digits of an account, so the bursar keys (or uploads) the full
+ * Owlbrain keeps only the last 4 digits of an account, so the bursar keys (or uploads) the full
  * numbers in the bank's own portal and uses this list to check every line and the total.
  */
 payrollRoutes.get('/payroll/runs/:id/bank-transfers.csv', async (c) => {
@@ -361,7 +361,7 @@ payrollRoutes.get('/payroll/runs/:id/bank-transfers.csv', async (c) => {
   const others = await tenant(auth, async (tx) => (await tx.query<{ method: string; n: number; net: number }>(`select pay_method as method, count(*)::int as n, sum(net)::float8 as net from payslips where run_id = $1 and pay_method <> 'bank' group by pay_method order by pay_method`, [runId])).rows);
   const rows: (string | number | null)[][] = [
     [`Bank transfer list: ${school}, salaries for ${periodLabel(run.period)}`],
-    ['IMPORTANT: EduOS stores only the last 4 digits of each account. Enter or upload the full account numbers in your bank’s portal, then check each name, last 4 digits and amount against this list before you authorise payment.'],
+    ['IMPORTANT: Owlbrain stores only the last 4 digits of each account. Enter or upload the full account numbers in your bank’s portal, then check each name, last 4 digits and amount against this list before you authorise payment.'],
     [],
     ['#', 'Staff no', 'Name', 'Bank', 'Branch', 'Account (masked)', 'Net pay (KES)', 'Narration'],
   ];

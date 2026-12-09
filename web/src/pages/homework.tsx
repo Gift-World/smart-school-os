@@ -188,7 +188,7 @@ function StaffHomework() {
       <PageHeader
         eyebrow={meta.data.seesAll && !meta.data.canSet ? 'Across the school' : 'Teaching'}
         title="Homework & assignments"
-        description={`Set work, see who has handed it in and give feedback ${t.learners} and families can see.`}
+        description="Set work, see who handed it in, give feedback."
         actions={
           <>
             {can('exams.manage', 'timetable.view') && <Link to="/app/exams"><Button variant="secondary"><Exam className="h-4 w-4" /> Exam timetable</Button></Link>}
@@ -1009,7 +1009,7 @@ function ManageExams() {
   const sessions = list.data.sessions;
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Exams" title="Exam timetable" description="Plan papers, rooms and invigilators. EduOS refuses clashes and shows families their own papers once you publish."
+      <PageHeader eyebrow="Exams" title="Exam timetable" description="Papers, rooms and invigilators. Clashes are blocked."
         actions={<Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> New exam session</Button>} />
       {sessions.length ? (
         <>
@@ -1024,7 +1024,7 @@ function ManageExams() {
           {selected && <SessionView key={selected} id={selected} onChanged={list.reload} onDeleted={() => { setSelected(null); list.reload(); }} />}
         </>
       ) : (
-        <div className="card"><EmptyState icon={<Exam />} title="No exam sessions yet" description="Create a session such as “End of Term 3 Exams”, then add papers or let EduOS suggest a draft." action={<Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> New exam session</Button>} /></div>
+        <div className="card"><EmptyState icon={<Exam />} title="No exam sessions yet" description="Create a session such as “End of Term 3 Exams”, then add papers or let Owlbrain suggest a draft." action={<Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> New exam session</Button>} /></div>
       )}
       {creating && <SessionModal today={list.data.today} onClose={() => setCreating(false)} onSaved={(s) => { setCreating(false); setSelected(s.id); list.reload(); }} />}
     </div>
@@ -1287,7 +1287,7 @@ function SuggestModal({ session, meta, onClose, onApplied }: { session: Session;
   return (
     <Modal open onClose={onClose} title="Suggest a draft timetable" wide>
       <div className="space-y-4">
-        <p className="body-6 text-ink-soft">EduOS places every {t.subject} each {t.klass} takes on the free school days of this session: one sitting per {t.level}, at most two papers a day, and one invigilator per paper who is free and isn’t the {t.subject} {t.teacher}. Papers you already added stay as they are.</p>
+        <p className="body-6 text-ink-soft">Owlbrain places every {t.subject} each {t.klass} takes on the free school days of this session: one sitting per {t.level}, at most two papers a day, and one invigilator per paper who is free and isn’t the {t.subject} {t.teacher}. Papers you already added stay as they are.</p>
         {err && <Alert tone="bad">{err}</Alert>}
         <div className="flex flex-wrap gap-2">
           <Chip active={!classIds.length} onClick={() => { setClassIds([]); setPreview(null); }}>All {t.classes}</Chip>

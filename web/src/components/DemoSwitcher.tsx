@@ -179,7 +179,7 @@ export function DemoPicker() {
 
       {data.platformAdmins.length > 0 && (
         <button onClick={() => go('admin', { userId: data.platformAdmins[0].userId, platform: true })} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-ink-soft hover:bg-surface-sunken hover:text-ink">
-          <ShieldCheck className="h-4 w-4" /> Open the EduOS platform console (no learner data)
+          <ShieldCheck className="h-4 w-4" /> Open the Owlbrain platform console (no learner data)
         </button>
       )}
     </div>

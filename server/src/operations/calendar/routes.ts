@@ -62,7 +62,7 @@ calendarRoutes.get('/calendar/export.ics', async (c) => {
   const { from, to } = range(q, -30, 180);
   const subject = await resolveSubject(auth, q);
   const { items } = await buildCalendar(auth, subject, from, to);
-  const ics = toIcs(items, { name: `${subject.name} · EduOS`, timezone: currentLocale().timezone });
+  const ics = toIcs(items, { name: `${subject.name} · Owlbrain`, timezone: currentLocale().timezone });
   const file = subject.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'calendar';
   return c.body(ics, 200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': `attachment; filename="${file}-calendar.ics"`, 'cache-control': 'no-store' });
 });

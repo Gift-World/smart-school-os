@@ -182,7 +182,7 @@ function CreateRole({ meta, onClose, onCreated }: { meta: any; onClose: () => vo
         <Field label="Name" error={fieldError(err, 'name')} hint="For example Exams Officer, Librarian or Head of Department"><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
         <Field label="Start from">
           <Select value={source} onChange={(e) => setSource(e.target.value)}>
-            <optgroup label="EduOS templates">{meta.templates.map((t: any) => <option key={t.key} value={`template:${t.key}`}>{t.name} template</option>)}</optgroup>
+            <optgroup label="Owlbrain templates">{meta.templates.map((t: any) => <option key={t.key} value={`template:${t.key}`}>{t.name} template</option>)}</optgroup>
             <optgroup label="Copy one of your roles">{meta.roles.map((r: any) => <option key={r.id} value={`role:${r.id}`}>Copy of {r.name}</option>)}</optgroup>
             <option value="blank:">No permissions (start empty)</option>
           </Select>
@@ -214,7 +214,7 @@ function PeopleTab({ roles, people, onChange }: { roles: any[]; people: { data: 
     try { await fn(); toast(ok); await refresh(); onChange(); } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(null); }
   };
   return (
-    <Card subtitle="Only people who have signed in to EduOS appear here. Invite staff from the Staff page first.">
+    <Card subtitle="Only people who have signed in to Owlbrain appear here. Invite staff from the Staff page first.">
       <div className="border-b border-surface-line p-3">
         <div className="relative max-w-xs"><Search className="absolute left-3 top-2.5 h-4 w-4 text-ink-faint" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people" className="pl-9" /></div>
       </div>

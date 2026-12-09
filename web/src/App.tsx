@@ -120,8 +120,8 @@ function NotFound() {
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-navy p-6 text-center text-white">
       <Logo dark />
       <p className="heading-2 hero-text">404</p>
-      <p className="body-3 max-w-sm text-navy-400">This page isn’t part of EduOS. It may have moved, or the link may be mistyped.</p>
-      <Link to="/"><Button variant="light">Back to EduOS</Button></Link>
+      <p className="body-3 max-w-sm text-navy-400">This page isn’t part of Owlbrain. It may have moved, or the link may be mistyped.</p>
+      <Link to="/"><Button variant="light">Back to Owlbrain</Button></Link>
     </div>
   );
 }

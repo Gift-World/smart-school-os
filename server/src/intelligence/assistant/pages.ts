@@ -36,7 +36,7 @@ export const PAGES: PageDef[] = [
   { path: '/app/library', label: 'Library', perms: ['library.manage'], words: ['library', 'books', 'loans'] },
   { path: '/app/announcements', label: 'Announcements', perms: ['announcements.view', 'announcements.publish'], words: ['announcements', 'notices', 'news'] },
   { path: '/app/messages', label: 'Messages & SMS', perms: ['messages.view', 'messages.send'], words: ['messages', 'sms', 'outbox', 'texts'] },
-  { path: '/app/network', label: 'EduOS Network', perms: ['network.view'], words: ['network', 'eduos network', 'peer schools', 'benchmarks'] },
+  { path: '/app/network', label: 'Owlbrain Network', perms: ['network.view'], words: ['network', 'eduos network', 'peer schools', 'benchmarks'] },
   { path: '/app/settings', label: 'Settings', perms: ['institution.manage', 'attendance.policy.manage'], words: ['settings', 'school settings', 'preferences'] },
   { path: '/app/roles', label: 'Roles & permissions', perms: ['roles.manage'], words: ['roles', 'permissions', 'roles and permissions'] },
   { path: '/app/billing', label: 'Plan & billing', perms: ['subscription.view', 'billing.manage'], words: ['billing', 'plan', 'subscription'] },

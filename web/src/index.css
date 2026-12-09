@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  --brand: 37 99 235; /* EduOS Electric Blue #2563EB; overridden per institution */
+  --brand: 37 99 235; /* Owlbrain Electric Blue #2563EB; overridden per institution */
 }
 
 @layer base {
@@ -64,6 +64,22 @@
   .hero-text { background: linear-gradient(90deg, #FFFFFF, #9B9B9B); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .reveal { @apply opacity-0; }
   .reveal.is-in { @apply animate-rise; }
+}
+
+/* Modal action rows (the last row of buttons) stay in reach while a long form scrolls. */
+.modal-body > :last-child:is(.flex):has(> button),
+.modal-body > :last-child > :last-child:is(.flex):has(> button),
+.modal-body > form:last-child > :last-child:is(.flex):has(button) {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-left: -1.25rem;
+  margin-right: -1.25rem;
+  margin-bottom: -1.25rem;
+  padding: 0.75rem 1.25rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: #fff;
+  border-top: 1px solid theme('colors.surface.line');
+  flex-wrap: wrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

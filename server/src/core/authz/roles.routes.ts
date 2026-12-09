@@ -23,7 +23,7 @@ const AREAS: { key: string; label: string; description: string; match: (p: strin
   { key: 'academics', label: 'Academics', description: 'Structure, assessments, report cards and timetable', match: (p) => /^(academics|assessments|reports|timetable)\./.test(p) },
   { key: 'finance', label: 'Finance', description: 'Fees, invoices, payments and expenses', match: (p) => p.startsWith('finance.') },
   { key: 'communication', label: 'Communication', description: 'Announcements, SMS and the message outbox', match: (p) => /^(announcements|messages)\./.test(p) },
-  { key: 'insights', label: 'Insights and network', description: 'Operational insights and the EduOS Network', match: (p) => /^(insights|network)\./.test(p) },
+  { key: 'insights', label: 'Insights and network', description: 'Operational insights and the Owlbrain Network', match: (p) => /^(insights|network)\./.test(p) },
   { key: 'administration', label: 'Administration', description: 'School profile, roles, audit log, plan and billing', match: (p) => ['institution.manage', 'roles.manage', 'audit.view', 'subscription.view', 'billing.manage'].includes(p) },
   { key: 'family', label: 'Family and learner access', description: 'What parents and learners see about themselves', match: (p) => p === 'children.view' || p === 'self.view' },
 ];

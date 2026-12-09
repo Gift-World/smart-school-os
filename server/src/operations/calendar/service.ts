@@ -349,7 +349,7 @@ const compact = (d: string) => d.replaceAll('-', '');
 
 export function toIcs(items: CalendarItem[], opts: { name: string; timezone: string; host?: string }) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//EduOS//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icsEsc(opts.name)}`, `X-WR-TIMEZONE:${opts.timezone}`];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Owlbrain//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icsEsc(opts.name)}`, `X-WR-TIMEZONE:${opts.timezone}`];
   for (const i of items) {
     lines.push('BEGIN:VEVENT', `UID:${i.id.replace(/[^A-Za-z0-9:-]/g, '')}@eduos`, `DTSTAMP:${stamp}`);
     if (i.allDay || !i.startTime) {

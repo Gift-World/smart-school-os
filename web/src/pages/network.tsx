@@ -12,7 +12,7 @@ import { Benchmarks, Connections, Directory, ProfileSettings, SchoolProfile } fr
 import { usePolling } from '../components/network/common';
 
 /**
- * EduOS Network hub: a social layer for schools.
+ * Owlbrain Network hub: a social layer for schools.
  *
  *   /app/network?tab=feed            ranked feed with composer (network.manage posts)
  *   /app/network?tab=events          upcoming events, RSVP, add to calendar
@@ -129,7 +129,7 @@ export function NetworkPage() {
   return (
     <div className="pb-8">
       <header className="mb-4 flex animate-fade flex-col gap-1 sm:mb-6">
-        <p className="eyebrow text-brand">EduOS Network</p>
+        <p className="eyebrow text-brand">Owlbrain Network</p>
         <h1 className="heading-5 sm:heading-4">{tab === 'chat' ? 'Chat' : tab === 'events' ? 'Events' : tab === 'schools' ? 'Schools' : tab === 'activity' ? 'Activity' : tab === 'settings' ? 'Network settings' : 'What schools are sharing'}</h1>
         {tab === 'feed' && !schoolId && !postId && (
           <p className="body-6 max-w-2xl text-ink-soft">

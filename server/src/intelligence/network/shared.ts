@@ -1,5 +1,5 @@
 /**
- * Shared helpers for EduOS Network 2.0 (feed, events, chat, notifications).
+ * Shared helpers for Owlbrain Network 2.0 (feed, events, chat, notifications).
  *
  * Reads of network content always run in the caller's tenant context, so RLS decides what
  * is visible (see migration 0016). Only *decoration* (a school's public name and colour,
@@ -74,7 +74,7 @@ export async function isListed(tx: Tx, institutionId: string): Promise<boolean> 
 
 export async function requireListed(tx: Tx, auth: TenantAuth) {
   if (!(await isListed(tx, auth.institutionId)))
-    throw new HttpError(409, 'List your school in the EduOS Network directory first, so other schools can see who you are.');
+    throw new HttpError(409, 'List your school in the Owlbrain Network directory first, so other schools can see who you are.');
 }
 
 // ───── Rate limits (per user, in memory; move to a shared store for multi-instance deploys)

@@ -71,8 +71,8 @@ test('Kiswahili SMS and email templates; English wording unchanged', () => {
 
   const mail = emailLayout({ heading: 'Habari', paragraphs: ['x'], button: { label: 'Fungua', url: 'https://example.test' }, lang: 'sw' });
   assert.match(mail.html, /Au bandika kiungo hiki/);
-  assert.match(mail.html, /Imetumwa kupitia EduOS/);
-  assert.match(emailLayout({ heading: 'Hi', paragraphs: ['x'] }).html, /Sent with EduOS/);
+  assert.match(mail.html, /Imetumwa kupitia Owlbrain/);
+  assert.match(emailLayout({ heading: 'Hi', paragraphs: ['x'] }).html, /Sent with Owlbrain/);
 });
 
 test('sign-up code email follows the language chosen on the page', async () => {

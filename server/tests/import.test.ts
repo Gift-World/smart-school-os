@@ -65,7 +65,7 @@ test('learner import: preview finds problems, import keeps good rows, siblings s
   // Re-running the same file reports the existing admission number instead of duplicating it.
   const again = await p.post('/api/students/import', { rows: [rows[3]], consentOnFile: true });
   assert.equal(again.body.valid, 0);
-  assert.match(again.body.errors[0].message, /already in EduOS/);
+  assert.match(again.body.errors[0].message, /already in Owlbrain/);
 });
 
 test('learner import needs students.manage', async () => {

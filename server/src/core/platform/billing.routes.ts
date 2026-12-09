@@ -140,7 +140,7 @@ billingRoutes.get('/billing', async (c) => {
       payments: {
         mpesa: {
           status: billingMpesaMode() === 'daraja' ? 'live' : 'simulator',
-          message: billingMpesaMode() === 'daraja' ? 'Pay your EduOS invoice by M-Pesa. You get a receipt straight away.' : 'Demo mode: M-Pesa requests are simulated and nobody is charged.',
+          message: billingMpesaMode() === 'daraja' ? 'Pay your Owlbrain invoice by M-Pesa. You get a receipt straight away.' : 'Demo mode: M-Pesa requests are simulated and nobody is charged.',
         },
       },
     };
@@ -228,7 +228,7 @@ billingRoutes.get('/billing/payments/:id', async (c) => {
   );
 });
 
-/** Public: Daraja callback for EduOS subscription payments. */
+/** Public: Daraja callback for Owlbrain subscription payments. */
 billingRoutes.post('/billing/mpesa/callback/:token', async (c) => {
   let payload: unknown;
   try {
@@ -246,7 +246,7 @@ billingRoutes.post('/billing/plan', async (c) => {
   // only after the billing.manage check above, and only ever touches this institution.
   const result = await withSystem(async (tx) => {
     const sub = await currentSubscription(tx, auth.institutionId);
-    if (!sub) throw new HttpError(409, 'This school has no subscription to change. Contact EduOS support.');
+    if (!sub) throw new HttpError(409, 'This school has no subscription to change. Contact Owlbrain support.');
     const target = (await tx.query<PlanRow>(`select id, code, name, description, modules, limits, sort_order from plans where code = $1 and is_active`, [input.planCode])).rows[0];
     if (!target) throw new HttpError(422, 'Choose a plan', { planCode: ['Unknown plan'] });
     if (target.id === sub.planId) throw new HttpError(409, `You are already on the ${target.name} plan`);

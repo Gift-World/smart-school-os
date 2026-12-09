@@ -5,10 +5,11 @@ import { after, cap, classRef, has, levenshtein, longDate, matchClasses, nameCan
 import { canOpen, findPage, PAGES, pageLabel } from './pages.js';
 import { link, list, money, plural } from './format.js';
 import { announcementProposal, calendarEventProposal, coverProposal, feeRemindersProposal, insightAckProposal, leaveProposal, smsProposal, type Built, type SmsAudience } from './actions.js';
+import { pct, rateTone, sanitizeBlocks, table, type Block, type Tone } from './blocks.js';
 
 /**
  * The built-in assistant: a deterministic intent engine for everyday school operations.
- * It needs no external service, so it is always available and no data leaves EduOS.
+ * It needs no external service, so it is always available and no data leaves Owlbrain.
  * Every answer is assembled from the user's own permission-scoped API calls (tools.ts).
  */
 type Ctx = AssistantContext;
@@ -129,13 +130,28 @@ async function absent(ctx: Ctx, p: Parsed): Promise<Out> {
     const s = d.students;
     const taken = s.registers ?? 0;
     const missing = (d.byClass as any[]).filter((c) => c.learners > 0 && c.marked === 0).map((c) => c.name);
-    const lines = (d.absentToday as any[]).map((x) => `${safeLink(ctx, x.name, `/app/students/${x.id}`)} · ${x.class ?? 'No class'}${x.note ? ` (${x.note})` : ''}`);
+    const rows = (d.absentToday as any[]).map((x) => [x.name, x.class ?? 'No class', x.note ?? '']);
     let text = s.absent
-      ? `**${plural(s.absent, 'learner')} absent today** across ${plural(taken, 'register')} taken so far (${s.late ?? 0} late, ${s.excused ?? 0} excused).\n${list(lines, 12)}`
+      ? `**${plural(s.absent, 'learner')} absent today** across ${plural(taken, 'register')} taken so far (${s.late ?? 0} late, ${s.excused ?? 0} excused).`
       : `No learners are marked absent yet today (${plural(taken, 'register')} taken).`;
-    if (s.absent > lines.length) text += `\n\nSee the full list on ${safeLink(ctx, 'Attendance', '/app/attendance')}.`;
     if (missing.length) text += `\n\n${plural(missing.length, 'register')} not taken yet: ${missing.join(', ')}. Absences there are not counted.`;
-    return out('absent_today', text, { suggestions: ['Which teachers are absent?', 'Which lessons need cover?', 'What needs my attention today?'] });
+    const blocks: Block[] = [
+      {
+        type: 'stats',
+        items: [
+          { label: 'Absent', value: String(s.absent ?? 0), tone: s.absent ? 'warn' : 'good' },
+          { label: 'Late', value: String(s.late ?? 0), tone: s.late ? 'warn' : 'neutral' },
+          { label: 'Excused', value: String(s.excused ?? 0) },
+          { label: 'Registers taken', value: `${taken}/${s.registersExpected ?? taken}`, tone: missing.length ? 'warn' : 'good' },
+        ],
+      },
+    ];
+    if (rows.length) blocks.push(table('Absent today', ['Learner', 'Class', 'Note'], rows, s.absent));
+    return out('absent_today', text, {
+      blocks,
+      navigate: canOpen(ctx.auth, '/app/attendance') ? { path: '/app/attendance', label: 'Attendance' } : undefined,
+      suggestions: ['Attendance by class today', 'Which teachers are absent?', 'Which lessons need cover?'],
+    });
   }
   if (can(a, 'attendance.record')) {
     const t = await ctx.tools.call('teacher_dashboard');
@@ -143,6 +159,7 @@ async function absent(ctx: Ctx, p: Parsed): Promise<Out> {
     const mine = (t.data.classes as any[]).filter((c) => c.isClassTeacher);
     const classes = mine.length ? mine : (t.data.classes as any[]).slice(0, 2);
     const parts: string[] = [];
+    const blocks: Block[] = [];
     for (const c of classes) {
       if (!c.registerTaken) {
         parts.push(`**${c.name}**: register not taken yet. ${safeLink(ctx, 'Take it now', `/app/attendance/register/${c.id}`)}`);
@@ -151,9 +168,15 @@ async function absent(ctx: Ctx, p: Parsed): Promise<Out> {
       const reg = await ctx.tools.call('class_register', { classId: c.id }, { source: 'Register · today' });
       if (!reg.ok) continue;
       const abs = (reg.data.entries as any[]).filter((e) => e.status === 'absent');
-      parts.push(abs.length ? `**${c.name}**: ${plural(abs.length, 'learner')} absent\n${list(abs.map((e) => `${e.firstName} ${e.lastName}${e.recentAbsences >= 2 ? ` (${e.recentAbsences} absences in 10 days)` : ''}`))}` : `**${c.name}**: everyone is in.`);
+      parts.push(abs.length ? `**${c.name}**: ${plural(abs.length, 'learner')} absent.` : `**${c.name}**: everyone is in.`);
+      if (abs.length)
+        blocks.push({
+          type: 'list',
+          title: `${c.name} · absent`,
+          items: abs.map((e) => ({ primary: `${e.firstName} ${e.lastName}`, secondary: e.recentAbsences >= 2 ? `${e.recentAbsences} absences in 10 days` : undefined, tone: (e.recentAbsences >= 2 ? 'bad' : 'warn') as Tone })),
+        });
     }
-    return out('absent_today', parts.join('\n\n') || 'You have no classes assigned.', { suggestions: ['Take my register', 'Which of my learners need follow up?'] });
+    return out('absent_today', parts.join('\n\n') || 'You have no classes assigned.', { blocks, suggestions: ['Take my register', 'Which of my learners need follow up?'] });
   }
   if (can(a, 'children.view') || can(a, 'self.view')) return childrenSummary(ctx, 'absent_today');
   return refuse('absent_today', 'school-wide attendance', 'School leaders and class teachers', ctx);
@@ -174,13 +197,149 @@ async function staffAbsent(ctx: Ctx): Promise<Out> {
   return out('staff_absent', text, { suggestions: can(ctx.auth, 'timetable.manage') ? ['Which lessons need cover?'] : [] });
 }
 
+/** Today's registers by class (attendance.view only): stats plus a by-class table. */
+async function attendanceByClass(ctx: Ctx, intent = 'attendance_today'): Promise<Out> {
+  if (!can(ctx.auth, 'attendance.view')) return absent(ctx, parse('who is absent today'));
+  const r = await ctx.tools.call('attendance_overview');
+  if (!r.ok) return out(intent, r.error);
+  const cls = r.data.classes as any[];
+  const withLearners = cls.filter((c) => c.learners > 0);
+  const missing = withLearners.filter((c) => !c.recordedAt);
+  const marked = withLearners.reduce((s, c) => s + c.present + c.late + c.absent + c.excused, 0);
+  const present = withLearners.reduce((s, c) => s + c.present + c.late, 0);
+  const absentN = withLearners.reduce((s, c) => s + c.absent, 0);
+  const rate = marked ? Math.round((100 * present) / marked) : null;
+  const low = withLearners.filter((c) => c.recordedAt && c.learners && (c.present + c.late) / c.learners < 0.85).map((c) => c.name);
+  const text = `**Attendance today:** ${withLearners.length - missing.length} of ${plural(withLearners.length, 'register')} taken; ${rate ?? '—'}% of marked learners are in.${missing.length ? `\n\nStill to take: ${missing.map((c) => `${c.name} (${c.classTeacher ?? 'no class teacher'})`).join(', ')}. Remind those teachers first.` : ''}${low.length ? `\n\nBelow 85% today: ${low.join(', ')}. Check for an illness cluster or a reason.` : ''}`;
+  // Registers not taken first, then lowest attendance, so the rows that need action are visible.
+  const rowsSorted = [...withLearners].sort((a, b) => (a.recordedAt ? 1 : 0) - (b.recordedAt ? 1 : 0) || classRate(a) - classRate(b));
+  const blocks: Block[] = [
+    {
+      type: 'stats',
+      items: [
+        { label: 'Attendance', value: pct(rate), tone: rateTone(rate) },
+        { label: 'Absent', value: String(absentN), tone: absentN ? 'warn' : 'good' },
+        { label: 'Registers taken', value: `${withLearners.length - missing.length}/${withLearners.length}`, tone: missing.length ? 'warn' : 'good' },
+      ],
+    },
+    table(
+      'By class',
+      ['Class', 'In', 'Absent', 'Rate'],
+      rowsSorted.map((c) => (c.recordedAt ? [c.name, `${c.present + c.late}/${c.learners}`, c.absent, pct(classRate(c))] : [c.name, 'Not taken', '—', '—'])),
+    ),
+  ];
+  return out(intent, text, { blocks, navigate: canOpen(ctx.auth, '/app/attendance') ? { path: '/app/attendance', label: 'Attendance' } : undefined, suggestions: ['Who is absent today?', 'Which teachers are absent?'] });
+}
+const classRate = (c: any) => {
+  const m = c.present + c.late + c.absent + c.excused;
+  return m ? Math.round((100 * (c.present + c.late)) / m) : 0;
+};
+
+function teacherClasses(d: any): Block {
+  return {
+    type: 'list',
+    title: 'My classes',
+    items: (d.classes as any[]).map((c) => ({
+      primary: `${c.name}${c.isClassTeacher ? ' (class teacher)' : ''}`,
+      secondary: [c.registerTaken ? 'Register taken' : c.isClassTeacher ? 'Register not taken' : null, c.rate10d != null ? `${c.rate10d}% attendance (10 days)` : null, c.mySubjects].filter(Boolean).join(' · ') || undefined,
+      tone: (c.isClassTeacher && !c.registerTaken ? 'warn' : c.registerTaken ? 'good' : 'neutral') as Tone,
+    })),
+  };
+}
+
+/**
+ * "How is the school today?" Everything on one screen, inside the chat. What is included
+ * depends on the role: fees only with finance.view, school-wide figures only for leaders.
+ */
+async function overview(ctx: Ctx, p: Parsed): Promise<Out> {
+  const a = ctx.auth;
+  const kind = roleKind(ctx);
+  if (kind === 'leader' && can(a, 'attendance.view')) {
+    const r = await ctx.tools.call('principal_dashboard', {}, { source: 'Command center · today' });
+    if (!r.ok) return out('overview', r.error);
+    const d = r.data;
+    const s = d.students;
+    const marked = (s.present ?? 0) + (s.late ?? 0) + (s.absent ?? 0) + (s.excused ?? 0);
+    const rate = marked ? Math.round((100 * ((s.present ?? 0) + (s.late ?? 0))) / marked) : null;
+    const st = d.staff;
+    const blocks: Block[] = [
+      {
+        type: 'stats',
+        title: 'Today',
+        items: [
+          { label: 'Attendance', value: pct(rate), hint: `${marked} of ${d.counts.learners} marked`, tone: rateTone(rate) },
+          { label: 'Absent learners', value: String(s.absent ?? 0), hint: s.late ? `${s.late} late` : undefined, tone: s.absent ? 'warn' : 'good' },
+          { label: 'Registers taken', value: `${s.registers ?? 0}/${s.registersExpected ?? 0}`, tone: (s.registers ?? 0) < (s.registersExpected ?? 0) ? 'warn' : 'good' },
+          { label: 'Staff in', value: `${st.clocked_in ?? 0}/${st.total ?? 0}`, hint: st.on_leave ? `${st.on_leave} on leave` : undefined, tone: (st.clocked_in ?? 0) + (st.on_leave ?? 0) < (st.total ?? 0) && st.pastClockInDeadline ? 'warn' : 'neutral' },
+        ],
+      },
+    ];
+    let text = `**${d.period?.name ? `${d.period.name}, ` : ''}${longDate(d.today ?? ctx.today)}.** ${rate != null ? `${rate}% of marked learners are in` : 'No registers taken yet'}, ${plural(s.absent ?? 0, 'learner')} absent, ${st.clocked_in ?? 0} of ${st.total ?? 0} staff clocked in.`;
+    if (can(a, 'finance.view')) {
+      const f = await ctx.tools.call('finance_summary');
+      if (f.ok) {
+        const fd = f.data;
+        blocks.push({
+          type: 'stats',
+          title: `Fees${fd.term ? ` · ${fd.term}` : ''}`,
+          items: [
+            { label: 'Collected today', value: money(ctx, fd.collectedToday), hint: plural(fd.paymentsToday ?? 0, 'payment') },
+            { label: 'Collected this term', value: money(ctx, fd.collected), hint: `${pct(fd.collectionRate)} of billed`, tone: rateTone(fd.collectionRate, 80, 60) },
+            { label: 'Outstanding', value: money(ctx, fd.outstanding), hint: `${plural(fd.learnersOwing ?? 0, 'learner')} owing`, tone: fd.outstanding > 0 ? 'warn' : 'good' },
+          ],
+        });
+        text += ` ${money(ctx, fd.collectedToday)} in fees collected today.`;
+      }
+    }
+    const ins = ((d.insights as any[]) ?? []).filter((i) => i.status !== 'resolved').sort((x, y) => y.severity - x.severity).slice(0, 4);
+    if (ins.length)
+      blocks.push({ type: 'list', title: 'Needs attention', items: ins.map((i) => ({ primary: i.title, secondary: i.responsible ? `Owner: ${i.responsible}` : undefined, tone: (i.severity >= 3 ? 'bad' : i.severity >= 2 ? 'warn' : 'neutral') as Tone })) });
+    return out('overview', text, {
+      blocks,
+      navigate: explicitOpen(p) && canOpen(a, '/app') ? { path: '/app', label: 'Dashboard', auto: true } : undefined,
+      suggestions: ['Who is absent today?', 'Attendance by class today', ...(can(a, 'finance.view') ? ['Who owes the most?'] : ['What needs my attention today?'])],
+    });
+  }
+  if (kind === 'bursar') return collections(ctx, parse('collected today'));
+  if (kind === 'teacher') {
+    const t = await ctx.tools.call('teacher_dashboard');
+    if (!t.ok || !t.data.staff) return out('overview', "Your account isn't linked to a staff record yet.");
+    const d = t.data;
+    const blocks: Block[] = [teacherClasses(d)];
+    let text = d.clockToday?.clockInAt ? 'You are clocked in.' : "You haven't clocked in today.";
+    const pending = (d.classes as any[]).filter((c) => c.isClassTeacher && !c.registerTaken);
+    if (pending.length) text += ` Register still to take: ${pending.map((c) => c.name).join(', ')}.`;
+    if (can(a, 'timetable.view', 'timetable.manage')) {
+      const l = await ctx.tools.call('my_lessons_today');
+      if (l.ok && l.data.lessons?.length) {
+        text += ` You have ${plural(l.data.lessons.length, 'lesson')} today.`;
+        blocks.unshift({ type: 'list', title: 'Your lessons today', items: (l.data.lessons as any[]).map((x) => ({ primary: `${x.startsAt} · ${x.subjectName}`, secondary: [x.className, x.room, x.isCover ? `cover for ${x.coveringFor}` : null].filter(Boolean).join(' · '), tone: (x.isCover ? 'warn' : 'neutral') as Tone })) });
+      }
+    }
+    if (d.attention?.length) blocks.push({ type: 'list', title: 'Follow up', items: (d.attention as any[]).map((x) => ({ primary: x.name, secondary: `${x.class} · ${plural(x.absences, 'absence')} in 10 days`, tone: 'warn' as Tone })) });
+    return out('overview', text, { blocks, suggestions: ['Take my register', 'Who is absent in my class today?'] });
+  }
+  if (kind === 'parent' || kind === 'learner') return childrenSummary(ctx, 'overview');
+  return calendar(ctx);
+}
+
 async function childrenSummary(ctx: Ctx, intent = 'children'): Promise<Out> {
   if (can(ctx.auth, 'self.view') && !can(ctx.auth, 'children.view')) {
     const r = await ctx.tools.call('student_dashboard');
     if (!r.ok) return out(intent, r.error);
     const d = r.data;
     const today = d.todayStatus ? `Today you are marked **${d.todayStatus.status}**.` : 'Your register for today has not been taken yet.';
+    const hw = await homeworkFor(ctx);
+    const mine = hw?.[d.student.id];
+    const items: StatItem[] = [
+      { label: 'Today', value: d.todayStatus ? cap(d.todayStatus.status) : 'Not marked', tone: statusTone(d.todayStatus?.status) },
+      { label: 'Term attendance', value: pct(d.attendance.rate), hint: `${plural(d.attendance.absent, 'absence')}`, tone: rateTone(d.attendance.rate) },
+    ];
+    if (mine) items.push({ label: 'Homework due', value: String(mine.counts.dueSoon), hint: mine.counts.overdue ? `${mine.counts.overdue} overdue` : undefined, tone: mine.counts.overdue ? 'bad' : mine.counts.dueSoon ? 'warn' : 'good' });
+    const blocks: Block[] = [{ type: 'stats', title: 'My day', items }];
+    if (mine?.due.length) blocks.push({ type: 'list', title: 'Homework due', items: mine.due });
     return out(intent, `${today}\n\nThis term: ${d.attendance.rate ?? '—'}% attendance (${d.attendance.present} present, ${d.attendance.late} late, ${d.attendance.absent} absent). Keep it up!`, {
+      blocks,
       suggestions: ['Show my report card', 'Latest announcements'],
     });
   }
@@ -189,11 +348,44 @@ async function childrenSummary(ctx: Ctx, intent = 'children'): Promise<Out> {
   if (!r.ok) return out(intent, r.error);
   const kids = r.data.children as any[];
   if (!kids.length) return out(intent, 'No children are linked to your account yet. Please contact the school office.');
+  // Homework and fees are the parent's own children's only (both endpoints are guardian-scoped).
+  const [hw, fees] = await Promise.all([homeworkFor(ctx), ctx.tools.call('my_children_fees')]);
+  const feeOf = new Map<string, any>(fees.ok ? (fees.data.children as any[]).map((k) => [k.id, k]) : []);
+  const blocks: Block[] = [];
   const parts = kids.map((k) => {
     const st = k.todayStatus ? k.todayStatus.status : 'not marked yet';
+    const items: StatItem[] = [
+      { label: 'Today', value: k.todayStatus ? cap(k.todayStatus.status) : 'Not marked', tone: statusTone(k.todayStatus?.status) },
+      { label: 'Term attendance', value: pct(k.attendance.rate), hint: plural(k.attendance.absent, 'absence'), tone: rateTone(k.attendance.rate) },
+    ];
+    const h = hw?.[k.id];
+    if (h) items.push({ label: 'Homework due', value: String(h.counts.dueSoon), hint: h.counts.overdue ? `${h.counts.overdue} overdue` : undefined, tone: h.counts.overdue ? 'bad' : h.counts.dueSoon ? 'warn' : 'good' });
+    const f = feeOf.get(k.id);
+    if (f) items.push({ label: 'Fee balance', value: f.balance < 0 ? `${money(ctx, -f.balance)} credit` : money(ctx, f.balance), hint: f.balance > 0 ? 'to pay' : 'fully paid', tone: f.balance > 0 ? 'warn' : 'good' });
+    blocks.push({ type: 'stats', title: `${k.firstName} · ${k.className ?? 'no class'}`, items });
+    if (h?.due.length) blocks.push({ type: 'list', title: `${k.firstName}'s homework due`, items: h.due });
     return `**${k.firstName}** (${k.className ?? 'no class'}): today **${st}**. This term ${k.attendance.rate ?? '—'}% attendance, ${plural(k.attendance.absent, 'absence')}. Class teacher: ${k.classTeacher ?? '—'}.`;
   });
-  return out(intent, parts.join('\n\n'), { suggestions: ['What is the fee balance?', 'Show the report card', 'Latest announcements'] });
+  return out(intent, parts.join('\n\n'), { blocks, suggestions: ['What is the fee balance?', 'Show the report card', 'Latest announcements'] });
+}
+
+type StatItem = { label: string; value: string; hint?: string; tone?: Tone };
+const statusTone = (s?: string): Tone => (s === 'present' ? 'good' : s === 'late' || s === 'excused' ? 'warn' : s === 'absent' ? 'bad' : 'neutral');
+
+/** Homework for the user's own children (or own record): counts and the next few items due, by learner id. */
+async function homeworkFor(ctx: Ctx): Promise<Record<string, { counts: { dueSoon: number; overdue: number }; due: { primary: string; secondary?: string; tone?: Tone }[] }> | null> {
+  if (!ctx.tools.allowed('my_homework')) return null;
+  const r = await ctx.tools.call('my_homework');
+  if (!r.ok || !Array.isArray(r.data?.learners)) return null;
+  const outMap: Record<string, any> = {};
+  for (const l of r.data.learners as any[]) {
+    const due = (l.items as any[])
+      .filter((i) => i.status === 'not_started' || i.status === 'missing')
+      .slice(0, 5)
+      .map((i) => ({ primary: `${i.subjectName}: ${i.title}`, secondary: i.status === 'missing' ? `Overdue · was due ${longDate(String(i.dueOn).slice(0, 10))}` : `Due ${longDate(String(i.dueOn).slice(0, 10))}${i.dueTime ? `, ${i.dueTime}` : ''}`, tone: (i.status === 'missing' ? 'bad' : 'neutral') as Tone }));
+    outMap[l.id] = { counts: { dueSoon: l.counts?.dueSoon ?? 0, overdue: l.counts?.overdue ?? 0 }, due };
+  }
+  return outMap;
 }
 
 async function takeRegister(ctx: Ctx, p: Parsed): Promise<Out> {
@@ -225,8 +417,8 @@ async function takeRegister(ctx: Ctx, p: Parsed): Promise<Out> {
   const c = matched[0];
   const path = `/app/attendance/register/${c.id}`;
   if (!canOpen(a, path)) return refuse('take_register', 'that register', 'Class teachers', ctx);
-  return out('take_register', `Opening the **${c.name}** register${c.learners != null ? ` (${plural(c.learners, ctx.institutionType === 'university' ? 'student' : 'learner')})` : ''}. ${c.registerTaken ? 'It was already taken today; you can review or correct it.' : 'It has not been taken yet today. Tap "Mark rest present", then change the exceptions.'}`, {
-    navigate: { path, label: `${c.name} register` },
+  return out('take_register', `The **${c.name}** register${c.learners != null ? ` (${plural(c.learners, ctx.institutionType === 'university' ? 'student' : 'learner')})` : ''} ${c.registerTaken ? 'was already taken today; open it to review or correct it.' : 'has not been taken yet today. Open it, tap "Mark rest present", then change the exceptions.'}`, {
+    navigate: { path, label: `${c.name} register`, auto: explicitOpen(p) },
   });
 }
 
@@ -247,11 +439,23 @@ async function reportCard(ctx: Ctx, p: Parsed): Promise<Out> {
   text += d.overall ? `Overall: **${d.overall.level}** (${d.overall.levelLabel}) across ${plural(assessed.length, 'learning area')}.` : 'No assessments have been recorded yet this term.';
   if (sorted.length >= 2) text += `\nStrongest: ${sorted.slice(0, 2).map((x) => `${x.name} (${x.overall.level})`).join(', ')}.\nNeeds support: ${sorted.slice(-2).reverse().map((x) => `${x.name} (${x.overall.level})`).join(', ')}.`;
   if (d.attendance?.rate != null) text += `\nAttendance this term: ${d.attendance.rate}%.`;
-  text += '\n\nOpening the full report card now.';
-  return out('report_card', text, { navigate: nav });
+  const blocks: Block[] = [
+    {
+      type: 'stats',
+      title: `${d.learner.firstName} · ${d.period?.name ?? 'this term'}`,
+      items: [
+        { label: 'Overall', value: d.overall ? String(d.overall.level) : '—', hint: d.overall?.levelLabel, tone: bandTone(d.overall?.band) },
+        { label: 'Learning areas', value: `${assessed.length}/${(d.areas as any[]).length}`, hint: 'assessed' },
+        { label: 'Attendance', value: pct(d.attendance?.rate), tone: rateTone(d.attendance?.rate) },
+      ],
+    },
+  ];
+  if (assessed.length) blocks.push(table('Results this term', ['Learning area', 'Level'], sorted.map((x) => [x.name, `${x.overall.level}${x.overall.levelLabel ? ` · ${x.overall.levelLabel}` : ''}`])));
+  return out('report_card', text, { navigate: nav, blocks });
 }
 
 const termWord = (_ctx: Ctx, w: string) => w;
+const bandTone = (b?: string): Tone => (b === 'EE' || b === 'ME' ? 'good' : b === 'AE' ? 'warn' : b === 'BE' ? 'bad' : 'neutral');
 
 async function feeBalance(ctx: Ctx, p: Parsed): Promise<Out> {
   const a = ctx.auth;
@@ -263,7 +467,17 @@ async function feeBalance(ctx: Ctx, p: Parsed): Promise<Out> {
       if (!r.data.length) continue;
       const rows = (r.data as any[]).slice(0, 6);
       const lines = rows.map((s) => `${safeLink(ctx, s.name, `/app/finance/learners/${s.id}`)} · ${s.className ?? '—'}: **${money(ctx, s.balance)}** ${s.balance > 0 ? 'owing' : s.balance < 0 ? 'in credit' : 'cleared'} (billed ${money(ctx, s.billed)}, paid ${money(ctx, s.paid)})`);
+      const blocks: Block[] =
+        rows.length === 1
+          ? [{ type: 'stats', title: `${rows[0].name} · ${rows[0].className ?? '—'}`, items: [
+              { label: 'Balance', value: money(ctx, rows[0].balance), hint: rows[0].balance > 0 ? 'owing' : rows[0].balance < 0 ? 'in credit' : 'cleared', tone: rows[0].balance > 0 ? 'warn' : 'good' },
+              { label: 'Billed', value: money(ctx, rows[0].billed) },
+              { label: 'Paid', value: money(ctx, rows[0].paid) },
+              { label: 'Last payment', value: rows[0].lastPaymentAt ? longDate(String(rows[0].lastPaymentAt).slice(0, 10)) : 'None yet' },
+            ] }]
+          : [table('Fee balances', ['Learner', 'Class', 'Balance'], rows.map((x) => [x.name, x.className ?? '—', money(ctx, x.balance)]), r.data.length)];
       return out('fee_balance', rows.length === 1 ? lines[0] + (rows[0].lastPaymentAt ? `\nLast payment: ${longDate(String(rows[0].lastPaymentAt).slice(0, 10))}.` : '\nNo payments recorded yet.') : `${plural(rows.length, 'match', 'matches')}:\n${list(lines)}`, {
+        blocks,
         navigate: rows.length === 1 && canOpen(a, `/app/finance/learners/${rows[0].id}`) ? { path: `/app/finance/learners/${rows[0].id}`, label: `${rows[0].name}'s statement` } : undefined,
         suggestions: can(a, 'messages.send') && rows.length === 1 && rows[0].balance > 0 ? [`Send fee reminders to ${rows[0].className}`] : [],
       });
@@ -273,14 +487,22 @@ async function feeBalance(ctx: Ctx, p: Parsed): Promise<Out> {
       const s = await ctx.tools.call('finance_summary');
       if (!s.ok) return out('fee_balance', s.error);
       const d = s.data;
-      const top = (d.arrears as any[]).slice(0, 5).map((x) => `${safeLink(ctx, x.name, `/app/finance/learners/${x.id}`)} · ${x.className ?? '—'}: ${money(ctx, x.balance)}`);
-      return out('fee_balance', `**${money(ctx, d.outstanding)} outstanding** from ${plural(d.learnersOwing, 'learner')}${d.term ? ` (${d.term})` : ''}. Collection rate ${d.collectionRate ?? '—'}%.\n\nHighest balances:\n${list(top)}`, {
+      const arrears = d.arrears as any[];
+      return out('fee_balance', `**${money(ctx, d.outstanding)} outstanding** from ${plural(d.learnersOwing, 'learner')}${d.term ? ` (${d.term})` : ''}. Collection rate ${d.collectionRate ?? '—'}%.`, {
+        blocks: [
+          feeStats(ctx, d),
+          ...(arrears.length ? [table('Highest balances', ['Learner', 'Class', 'Balance'], arrears.map((x) => [x.name, x.className ?? '—', money(ctx, x.balance)]), Math.max(arrears.length, d.learnersOwing ?? 0))] : []),
+        ],
+        navigate: canOpen(a, '/app/finance') ? { path: '/app/finance', label: 'Fees & payments' } : undefined,
         suggestions: can(a, 'messages.send') ? ['Send fee reminders to Grade 6', 'How much did we collect this week?'] : ['How much did we collect this week?'],
       });
     }
     const r = await ctx.tools.call('fee_balances', { filter: 'owing', sort: 'balance' });
     if (!r.ok) return out('fee_balance', r.error);
-    return out('fee_balance', `Highest balances:\n${list((r.data as any[]).slice(0, 6).map((x) => `${safeLink(ctx, x.name, `/app/finance/learners/${x.id}`)} · ${x.className ?? '—'}: ${money(ctx, x.balance)}`))}`);
+    const owing = r.data as any[];
+    return out('fee_balance', owing.length ? `**${plural(owing.length, 'learner')} owing.** Highest balances first.` : 'Nobody owes fees right now.', {
+      blocks: owing.length ? [table('Highest balances', ['Learner', 'Class', 'Balance'], owing.map((x) => [x.name, x.className ?? '—', money(ctx, x.balance)]))] : [],
+    });
   }
   if (can(a, 'children.view')) {
     const r = await ctx.tools.call('my_children_fees');
@@ -292,11 +514,30 @@ async function feeBalance(ctx: Ctx, p: Parsed): Promise<Out> {
       return out('fee_balance', `I can only show fee balances for your own children (${kids.map((k) => k.firstName).join(' and ') || 'none linked'}). ${cap(names[0] ?? 'That learner')} is not linked to your account.`, { refused: true });
     const lines = match.map((k) => `**${k.firstName}** (${k.className ?? '—'}): ${k.balance > 0 ? `${money(ctx, k.balance)} to pay` : k.balance < 0 ? `${money(ctx, -k.balance)} in credit` : 'fully paid'} · billed ${money(ctx, k.billed)}, paid ${money(ctx, k.paid)}`);
     return out('fee_balance', `${lines.join('\n')}\n\nYou can pay by M-Pesa from the fees card on your dashboard, using the admission number as the account.`, {
+      blocks: match.map((k) => ({ type: 'stats' as const, title: `${k.firstName} · ${k.className ?? '—'}`, items: [
+        { label: 'Balance', value: k.balance < 0 ? `${money(ctx, -k.balance)} credit` : money(ctx, k.balance), hint: k.balance > 0 ? 'to pay' : 'fully paid', tone: (k.balance > 0 ? 'warn' : 'good') as Tone },
+        { label: 'Billed', value: money(ctx, k.billed) },
+        { label: 'Paid', value: money(ctx, k.paid) },
+        { label: 'Last payment', value: k.recentPayments?.[0] ? money(ctx, k.recentPayments[0].amount) : 'None yet', hint: k.recentPayments?.[0] ? longDate(String(k.recentPayments[0].paidAt).slice(0, 10)) : undefined },
+      ] })),
       navigate: { path: '/app', label: 'Dashboard' },
     });
   }
   if (can(a, 'self.view')) return out('fee_balance', 'Fee balances are shared with your parent or guardian. Please ask them, or the school bursar.', { refused: true });
   return refuse('fee_balance', 'fee balances', 'The finance office and school leaders', ctx);
+}
+
+/** Term fee totals from finance_summary (finance.view only). */
+function feeStats(ctx: Ctx, d: any): Block {
+  return {
+    type: 'stats',
+    title: `Fees${d.term ? ` · ${d.term}` : ' this term'}`,
+    items: [
+      { label: 'Collected', value: money(ctx, d.collected), hint: `of ${money(ctx, d.billed)} billed` },
+      { label: 'Collection rate', value: pct(d.collectionRate), tone: rateTone(d.collectionRate, 80, 60) },
+      { label: 'Outstanding', value: money(ctx, d.outstanding), hint: plural(d.learnersOwing ?? 0, 'learner') + ' owing', tone: d.outstanding > 0 ? 'warn' : 'good' },
+    ],
+  };
 }
 
 async function collections(ctx: Ctx, p: Parsed): Promise<Out> {
@@ -315,27 +556,50 @@ async function collections(ctx: Ctx, p: Parsed): Promise<Out> {
   let text = `${head}\n\nTerm to date${d.term ? ` (${d.term})` : ''}: ${money(ctx, d.collected)} of ${money(ctx, d.billed)} billed, a ${d.collectionRate ?? '—'}% collection rate. ${money(ctx, d.outstanding)} is outstanding from ${plural(d.learnersOwing, 'learner')}.`;
   if (method) text += `\nMost money comes in by ${method.method === 'mpesa' ? 'M-Pesa' : method.method}.`;
   if (d.unmatched) text += `\n\n${plural(d.unmatched, 'payment')} (${money(ctx, d.unmatchedAmount)}) could not be matched to a learner. ${safeLink(ctx, 'Review them', '/app/finance')}.`;
-  return out('collections', text, { suggestions: ['Who owes the most?', ...(can(ctx.auth, 'messages.send') ? ['Send fee reminders to Grade 6'] : [])] });
+  return out('collections', text, {
+    blocks: [
+      { type: 'stats', title: 'Collections', items: [
+        { label: 'Today', value: money(ctx, d.collectedToday), hint: plural(d.paymentsToday ?? 0, 'payment') },
+        { label: 'This week', value: money(ctx, d.collectedThisWeek), hint: 'since Monday' },
+      ] },
+      feeStats(ctx, d),
+    ],
+    navigate: canOpen(ctx.auth, '/app/finance') ? { path: '/app/finance', label: 'Fees & payments' } : undefined,
+    suggestions: ['Who owes the most?', ...(can(ctx.auth, 'messages.send') ? ['Send fee reminders to Grade 6'] : [])] });
 }
 
 async function calendar(ctx: Ctx): Promise<Out> {
   const parts: string[] = [];
+  const blocks: Block[] = [];
   if (can(ctx.auth, 'calendar.view', 'calendar.manage')) {
     const r = await ctx.tools.call('calendar');
     if (r.ok) {
       const raw: any[] = Array.isArray(r.data) ? r.data : (r.data?.events ?? r.data?.items ?? r.data?.upcoming ?? []);
       const items = raw.slice(0, 6).map((e) => {
         const when = e.start ?? e.startsOn ?? e.date ?? '';
-        return `${e.title ?? e.name ?? 'Event'}${when ? ` · ${String(when).length >= 10 ? longDate(String(when).slice(0, 10)) : when}` : ''}${e.startTime ? `, ${e.startTime}` : ''}${e.location ? ` · ${e.location}` : ''}`;
+        const whenText = when ? (String(when).length >= 10 ? longDate(String(when).slice(0, 10)) : String(when)) : '';
+        return { primary: String(e.title ?? e.name ?? 'Event'), secondary: [whenText + (e.startTime ? `, ${e.startTime}` : ''), e.location].filter(Boolean).join(' · ') || undefined };
       });
-      if (items.length) parts.push(`**Coming up**\n${list(items)}`);
+      if (items.length) {
+        parts.push(`**${plural(items.length, 'event')} coming up.**`);
+        blocks.push({ type: 'list', title: 'Coming up', items });
+      }
     }
   }
   if (can(ctx.auth, 'timetable.view', 'timetable.manage')) {
     const r = await ctx.tools.call('my_lessons_today');
     if (r.ok && r.data.lessons?.length) {
-      const lessons = (r.data.lessons as any[]).map((l) => `${l.startsAt} ${l.periodName}: ${l.subjectName} · ${l.className}${l.room ? ` · ${l.room}` : ''}${l.isCover ? ` (cover for ${l.coveringFor})` : ''}${l.coveredBy ? ` (covered by ${l.coveredBy})` : ''}`);
-      parts.unshift(`**Your lessons today**\n${list(lessons, 10)}`);
+      const lessons = r.data.lessons as any[];
+      parts.unshift(`**You have ${plural(lessons.length, 'lesson')} today.**${lessons.some((l) => l.isCover) ? ' Some are cover duties.' : ''}`);
+      blocks.unshift({
+        type: 'list',
+        title: 'Your lessons today',
+        items: lessons.map((l) => ({
+          primary: `${l.startsAt} · ${l.subjectName}`,
+          secondary: [l.className, l.periodName, l.room, l.isCover ? `cover for ${l.coveringFor}` : null, l.coveredBy ? `covered by ${l.coveredBy}` : null].filter(Boolean).join(' · '),
+          tone: (l.isCover ? 'warn' : l.coveredBy ? 'neutral' : 'good') as Tone,
+        })),
+      });
     } else if (r.ok && r.data.weekday > 5) parts.unshift('No lessons today, it is the weekend.');
   }
   if (!parts.length && can(ctx.auth, 'announcements.view')) {
@@ -343,8 +607,7 @@ async function calendar(ctx: Ctx): Promise<Out> {
     if (r.ok && r.data.length) parts.push(`Nothing on your calendar that I can see. Latest from school:\n${list((r.data as any[]).slice(0, 3).map((x) => `**${x.title}**`))}`);
   }
   if (!parts.length) parts.push('Nothing on your calendar that I can see.');
-  if (canOpen(ctx.auth, '/app/calendar')) parts.push(safeLink(ctx, 'Open the calendar', '/app/calendar'));
-  return out('calendar', parts.join('\n\n'));
+  return out('calendar', parts.join('\n\n'), { blocks, navigate: canOpen(ctx.auth, '/app/calendar') ? { path: '/app/calendar', label: 'Calendar' } : undefined });
 }
 
 async function cover(ctx: Ctx, p: Parsed): Promise<Out> {
@@ -539,7 +802,7 @@ async function attention(ctx: Ctx): Promise<Out> {
     if (!d.clockToday?.clockInAt) parts.push("You haven't clocked in today.");
     for (const c of pending) parts.push(`Take the **${c.name}** register. ${safeLink(ctx, 'Open register', `/app/attendance/register/${c.id}`)}`);
     if (d.attention.length) parts.push(`Follow up on repeated absences:\n${list((d.attention as any[]).map((x) => `${safeLink(ctx, x.name, `/app/students/${x.id}`)} · ${x.class}: ${plural(x.absences, 'absence')} in 10 days`))}`);
-    return out('attention', parts.length ? parts.join('\n\n') : 'You are all caught up: registers are in and no learners need follow up.', { suggestions: ["What's on my timetable today?"] });
+    return out('attention', parts.length ? parts.join('\n\n') : 'You are all caught up: registers are in and no learners need follow up.', { blocks: [teacherClasses(d)], suggestions: ["What's on my timetable today?"] });
   }
   if (kind === 'bursar') return collections(ctx, parse('collected this week'));
   if (kind === 'parent' || kind === 'learner') return childrenSummary(ctx, 'attention');
@@ -551,7 +814,13 @@ async function counts(ctx: Ctx): Promise<Out> {
     const r = await ctx.tools.call('principal_dashboard', {}, { source: 'School overview' });
     if (!r.ok) return out('counts', r.error);
     const c = r.data.counts;
-    return out('counts', `**${c.learners} learners** (${c.girls} girls, ${c.learners - c.girls} boys) in ${plural(c.classes, 'class', 'classes')}, and **${c.staff} staff** (${c.teachers} teaching).`);
+    return out('counts', `**${c.learners} learners** (${c.girls} girls, ${c.learners - c.girls} boys) in ${plural(c.classes, 'class', 'classes')}, and **${c.staff} staff** (${c.teachers} teaching).`, {
+      blocks: [{ type: 'stats', items: [
+        { label: 'Learners', value: String(c.learners), hint: `${c.girls} girls, ${c.learners - c.girls} boys` },
+        { label: 'Classes', value: String(c.classes) },
+        { label: 'Staff', value: String(c.staff), hint: `${c.teachers} teaching` },
+      ] }],
+    });
   }
   if (can(ctx.auth, 'classes.view')) {
     const r = await ctx.tools.call('classes');
@@ -584,14 +853,25 @@ async function learnerLookup(ctx: Ctx, p: Parsed): Promise<Out | null> {
   const links = [safeLink(ctx, 'Profile', `/app/students/${h.id}`)];
   if (can(ctx.auth, ...REPORT_PERMS) && canOpen(ctx.auth, `/app/report-cards/${h.id}`)) links.push(link('Report card', `/app/report-cards/${h.id}`));
   if (can(ctx.auth, ...FIN_VIEW)) links.push(safeLink(ctx, 'Fee statement', `/app/finance/learners/${h.id}`));
-  return out('learner', `**${h.name}** · ${s.className ?? 'No class'} · Adm ${s.admissionNo}\nAttendance (4 weeks): ${s.attendanceRate ?? '—'}%. Guardian: ${s.guardianName ?? '—'}${s.guardianPhone ? `, ${s.guardianPhone}` : ''}.\n\n${links.join(' · ')}`, {
+  return out('learner', `**${h.name}** · ${s.className ?? 'No class'} · Adm ${s.admissionNo}\nGuardian: ${s.guardianName ?? '—'}${s.guardianPhone ? `, ${s.guardianPhone}` : ''}.\n\n${links.join(' · ')}`, {
+    blocks: [{ type: 'stats', title: h.name, items: [
+      { label: 'Class', value: s.className ?? 'No class' },
+      { label: 'Adm no.', value: String(s.admissionNo ?? '—') },
+      { label: 'Attendance', value: pct(s.attendanceRate), hint: 'last 4 weeks', tone: rateTone(s.attendanceRate) },
+    ] }],
     navigate: canOpen(ctx.auth, `/app/students/${h.id}`) ? { path: `/app/students/${h.id}`, label: h.name } : undefined,
   });
 }
 
+/** True only when the user explicitly asked to open or go to a page; then the panel may change page. */
+export const explicitOpen = (p: Pick<Parsed, 'text'>) => /\b(open|go to|goto|take me to|navigate to|bring up|switch to|visit)\b/.test(p.text);
+
 function openPage(ctx: Ctx, p: Parsed): Out | null {
   const page = findPage(ctx.auth, p.raw);
-  if (page) return out('open_page', `Opening **${page.label}**.`, { navigate: { path: page.path, label: page.label } });
+  if (page) {
+    const auto = explicitOpen(p);
+    return out('open_page', auto ? `Opening **${page.label}**.` : `Tap below to open **${page.label}**.`, { navigate: { path: page.path, label: page.label, auto } });
+  }
   const any = PAGES.find((pg) => pg.words.concat(pg.label.toLowerCase()).some((w) => ` ${p.text} `.includes(` ${w} `)));
   if (any) return out('open_page', `${any.label} is not part of your role, so I can't open it for you.`, { refused: true });
   return null;
@@ -604,15 +884,7 @@ async function pageSummary(ctx: Ctx, p: Parsed): Promise<Out> {
   if (path === '/app' || path === '/app/profile') return attention(ctx);
   if (path === '/app/attendance') {
     if (!can(ctx.auth, 'attendance.view')) return absent(ctx, p);
-    const r = await ctx.tools.call('attendance_overview');
-    if (!r.ok) return out('page_summary', r.error);
-    const cls = r.data.classes as any[];
-    const withLearners = cls.filter((c) => c.learners > 0);
-    const missing = withLearners.filter((c) => !c.recordedAt);
-    const marked = withLearners.reduce((s, c) => s + c.present + c.late + c.absent + c.excused, 0);
-    const present = withLearners.reduce((s, c) => s + c.present + c.late, 0);
-    const low = withLearners.filter((c) => c.recordedAt && c.learners && (c.present + c.late) / c.learners < 0.85).map((c) => c.name);
-    return out('page_summary', `**Attendance today:** ${withLearners.length - missing.length} of ${plural(withLearners.length, 'register')} taken; ${marked ? Math.round((100 * present) / marked) : '—'}% of marked learners are in.${missing.length ? `\n\nStill to take: ${missing.map((c) => `${c.name} (${c.classTeacher ?? 'no class teacher'})`).join(', ')}. Remind those teachers first.` : ''}${low.length ? `\n\nBelow 85% today: ${low.join(', ')}. Check for an illness cluster or a reason.` : ''}`);
+    return attendanceByClass(ctx, 'page_summary');
   }
   if (path === '/app/finance') return can(ctx.auth, 'finance.view') ? collections(ctx, p) : feeBalance(ctx, parse('who owes the most'));
   if (path === '/app/timetable/cover') return cover(ctx, p);
@@ -642,7 +914,7 @@ async function pageSummary(ctx: Ctx, p: Parsed): Promise<Out> {
     if (!r.ok) return out('page_summary', r.error);
     const d = r.data;
     const drafts = (d.areas as any[]).filter((a) => a.commentIsDraft && a.overall).length;
-    return out('page_summary', `${d.learner.firstName}'s report card for ${d.period?.name ?? 'this term'}: overall ${d.overall ? `**${d.overall.level}** (${d.overall.levelLabel})` : 'not yet assessed'}.${drafts ? `\n${plural(drafts, 'learning area comment')} and ${d.remarks.classTeacherIsDraft ? 'the class teacher remark are' : 'are'} still drafts written by EduOS: review and save them before printing.` : ''}`);
+    return out('page_summary', `${d.learner.firstName}'s report card for ${d.period?.name ?? 'this term'}: overall ${d.overall ? `**${d.overall.level}** (${d.overall.levelLabel})` : 'not yet assessed'}.${drafts ? `\n${plural(drafts, 'learning area comment')} and ${d.remarks.classTeacherIsDraft ? 'the class teacher remark are' : 'are'} still drafts written by Owlbrain: review and save them before printing.` : ''}`);
   }
   if (id && path.startsWith('/app/attendance/register/')) {
     const r = await ctx.tools.call('class_register', { classId: id });
@@ -667,6 +939,8 @@ function help(ctx: Ctx): Out {
 }
 
 // ───── Router
+const OVERVIEW_RE = /\b(dashboard|overview|snapshot|at a glance|how (is|s) (the )?school|how the school|school today|how are things|how is (it|everything) going|state of the school|daily summary|summary of (today|the day)|(child|children|kids|son|daughter) day)\b/;
+
 export async function builtinReply(ctx: Ctx, message: string): Promise<Out> {
   const p = parse(message);
   const t = p.text;
@@ -686,7 +960,10 @@ export async function builtinReply(ctx: Ctx, message: string): Promise<Out> {
     const o = openPage(ctx, p);
     if (o) return o;
   }
-  if (has(p, 'collect', 'collected', 'collection', 'collections', 'revenue', 'income', 'received') || (has(p, 'how much') && has(p, 'paid', 'payments', 'payment'))) return collections(ctx, p);
+  if (OVERVIEW_RE.test(t)) return overview(ctx, p);
+  if (has(p, 'attendance', 'registers') && can(ctx.auth, 'attendance.view') && !has(p, 'absent', 'absentees', 'absence', 'absences', 'my', 'child', 'children') && (has(p, 'by class', 'per class', 'classes', 'today', 'school') || /\battendance (today|now)\b/.test(t)))
+    return attendanceByClass(ctx);
+  if (has(p, 'collect','collected', 'collection', 'collections', 'revenue', 'income', 'received') || (has(p, 'how much') && has(p, 'paid', 'payments', 'payment'))) return collections(ctx, p);
   if (has(p, 'balance', 'balances', 'owe', 'owes', 'owing', 'arrears', 'fee', 'fees', 'outstanding', 'statement')) return feeBalance(ctx, p);
   if (has(p, 'absent', 'absentees', 'absence', 'absences', 'away') || /\bnot (in|at) school\b|\bwho (is|s) (missing|out)\b|clocked in|clock in/.test(t)) return absent(ctx, p);
   if (has(p, 'calendar', 'schedule', 'agenda', 'events', 'timetable') || /\bmy (day|lessons)\b|\bwhat (s )?on\b|\bwhats on\b|coming up|upcoming/.test(t)) return calendar(ctx);
@@ -708,6 +985,7 @@ export const builtinEngine: Engine = {
   name: 'builtin',
   async reply(ctx, message) {
     const r = await builtinReply(ctx, message);
-    return { ...r, sources: ctx.tools.sources };
+    const blocks = sanitizeBlocks(r.blocks);
+    return { ...r, blocks: blocks.length ? blocks : undefined, sources: ctx.tools.sources };
   },
 };

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { AlertOctagon, AlertTriangle, ArrowUpRight, Check, ChevronDown, Info, UserCheck, Users, GraduationCap, Wallet, QrCode, CalendarCheck2, Megaphone, Network } from '../../components/icons';
+import { AlertOctagon, AlertTriangle, ArrowUpRight, Check, ChevronDown, Info, UserCheck, Users, GraduationCap, Wallet, QrCode, CalendarCheck2, Megaphone } from '../../components/icons';
 import { clsx } from 'clsx';
 import { useApi } from '../../lib/hooks';
 import { FeeSummaryCard } from './Others';
@@ -40,6 +40,8 @@ export default function PrincipalDashboard() {
   const firstName = firstNameOf(me?.user?.fullName);
   const top = d.insights.filter((i: Insight) => i.status !== 'resolved').slice(0, 3);
   const rest = d.insights.filter((i: Insight) => !top.includes(i));
+  // The AI brief above already lists today's top items, so the full insight cards fold away.
+  const briefShown = can('ai.use') && can('insights.view', 'leave.manage', 'timetable.manage');
 
   return (
     <div className="space-y-6">
@@ -50,14 +52,13 @@ export default function PrincipalDashboard() {
             <h1 className="heading-4 sm:heading-3 hero-text mt-2">{greeting()}, {firstName}</h1>
             <p className="body-6 mt-2 max-w-xl text-navy-400">
               {top.length
-                ? `${top.length} thing${top.length > 1 ? 's' : ''} need${top.length > 1 ? '' : 's'} your attention today. Everything else looks normal.`
-                : `Nothing needs your attention right now. EduOS will flag anything unusual as ${t.register}s come in.`}
+                ? `${top.length} thing${top.length > 1 ? 's' : ''} need${top.length > 1 ? '' : 's'} you today. The rest looks normal.`
+                : `All quiet. We’ll flag anything unusual as ${t.register}s come in.`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link to="/app/attendance/kiosk"><Button variant="light"><QrCode className="h-4 w-4" /> Open gate kiosk</Button></Link>
             <Link to="/app/announcements"><Button className="bg-white/10 hover:bg-white/15"><Megaphone className="h-4 w-4" /> Announce</Button></Link>
-            {can('network.view') && <Link to="/app/network"><Button className="bg-white/10 hover:bg-white/15"><Network className="h-4 w-4" /> Network</Button></Link>}
           </div>
         </div>
       </section>
@@ -98,11 +99,15 @@ export default function PrincipalDashboard() {
 
       {/* ── Three things requiring attention */}
       <section aria-labelledby="attn">
-        <div className="mb-3 flex items-baseline justify-between">
+        {briefShown ? (
+          <AllInsights insights={d.insights} onChange={reload} />
+        ) : (
+          <>
+        <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 id="attn" className="text-base font-semibold">
-            {top.length ? `${top.length === 1 ? 'One thing' : top.length === 2 ? 'Two things' : 'Three things'} requiring your attention today` : 'Nothing needs your attention right now'}
+            {top.length ? `${top.length === 1 ? 'One thing' : top.length === 2 ? 'Two things' : 'Three things'} need your attention` : 'Nothing needs your attention'}
           </h2>
-          <span className="text-xs text-ink-faint">Rule-based insights from today’s records</span>
+          <span className="hidden text-xs text-ink-faint sm:inline">From today’s records</span>
         </div>
         {top.length === 0 ? (
           <Card><EmptyState icon={<Check className="h-5 w-5" />} title="All clear" description="Registers are in, staff are present and no attendance patterns need follow-up." /></Card>
@@ -112,6 +117,8 @@ export default function PrincipalDashboard() {
           </div>
         )}
         {rest.length > 0 && <MoreInsights insights={rest} onChange={reload} />}
+          </>
+        )}
       </section>
 
       <BoardingDutyCard />
@@ -240,22 +247,13 @@ function InsightCard({ insight: i, onChange }: { insight: Insight; onChange: () 
           <p className="mt-1 text-sm text-ink-soft">{i.what}</p>
         </div>
       </div>
-      <dl className="mt-3 space-y-2 text-sm">
-        <div>
-          <dt className="text-xs font-medium text-ink-faint">Why it matters</dt>
-          <dd className="text-ink-soft">{i.why}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium text-ink-faint">Recommended action</dt>
-          <dd>{i.action}</dd>
-        </div>
-      </dl>
-      {i.data.length > 0 && (
-        <div className="mt-3">
-          <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 text-xs font-medium text-brand" aria-expanded={open}>
-            Supporting data ({i.data.length}) <ChevronDown className={clsx('h-3.5 w-3.5 transition', open && 'rotate-180')} />
-          </button>
-          {open && (
+      <p className="mt-3 text-sm"><span className="text-xs font-medium text-ink-faint">Next step · </span>{i.action}</p>
+      <div className="mt-2">
+        <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 text-xs font-medium text-brand" aria-expanded={open}>
+          Why{i.data.length > 0 && ` · ${i.data.length} records`} <ChevronDown className={clsx('h-3.5 w-3.5 transition', open && 'rotate-180')} />
+        </button>
+        {open && <p className="mt-2 text-sm text-ink-soft">{i.why}</p>}
+        {open && i.data.length > 0 && (
             <ul className="mt-2 divide-y divide-surface-line rounded-lg border border-surface-line text-xs">
               {i.data.map((row) => (
                 <li key={row.label} className="flex items-center justify-between gap-3 px-3 py-1.5">
@@ -264,10 +262,9 @@ function InsightCard({ insight: i, onChange }: { insight: Insight; onChange: () 
                 </li>
               ))}
             </ul>
-          )}
-        </div>
-      )}
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-surface-line pt-3 text-xs">
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-surface-line pt-3 text-xs">
         <span className="text-ink-soft">Owner: <span className="font-medium text-ink">{i.responsible}</span></span>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={i.status === 'open' ? 'warn' : i.status === 'acknowledged' ? 'brand' : 'ok'}>{i.status}</Badge>
@@ -277,6 +274,25 @@ function InsightCard({ insight: i, onChange }: { insight: Insight; onChange: () 
         </div>
       </div>
     </article>
+  );
+}
+
+/** Every insight, folded behind one line: the AI brief already shows today's top items. */
+function AllInsights({ insights, onChange }: { insights: Insight[]; onChange: () => void }) {
+  const [open, setOpen] = useState(false);
+  const open_ = insights.filter((i) => i.status !== 'resolved').length;
+  if (!insights.length) return null;
+  return (
+    <div>
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 text-sm font-medium text-ink-soft hover:text-ink" aria-expanded={open}>
+        {open ? 'Hide insights' : `All insights (${open_} open)`} <ChevronDown className={clsx('h-4 w-4 transition', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {insights.map((i) => <InsightCard key={i.key} insight={i} onChange={onChange} />)}
+        </div>
+      )}
+    </div>
   );
 }
 

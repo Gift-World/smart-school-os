@@ -42,7 +42,7 @@ function useCtas() {
   const signedIn = !!me?.user;
   return {
     signedIn,
-    primary: signedIn ? { to: '/app', label: 'Open EduOS' } : { to: '/login', label: 'Explore the live demo' },
+    primary: signedIn ? { to: '/app', label: 'Open Owlbrain' } : { to: '/login', label: 'Explore the live demo' },
     secondary: { to: '/register', label: 'Register your school' },
   };
 }
@@ -67,7 +67,7 @@ function SiteNav() {
     <>
       <div className="fixed inset-x-0 top-3 z-40 flex justify-center px-3 sm:top-4 sm:px-4">
         <nav aria-label="Site" className="flex w-full max-w-5xl items-center gap-2 rounded-2xl bg-navy/80 p-2 pl-4 shadow-pop ring-1 ring-white/10 backdrop-blur-xl">
-          <Link to="/" aria-label="EduOS home" className="rounded-xl">
+          <Link to="/" aria-label="Owlbrain home" className="rounded-xl">
             <Logo dark />
           </Link>
           <ul className="ml-6 hidden flex-1 items-center gap-1 lg:flex">
@@ -80,7 +80,7 @@ function SiteNav() {
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             {!signedIn && <Link to="/login" className="body-4 hidden rounded-xl px-3 py-2 text-white/80 transition duration-300 ease-out hover:text-white sm:block">Sign in</Link>}
             <Link to={signedIn ? '/app' : '/register'} className="hidden sm:block">
-              <Button size="sm" className="h-9">{signedIn ? 'Open EduOS' : 'Get started'}</Button>
+              <Button size="sm" className="h-9">{signedIn ? 'Open Owlbrain' : 'Get started'}</Button>
             </Link>
             <button onClick={() => setOpen((o) => !o)} className="relative h-10 w-10 rounded-xl text-white lg:hidden" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open}>
               <Menu className={clsx('absolute inset-2 h-6 w-6 transition duration-500 ease-out', open ? 'rotate-90 scale-50 opacity-0' : 'opacity-100')} />
@@ -129,7 +129,7 @@ function Hero() {
               <br className="hidden sm:block" /> every single morning.
             </h1>
             <p className="body-3 mt-6 max-w-[560px] animate-rise text-navy-400 sm:text-lg" style={{ animationDelay: '160ms' }}>
-              Registers, fees, assessments, timetables and campus life in one calm system. EduOS reads it all as it happens and tells you what needs you today, with the evidence and the person who should act.
+              Registers, fees, assessments, timetables and campus life in one calm system. Owlbrain reads it all as it happens and tells you what needs you today, with the evidence and the person who should act.
             </p>
             <div className="mt-8 flex animate-rise flex-col gap-3 min-[420px]:flex-row min-[420px]:flex-wrap min-[420px]:items-center" style={{ animationDelay: '240ms' }}>
               <Link to={primary.to}><Button size="lg" className="w-full min-[420px]:w-auto">{primary.label} <ArrowRight className="h-5 w-5" /></Button></Link>
@@ -202,7 +202,7 @@ function Institutions() {
             n="01"
             eyebrow="Every kind of institution"
             title="One system that speaks your institution’s language"
-            intro="Pick your type when you register and EduOS sets up the right levels, calendar and words. Learners or trainees, teachers or lecturers, terms or semesters. You can change any of it later."
+            intro="Pick your type when you register and Owlbrain sets up the right levels, calendar and words. Learners or trainees, teachers or lecturers, terms or semesters. You can change any of it later."
           />
           <div role="tablist" aria-label="Institution type" className="mt-8 inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-white p-1 shadow-card ring-1 ring-surface-line">
             {INSTITUTIONS.map((i, n) => (
@@ -234,7 +234,7 @@ function Institutions() {
         <Reveal>
           <Tilt>
             <div id="inst-panel" role="tabpanel" aria-label={`${inst.label} preview`}>
-              <Laptop url={`EduOS · ${inst.name.split(' · ')[0]}`}>
+              <Laptop url={`Owlbrain · ${inst.name.split(' · ')[0]}`}>
                 <InstitutionMock inst={inst} />
               </Laptop>
             </div>
@@ -248,7 +248,7 @@ function Institutions() {
 // ───── How it works
 const STEPS = [
   { n: '01', t: 'Register your school', d: 'Tell us your name, type and county. Your principal or owner becomes the first administrator. No card needed for the trial.' },
-  { n: '02', t: 'Start from a preset', d: 'EduOS proposes levels, CBE learning areas, terms and fee items for your type of institution. Edit anything, import your learners.' },
+  { n: '02', t: 'Start from a preset', d: 'Owlbrain proposes levels, CBE learning areas, terms and fee items for your type of institution. Edit anything, import your learners.' },
   { n: '03', t: 'Invite staff and parents', d: 'Teachers, bursar, drivers, cooks and nurses get invite links with exactly the access their role needs. Parents give consent on their phones.' },
   { n: '04', t: 'Run the day', d: 'Registers on phones, QR clock in at the gate, M-Pesa fees and report cards. Each morning, insights tell you what needs attention.' },
 ] as const;
@@ -413,7 +413,7 @@ function Roles() {
           </Tilt>
         </div>
       </div>
-      <p className="caption-5 mt-4 text-ink-faint">Campus roles for drivers, cooks, nurses, security and librarians are the newest part of EduOS.</p>
+      <p className="caption-5 mt-4 text-ink-faint">Campus roles for drivers, cooks, nurses, security and librarians are the newest part of Owlbrain.</p>
     </section>
   );
 }
@@ -429,7 +429,7 @@ function Assistant() {
             <SectionHead
               dark
               n="04"
-              eyebrow="EduOS assistant"
+              eyebrow="Owlbrain assistant"
               title="Ask your school a question. Get an answer you can check."
               intro="Type the way you would ask your deputy. The assistant answers from your school’s own records, shows where each answer came from, and only drafts actions for a person to approve."
             />
@@ -501,7 +501,7 @@ function Fees() {
           <ul className="mt-8 space-y-4">
             {[
               { t: 'Invoices per term or semester', d: 'Fee structures by level, with transport, lunch and boarding as optional items.' },
-              { t: 'M-Pesa STK Push', d: 'The parent gets a prompt on their phone and enters their own PIN. EduOS never sees it.' },
+              { t: 'M-Pesa STK Push', d: 'The parent gets a prompt on their phone and enters their own PIN. Owlbrain never sees it.' },
               { t: 'Receipts and balances', d: 'Every payment is allocated and receipted, and the parent sees the new balance at once.' },
             ].map((f) => (
               <li key={f.t} className="flex gap-3">
@@ -527,12 +527,12 @@ const FEATURES = [
   { i: <CalendarCheck2 />, t: 'Registers that keep up.', d: 'CBE registers on any phone with P, L, A and E. Drafts survive a dropped connection and never double count.' },
   { i: <QrCode />, t: 'Honest staff clock in.', d: 'A rotating QR code at the gate, so arrival times are real and nobody signs for a colleague.' },
   { i: <Exam />, t: 'Assessments and report cards.', d: 'CBE rubric levels per learning area, report cards parents can read, and KNEC SBA export.' },
-  { i: <Calendar />, t: 'Timetables and cover.', d: 'Generate a clash free timetable. When leave is approved, EduOS suggests who is free to cover.' },
+  { i: <Calendar />, t: 'Timetables and cover.', d: 'Generate a clash free timetable. When leave is approved, Owlbrain suggests who is free to cover.' },
   { i: <Smartphone />, t: 'Parents in the loop.', d: 'A phone first parent portal and SMS for the families who need it, with consent recorded per purpose.' },
   { i: <Fingerprint />, t: 'Roles you control.', d: 'A roles editor decides exactly who sees learners, fees, health records and reports.' },
   { i: <Brain />, t: 'Insights with evidence.', d: 'Transparent rules flag chronic absence, late registers and overdue fees, each with an owner and a status.' },
   { i: <ScrollText />, t: 'Calendar and reports.', d: 'One school calendar and a reports centre for the numbers your board and county ask for.' },
-  { i: <Network />, t: 'The EduOS Network.', d: 'Opt in to meet peer schools and compare anonymised figures with schools like yours.' },
+  { i: <Network />, t: 'The Owlbrain Network.', d: 'Opt in to meet peer schools and compare anonymised figures with schools like yours.' },
 ];
 
 function Difference() {
@@ -567,7 +567,7 @@ function Trust() {
           n="07"
           eyebrow="Trust and privacy"
           title="Your learners’ data stays your school’s data"
-          intro="Under the Kenya Data Protection Act, 2019, your school is the data controller. EduOS processes records on your instructions, and we never sell learner data."
+          intro="Under the Kenya Data Protection Act, 2019, your school is the data controller. Owlbrain processes records on your instructions, and we never sell learner data."
         />
         <div className="grid gap-3 sm:grid-cols-2">
           {[
@@ -600,7 +600,7 @@ const STORIES = [
 function Stories() {
   return (
     <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6 sm:pb-28">
-      <SectionHead n="08" eyebrow="A day with EduOS" title="What it feels like from the inside" />
+      <SectionHead n="08" eyebrow="A day with Owlbrain" title="What it feels like from the inside" />
       <div className="mt-12 grid gap-4 lg:grid-cols-3">
         {STORIES.map((s, n) => (
           <Reveal key={s.n} delay={n * 90} className="h-full">
@@ -625,9 +625,9 @@ function Stories() {
 // ───── FAQ
 const FAQS: { q: string; a: ReactNode }[] = [
   { q: 'Can I try it without signing up?', a: 'Yes. Open the live demo and choose a person, from the principal to a parent or the bus driver. No email or password is needed.' },
-  { q: 'Which institutions is EduOS for?', a: 'Primary, comprehensive, CBE junior and senior schools, 8-4-4 secondary schools during the transition, TVET institutions, colleges and universities. They share one platform; your type sets the levels, calendar and vocabulary.' },
+  { q: 'Which institutions is Owlbrain for?', a: 'Primary, comprehensive, CBE junior and senior schools, 8-4-4 secondary schools during the transition, TVET institutions, colleges and universities. They share one platform; your type sets the levels, calendar and vocabulary.' },
   { q: 'Can parents pay fees with M-Pesa?', a: 'Yes, through M-Pesa STK Push with automatic allocation and receipts. It runs in simulation until your school connects its own Safaricom Daraja keys, so nothing pretends to be live before it is.' },
-  { q: 'Is EduOS ready for CBE?', a: 'Levels from PP1 to Grade 12, CBE learning areas, rubric based assessments with EE, ME, AE and BE, report cards and KNEC SBA export are built in. 8-4-4 classes can run alongside while they finish.' },
+  { q: 'Is Owlbrain ready for CBE?', a: 'Levels from PP1 to Grade 12, CBE learning areas, rubric based assessments with EE, ME, AE and BE, report cards and KNEC SBA export are built in. 8-4-4 classes can run alongside while they finish.' },
   { q: 'Who can see our learners’ data?', a: 'Only people your school invites, and only what their role allows. Schools are isolated at the database level, and sensitive actions are written to an audit log your principal can read.' },
   { q: 'What does the assistant do with our data?', a: 'It answers questions from your own school’s records, limited to what the person asking may see. It shows its sources and drafts actions such as SMS for a person to approve; it never sends anything on its own.' },
   { q: 'Does it work on a poor connection?', a: 'Registers are built for phones on patchy networks. Marks are kept on the device and retried safely, so a dropped connection never creates duplicate or lost entries.' },
@@ -668,7 +668,7 @@ function ClosingCta() {
     <section className="p-2 sm:p-3">
       <Reveal className="relative overflow-hidden rounded-3xl bg-brand px-4 py-20 text-center text-white sm:px-10">
         <GraduationCap className="mx-auto h-10 w-10 text-white/70" aria-hidden />
-        <h2 className="heading-4 sm:heading-3 mx-auto mt-6 max-w-[680px]">See your school running on EduOS in two minutes.</h2>
+        <h2 className="heading-4 sm:heading-3 mx-auto mt-6 max-w-[680px]">See your school running on Owlbrain in two minutes.</h2>
         <p className="body-3 mx-auto mt-4 max-w-xl text-white/80">Walk through a real school day as the principal, a teacher, a parent or the bus driver. When you are ready, register and start a 30 day trial.</p>
         <div className="mt-8 flex flex-col items-center justify-center gap-3 min-[420px]:flex-row">
           <Link to={primary.to}><Button size="lg" variant="light">{primary.label} <ArrowRight className="h-5 w-5" /></Button></Link>
@@ -713,7 +713,7 @@ function Footer() {
         ))}
       </div>
       <div className="caption-5 mt-12 flex flex-col gap-2 border-t border-surface-line pt-6 text-ink-faint sm:flex-row sm:justify-between">
-        <p>© {new Date().getFullYear()} EduOS. All rights reserved.</p>
+        <p>© {new Date().getFullYear()} Owlbrain. All rights reserved.</p>
         <p>Processing school data under the Kenya Data Protection Act, 2019.</p>
       </div>
     </footer>

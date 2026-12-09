@@ -1,10 +1,10 @@
-# EduOS design system
+# Owlbrain design system
 
 Premium enterprise SaaS meets friendly edtech. Calm, confident, fast. Every screen
 answers a question, and nothing is decorative, including the AI.
 
 ## Brand
-- **Name:** EduOS. **Tagline:** The intelligence behind better education.
+- **Name:** Owlbrain. **Tagline:** The intelligence behind better education.
 - **Mark:** a navy tile with three light-blue timetable lines and one green dot: a
   learner noticed in time (`LogoMark`, `Logo` in `web/src/components/ui.tsx`; favicon in `index.html`).
 

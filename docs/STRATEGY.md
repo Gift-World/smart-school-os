@@ -1,6 +1,6 @@
-# EduOS strategy: from school software to a network of schools
+# Owlbrain strategy: from school software to a network of schools
 
-> **EduOS: the intelligence behind better education.**
+> **Owlbrain: the intelligence behind better education.**
 
 ## 1. First principles
 
@@ -19,22 +19,22 @@ Strip school management down to what is physically true:
 5. **The phone is the computer.** Teachers, parents and many bursars live on Android phones
    with patchy data. If it does not work one-handed on a 4G phone, it does not exist.
 
-From these: **EduOS wins by reducing time-to-insight and spreading through trust.**
+From these: **Owlbrain wins by reducing time-to-insight and spreading through trust.**
 Software that only stores records is a commodity (there are dozens in Kenya).
 Software that *notices* things, and gets better as more schools join, is not.
 
 ## 2. What we borrow from companies that built networks
 
-| Company | What they actually did | What EduOS takes from it |
+| Company | What they actually did | What Owlbrain takes from it |
 |---|---|---|
 | **Airbnb** | Turned strangers into trusted counterparts with verified profiles, two-sided reviews and identity checks; trust was the product. | Verified school profiles, opt-in directory, contact details revealed **only after both sides accept**. Later: verified school and teacher badges. |
-| **Uber** | Made a fragmented, idle supply (cars) instantly available to demand through matching, with real-time state on both sides. | The **relief-teacher marketplace** (roadmap): when a teacher is absent at 7:45, EduOS already knows; match qualified, nearby, vetted relief teachers. Today, the attendance engine already suggests internal cover. |
+| **Uber** | Made a fragmented, idle supply (cars) instantly available to demand through matching, with real-time state on both sides. | The **relief-teacher marketplace** (roadmap): when a teacher is absent at 7:45, Owlbrain already knows; match qualified, nearby, vetted relief teachers. Today, the attendance engine already suggests internal cover. |
 | **Stripe** | Won developers by making the hard thing (payments) a few lines of code, with excellent docs and honest status pages. | Integrations (M-Pesa, SMS, KEMIS exports) behind clean, provider-agnostic interfaces; never pretend an integration works when it does not. |
 | **Shopify** | Gave small merchants enterprise-grade tools, then a platform others build on (apps, themes). | Small schools get the same intelligence as elite ones. Later: a module/plugin model for partners (transport, library, assessments). |
 | **Waze / Glassdoor** | "Give to get": you see aggregate data only if you contribute. | **Peer benchmarks** are visible only to schools that share their own anonymised aggregates. |
 | **LinkedIn** | The profile is the atomic unit of the network; every profile makes the network more valuable. | Each school's network profile (headline, highlights, open to visits, resource sharing, joint events, teacher exchange). |
 
-## 3. The EduOS Network (built: first slice)
+## 3. The Owlbrain Network (built: first slice)
 
 **Directory.** Schools choose to be listed. They publish a headline, highlights and what
 they are open to. Learner counts are shown only as coarse bands.
@@ -43,7 +43,7 @@ they are open to. Learner counts are shown only as coarse bands.
 joint event or a teacher exchange. Only the two schools see the request (RLS policy on
 `network_connections`). Contact details appear only after acceptance. Every step is audited.
 
-**Benchmarks.** "Is our attendance normal for a school like ours?" EduOS compares a school
+**Benchmarks.** "Is our attendance normal for a school like ours?" Owlbrain compares a school
 with similar opted-in schools (same county when there are enough peers, otherwise the
 country) on learner attendance, register completion and staff punctuality.
 - **k-anonymity:** no answer for groups smaller than **5** peers.
@@ -52,7 +52,7 @@ country) on learner attendance, register completion and staff punctuality.
 - Off by default. Turning it on is a deliberate, audited decision by the owner/principal.
 
 Why this matters: a principal who sees "your attendance is 86%, the county median is 92%"
-has a reason to act this week, and a reason to tell another principal about EduOS.
+has a reason to act this week, and a reason to tell another principal about Owlbrain.
 
 ## 4. Network effects, honestly
 

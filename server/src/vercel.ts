@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { getRequestListener } from '@hono/node-server';
 
 /**
- * Vercel serverless entry for the EduOS API (built by scripts/build-vercel.mjs).
+ * Vercel serverless entry for the Owlbrain API (built by scripts/build-vercel.mjs).
  * The web app is served as static files; every /api/* request lands here.
  */
 process.env.COOKIE_SECURE ??= 'true'; // HTTPS only on Vercel
@@ -57,8 +57,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.end(
       JSON.stringify({
         error: msg.includes('DATABASE_URL')
-          ? 'EduOS is not connected to its database yet. Add DATABASE_URL in Vercel → Settings → Environment Variables, then redeploy.'
-          : 'EduOS could not reach its database. Please try again shortly.',
+          ? 'Owlbrain is not connected to its database yet. Add DATABASE_URL in Vercel → Settings → Environment Variables, then redeploy.'
+          : 'Owlbrain could not reach its database. Please try again shortly.',
       }),
     );
   }

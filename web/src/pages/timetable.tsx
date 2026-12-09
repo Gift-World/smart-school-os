@@ -341,7 +341,7 @@ function GenerateModal({ classId, className, onClose, onApplied }: { meta: Meta;
   return (
     <Modal open onClose={onClose} title="Auto-generate timetable" wide>
       <div className="space-y-4">
-        <p className="body-6 text-ink-soft">EduOS spreads each learning area across the week (at most two a day), using the teachers allocated in Classes and the weekly lesson counts for each grade. Nothing changes until you apply.</p>
+        <p className="body-6 text-ink-soft">Owlbrain spreads each learning area across the week (at most two a day), using the teachers allocated in Classes and the weekly lesson counts for each grade. Nothing changes until you apply.</p>
         {classId && (
           <div className="inline-flex rounded-lg border border-surface-line bg-white p-0.5 text-sm" role="tablist">
             <button role="tab" aria-selected={scope === 'class'} onClick={() => { setScope('class'); setPlan(null); }} className={clsx('rounded-md px-4 py-1.5', scope === 'class' ? 'bg-brand text-white' : 'text-ink-soft')}>{className} only</button>

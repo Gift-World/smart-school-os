@@ -8,7 +8,7 @@ import { PwaLayer } from './PwaLayer';
  * Never stale after a deploy:
  *  - the worker URL carries the hash of the running bundle (/sw.js?build=<hash>), so each deploy
  *    installs a new worker with fresh, versioned caches (old ones are deleted);
- *  - page navigations are network first, so opening or reloading EduOS online always gets the
+ *  - page navigations are network first, so opening or reloading Owlbrain online always gets the
  *    latest index.html and bundles;
  *  - a tab left open across a deploy notices the new index.html (on focus and hourly) and offers
  *    "A new version is ready · Reload".

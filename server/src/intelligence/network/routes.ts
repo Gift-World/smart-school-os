@@ -1,5 +1,5 @@
 /**
- * EduOS Network: the community of schools.
+ * Owlbrain Network: the community of schools.
  *
  *   Directory     opted-in school profiles other schools can discover
  *   Connections   school-to-school requests (peer visits, resource sharing, joint events,

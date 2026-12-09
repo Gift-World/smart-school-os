@@ -1,4 +1,4 @@
-// Runs a second, fully local copy of EduOS (local PGlite database with the demo schools)
+// Runs a second, fully local copy of Owlbrain (local PGlite database with the demo schools)
 // beside your normal `npm run dev`, without touching the database in .env.
 //   npm run dev:local   →  http://localhost:5181
 import { spawn } from 'node:child_process';

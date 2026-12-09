@@ -353,7 +353,7 @@ export function AssistantChatMock({ active, className }: { active: number; class
       <div className="flex items-center gap-2 border-b border-surface-line pb-3">
         <span className="rounded-lg bg-navy p-1.5 text-sky"><Sparkles className="h-4 w-4" /></span>
         <span className="min-w-0 flex-1">
-          <span className="caption-3 block">EduOS assistant</span>
+          <span className="caption-3 block">Owlbrain assistant</span>
           <span className="caption-5 block text-ink-faint">Answers only from what you are allowed to see</span>
         </span>
       </div>

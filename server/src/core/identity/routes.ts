@@ -44,7 +44,7 @@ const registerSchema = z.object({
     name: z.string().trim().min(3, 'Enter the institution name').max(120),
     type: z.enum(['primary', 'comprehensive', 'junior', 'senior', 'secondary', 'tvet', 'college', 'university']),
     curriculum: z.string().trim().min(2).max(40).default('CBE'),
-    country: z.string().toUpperCase().refine(isSupportedCountry, 'EduOS is not available in this country yet').default('KE'),
+    country: z.string().toUpperCase().refine(isSupportedCountry, 'Owlbrain is not available in this country yet').default('KE'),
     region: z.string().trim().max(60).optional(),
     phone: zPhone.optional(),
   }),
@@ -373,5 +373,5 @@ authRoutes.post('/demo/login', async (c) => {
   return c.json({ ok: true });
 });
 
-/** Countries EduOS can onboard, with their defaults (used by the registration form). */
+/** Countries Owlbrain can onboard, with their defaults (used by the registration form). */
 authRoutes.get('/countries', (c) => c.json(Object.values(COUNTRIES).map(publicCountry)));

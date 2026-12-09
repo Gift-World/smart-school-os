@@ -169,7 +169,7 @@ export async function notifyGuardian(tx: Tx, a: AppRow, s: School, kind: string,
       heading: msg.heading,
       preheader: msg.sms,
       paragraphs: [`Dear ${first(a.guardian_name)},`, ...msg.paragraphs],
-      footnote: `Reference ${a.reference}. You are receiving this because you applied to ${s.name} through EduOS.`,
+      footnote: `Reference ${a.reference}. You are receiving this because you applied to ${s.name} through Owlbrain.`,
       ...(kind === 'received' ? { button: { label: 'View the school', url: `${appUrl()}/apply/${s.slug}` } } : {}),
     });
     await queueMessage(tx, { ...common, channel: 'email', to: a.guardian_email, subject: msg.subject, body: mail.text, html: mail.html });

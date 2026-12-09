@@ -119,7 +119,7 @@ test('two-step sign-in: enable, login needs a code, backup code works once', asy
   assert.equal(setup.status, 200);
   assert.match(setup.body.secret, /^[A-Z2-7]{32}$/);
   assert.ok(setup.body.qr.startsWith('data:image/png;base64,'));
-  assert.ok(setup.body.otpauthUrl.startsWith('otpauth://totp/EduOS:'));
+  assert.ok(setup.body.otpauthUrl.startsWith('otpauth://totp/Owlbrain:'));
   // The secret is never readable by the tenant role.
   const leak = await withTenant({ institutionId: '', userId: '' }, (tx) => tx.query('select secret from user_two_factor')).then(
     () => 'read',

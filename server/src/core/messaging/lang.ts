@@ -84,23 +84,23 @@ export const SMS = {
 // ───── Email words
 export const EMAIL = {
   pasteLink: (lang: Lang) => (lang === 'sw' ? 'Au bandika kiungo hiki kwenye kivinjari chako:' : 'Or paste this link into your browser:'),
-  sentWith: (lang: Lang) => (lang === 'sw' ? 'Imetumwa kupitia EduOS' : 'Sent with EduOS'),
+  sentWith: (lang: Lang) => (lang === 'sw' ? 'Imetumwa kupitia Owlbrain' : 'Sent with Owlbrain'),
 
   code: {
     en: {
-      signup: { subject: 'Your EduOS verification code', heading: 'Confirm your email', line: 'Use this code to finish registering your school on EduOS.' },
-      invite: { subject: 'Your code to join on EduOS', heading: 'Join your school on EduOS', line: 'Use this code to accept your invitation.' },
-      device: { subject: 'Your EduOS sign-in code', heading: 'New sign-in', line: 'Someone (hopefully you) is signing in to EduOS on a new device. Enter this code to continue.' },
-      preheader: (code: string) => `${code} is your EduOS code`,
+      signup: { subject: 'Your Owlbrain verification code', heading: 'Confirm your email', line: 'Use this code to finish registering your school on Owlbrain.' },
+      invite: { subject: 'Your code to join on Owlbrain', heading: 'Join your school on Owlbrain', line: 'Use this code to accept your invitation.' },
+      device: { subject: 'Your Owlbrain sign-in code', heading: 'New sign-in', line: 'Someone (hopefully you) is signing in to Owlbrain on a new device. Enter this code to continue.' },
+      preheader: (code: string) => `${code} is your Owlbrain code`,
       yourCode: (code: string) => `Your code: ${code}`,
       expires: (min: number) => `It expires in ${min} minutes. If you didn't ask for it, you can ignore this email.`,
       devNote: 'Email is not connected yet, so the code is shown here for testing.',
     },
     sw: {
-      signup: { subject: 'Nambari yako ya uthibitisho ya EduOS', heading: 'Thibitisha barua pepe yako', line: 'Tumia nambari hii kukamilisha usajili wa shule yako kwenye EduOS.' },
-      invite: { subject: 'Nambari yako ya kujiunga na EduOS', heading: 'Jiunge na shule yako kwenye EduOS', line: 'Tumia nambari hii kukubali mwaliko wako.' },
-      device: { subject: 'Nambari yako ya kuingia EduOS', heading: 'Kuingia kwa kifaa kipya', line: 'Mtu (tunatumaini ni wewe) anaingia kwenye EduOS kwa kifaa kipya. Weka nambari hii ili kuendelea.' },
-      preheader: (code: string) => `${code} ni nambari yako ya EduOS`,
+      signup: { subject: 'Nambari yako ya uthibitisho ya Owlbrain', heading: 'Thibitisha barua pepe yako', line: 'Tumia nambari hii kukamilisha usajili wa shule yako kwenye Owlbrain.' },
+      invite: { subject: 'Nambari yako ya kujiunga na Owlbrain', heading: 'Jiunge na shule yako kwenye Owlbrain', line: 'Tumia nambari hii kukubali mwaliko wako.' },
+      device: { subject: 'Nambari yako ya kuingia Owlbrain', heading: 'Kuingia kwa kifaa kipya', line: 'Mtu (tunatumaini ni wewe) anaingia kwenye Owlbrain kwa kifaa kipya. Weka nambari hii ili kuendelea.' },
+      preheader: (code: string) => `${code} ni nambari yako ya Owlbrain`,
       yourCode: (code: string) => `Nambari yako: ${code}`,
       expires: (min: number) => `Inaisha baada ya dakika ${min}. Ikiwa hukuiomba, unaweza kupuuza barua pepe hii.`,
       devNote: 'Barua pepe bado haijaunganishwa, kwa hivyo nambari inaonyeshwa hapa kwa majaribio.',
@@ -111,31 +111,31 @@ export const EMAIL = {
     if (lang === 'sw') {
       const school = o.school ?? 'shule yako';
       return {
-        preheader: `${o.school ?? 'Shule yako'} imekualika kwenye EduOS`,
-        heading: `Jiunge na ${school} kwenye EduOS`,
+        preheader: `${o.school ?? 'Shule yako'} imekualika kwenye Owlbrain`,
+        heading: `Jiunge na ${school} kwenye Owlbrain`,
         paragraphs: [
           `Habari ${o.firstName},`,
-          `${o.inviter ? `${o.inviter} amekualika` : 'Shule yako imekualika'} kwenye EduOS kama ${o.role ?? 'mwanachama'}.`,
+          `${o.inviter ? `${o.inviter} amekualika` : 'Shule yako imekualika'} kwenye Owlbrain kama ${o.role ?? 'mwanachama'}.`,
           'Fungua kiungo, weka nambari ya tarakimu 6 tutakayokutumia kwa barua pepe, kisha uchague nenosiri. Inachukua dakika moja tu.',
           'Kiungo kinafanya kazi kwa siku 14.',
         ],
         button: 'Kubali mwaliko',
-        subject: `Umealikwa kujiunga na ${school} kwenye EduOS`,
+        subject: `Umealikwa kujiunga na ${school} kwenye Owlbrain`,
         from: school,
       };
     }
     const school = o.school ?? 'your school';
     return {
-      preheader: `${school} invited you to EduOS`,
-      heading: `Join ${school} on EduOS`,
+      preheader: `${school} invited you to Owlbrain`,
+      heading: `Join ${school} on Owlbrain`,
       paragraphs: [
         `Hello ${o.firstName},`,
-        `${o.inviter ?? 'Your school'} has invited you to EduOS as ${o.role ?? 'a member'}.`,
+        `${o.inviter ?? 'Your school'} has invited you to Owlbrain as ${o.role ?? 'a member'}.`,
         'Open the link, confirm the 6-digit code we email you, and choose a password. It takes a minute.',
         'The link works for 14 days.',
       ],
       button: 'Accept invitation',
-      subject: `You're invited to ${school} on EduOS`,
+      subject: `You're invited to ${school} on Owlbrain`,
       from: school,
     };
   },

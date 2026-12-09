@@ -127,7 +127,7 @@ test('refund of a credit balance is an outgoing movement on the statement', asyn
   assert.equal(after.refunds.length, 1);
 });
 
-// ═════════════ EduOS subscription payments
+// ═════════════ Owlbrain subscription payments
 test('subscription: term invoice from plan prices, M-Pesa payment activates the plan', async () => {
   const p = await login('principal@mwangaza.test');
   const bursar = await login('bursar@mwangaza.test');

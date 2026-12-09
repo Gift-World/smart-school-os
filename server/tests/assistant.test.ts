@@ -56,7 +56,8 @@ test('built-in intents return the right data for the principal', async () => {
   assert.match(bal.body.text, /Baraka/);
 
   const open = await ask(principal, 'open timetable');
-  assert.deepEqual(open.body.navigate, { path: '/app/timetable', label: 'Timetable' });
+  // An explicit "open" request may change page; nothing else does.
+  assert.deepEqual(open.body.navigate, { path: '/app/timetable', label: 'Timetable', auto: true });
 
   const cover = await ask(principal, 'which lessons need cover');
   assert.equal(cover.body.intent, 'cover');
@@ -131,6 +132,75 @@ test('a parent can ask about their own children only', async () => {
   const kids = await ask(parent, 'how are my children doing');
   assert.match(kids.body.text, /Zawadi/);
   assert.match(kids.body.text, /Baraka/);
+});
+
+const blocksOf = (r: any, type?: string) => ((r.body.blocks ?? []) as any[]).filter((b) => !type || b.type === type);
+const labels = (r: any) => blocksOf(r, 'stats').flatMap((b) => b.items.map((i: any) => i.label));
+
+test('a dashboard question brings the figures into the chat as stats blocks', async () => {
+  const r = await ask(principal, 'how is the school today?');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.intent, 'overview');
+  const l = labels(r);
+  for (const want of ['Attendance', 'Absent learners', 'Registers taken', 'Staff in', 'Collected today', 'Collected this term', 'Outstanding']) assert.ok(l.includes(want), `missing ${want}: ${l.join(', ')}`);
+  // Stays in the chat: no automatic page change.
+  assert.ok(!r.body.navigate?.auto);
+  const absent = await count(`select count(*)::int as n from attendance_records where institution_id = (select id from institutions where name ilike 'Mwangaza%' limit 1) and date = (now() at time zone 'Africa/Nairobi')::date and status = 'absent'`);
+  const item = blocksOf(r, 'stats')[0].items.find((i: any) => i.label === 'Absent learners');
+  assert.equal(item.value, String(absent));
+
+  const byClass = await ask(principal, 'attendance by class today');
+  assert.equal(byClass.body.intent, 'attendance_today');
+  const t = blocksOf(byClass, 'table')[0];
+  assert.deepEqual(t.columns, ['Class', 'In', 'Absent', 'Rate']);
+  assert.ok(t.rows.length >= 1 && t.rows.length <= 8);
+
+  const owes = await ask(principal, 'who owes the most?');
+  assert.equal(owes.body.intent, 'fee_balance');
+  const ft = blocksOf(owes, 'table')[0];
+  assert.ok(ft && ft.rows.length <= 8 && ft.columns.includes('Balance'));
+
+  const rc = await ask(principal, "show Zawadi Odhiambo's report card");
+  assert.ok(labels(rc).includes('Overall'));
+});
+
+test('navigate is only a link: answers never change page unless the user asked to open one', async () => {
+  for (const q of ["show Zawadi Odhiambo's report card", 'fee balance for Baraka', 'who is absent today', 'how much did we collect this week']) {
+    const r = await ask(principal, q);
+    assert.equal(r.status, 200);
+    assert.ok(!r.body.navigate?.auto, `${q} should not auto-navigate`);
+  }
+  const rc = await ask(principal, "show Zawadi Odhiambo's report card");
+  assert.match(rc.body.navigate.path, /^\/app\/report-cards\//, 'still offered as an Open chip');
+  assert.doesNotMatch(rc.body.text, /Opening/);
+  const go = await ask(principal, 'go to the timetable');
+  assert.equal(go.body.navigate.auto, true);
+});
+
+test('teachers and parents never get school-wide fee data in blocks', async () => {
+  const teacher = await new Client(app).login('teacher@mwangaza.test');
+  for (const q of ['how is the school today?', 'show me the dashboard', 'who owes the most?']) {
+    const r = await ask(teacher, q);
+    assert.equal(r.status, 200);
+    const json = JSON.stringify(r.body.blocks ?? []);
+    assert.doesNotMatch(json, /KES|Ksh|Outstanding|Collected|Balance/i, q);
+    assert.ok(!r.body.sources.some((s: any) => /Fees/.test(s.label)), q);
+  }
+  const tOverview = await ask(teacher, 'how is the school today?');
+  assert.equal(tOverview.body.intent, 'overview');
+  assert.ok(blocksOf(tOverview, 'list').some((b) => b.title === 'My classes'));
+
+  const parent = await new Client(app).login('parent@mwangaza.test');
+  const day = await ask(parent, "how is my child's day?");
+  assert.equal(day.status, 200);
+  const titles = blocksOf(day, 'stats').map((b) => b.title);
+  assert.ok(titles.some((x) => /^Zawadi/.test(x)) && titles.some((x) => /^Baraka/.test(x)), titles.join(', '));
+  assert.ok(labels(day).includes('Fee balance'), 'own children only');
+  assert.ok(labels(day).includes('Term attendance'));
+  assert.ok(!labels(day).some((x) => /Collected|Outstanding|Absent learners|Staff in/.test(x)), 'no school-wide figures');
+  assert.ok(!day.body.sources.some((s: any) => /this term$/.test(s.label) && /Fees & payments/.test(s.label)));
+  const pDash = await ask(parent, 'how is the school today?');
+  assert.ok(!labels(pDash).some((x) => /Collected|Outstanding|Absent learners|Staff in/.test(x)));
 });
 
 test('every assistant request is audited without the message text', async () => {

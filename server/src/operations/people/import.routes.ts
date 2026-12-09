@@ -90,7 +90,7 @@ importRoutes.post('/students/import', async (c) => {
       if (!klass) err('className', r.className ? `No class called “${r.className}”. Create it first or fix the name.` : 'Class is missing');
       if (r.admissionNo) {
         const a = r.admissionNo.toLowerCase();
-        if (existingAdm.has(a)) err('admissionNo', `Admission number ${r.admissionNo} is already in EduOS`);
+        if (existingAdm.has(a)) err('admissionNo', `Admission number ${r.admissionNo} is already in Owlbrain`);
         else if (seenAdm.has(a)) err('admissionNo', `Admission number ${r.admissionNo} appears twice in the file`);
         seenAdm.add(a);
       }

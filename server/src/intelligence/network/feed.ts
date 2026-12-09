@@ -1,5 +1,5 @@
 /**
- * EduOS Network feed: posts by schools (updates, events, achievements, resources and
+ * Owlbrain Network feed: posts by schools (updates, events, achievements, resources and
  * questions), reactions, one level of comments, reports, follows, school profiles and events.
  *
  * Every read here runs in the caller's tenant context, so RLS decides which posts exist for
@@ -480,7 +480,7 @@ export function registerFeedRoutes(r: Hono<Env>) {
     const ics = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//EduOS//Network//EN',
+      'PRODID:-//Owlbrain//Network//EN',
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
       'BEGIN:VEVENT',
@@ -488,11 +488,11 @@ export function registerFeedRoutes(r: Hono<Env>) {
       `DTSTAMP:${stamp(new Date().toISOString())}`,
       `DTSTART:${stamp(start)}`,
       `DTEND:${stamp(end)}`,
-      `SUMMARY:${esc(post.title ?? 'EduOS Network event')}`,
-      `DESCRIPTION:${esc(`${post.body}\n\nHosted by ${post.school?.name ?? 'a school'} on EduOS Network.${post.event.onlineUrl ? `\nJoin online: ${post.event.onlineUrl}` : ''}`)}`,
+      `SUMMARY:${esc(post.title ?? 'Owlbrain Network event')}`,
+      `DESCRIPTION:${esc(`${post.body}\n\nHosted by ${post.school?.name ?? 'a school'} on Owlbrain Network.${post.event.onlineUrl ? `\nJoin online: ${post.event.onlineUrl}` : ''}`)}`,
       ...(post.event.location ? [`LOCATION:${esc(post.event.location)}`] : post.event.onlineUrl ? [`LOCATION:${esc(post.event.onlineUrl)}`] : []),
       ...(post.event.onlineUrl ? [`URL:${post.event.onlineUrl}`] : []),
-      `ORGANIZER;CN=${esc(post.school?.name ?? 'EduOS school')}:mailto:noreply@eduos.app`,
+      `ORGANIZER;CN=${esc(post.school?.name ?? 'Owlbrain school')}:mailto:noreply@eduos.app`,
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');

@@ -1,4 +1,4 @@
-/* EduOS service worker.
+/* Owlbrain service worker.
  *
  * - The page registers /sw.js?build=<hash of the current app bundle>, so every deploy installs a
  *   new worker with its own versioned caches; old caches are deleted on activate (the previous

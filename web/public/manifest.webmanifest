@@ -1,6 +1,6 @@
 {
-  "name": "EduOS",
-  "short_name": "EduOS",
+  "name": "Owlbrain",
+  "short_name": "Owlbrain",
   "description": "The intelligence behind better education: attendance, learners, fees, assessments and insights for your school.",
   "id": "/app",
   "start_url": "/app",

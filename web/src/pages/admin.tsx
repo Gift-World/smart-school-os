@@ -114,12 +114,12 @@ function AttendanceSettings() {
       </Card>
       <Card title="Verification methods" subtitle="Don’t assume expensive hardware: QR works with any phone">
         <div className="p-3">
-          <Checkbox label="Gate QR kiosk" description="A screen at the gate shows a code that changes every 30 seconds" checked={f.methods.includes('qr')} onChange={(v) => toggleMethod('qr', v)} />
+          <Checkbox label="Gate QR kiosk" description="A gate screen shows a code that changes every 30 s" checked={f.methods.includes('qr')} onChange={(v) => toggleMethod('qr', v)} />
           <Checkbox label="Manual registers by teachers" checked={f.methods.includes('manual')} onChange={(v) => toggleMethod('manual', v)} />
-          <Checkbox label="RFID / NFC cards (integration pending)" description="Will connect to card readers through a device-event endpoint" disabled checked={false} onChange={() => {}} />
-          <Checkbox label="Biometric devices (integration pending)" description="Will accept verified events from secured devices. Fingerprint templates are never stored in Smart School OS." disabled checked={false} onChange={() => {}} />
+          <Checkbox label="RFID / NFC cards (integration pending)" description="Card readers, coming soon" disabled checked={false} onChange={() => {}} />
+          <Checkbox label="Biometric devices (integration pending)" description="Fingerprints are never stored in Owlbrain." disabled checked={false} onChange={() => {}} />
           <div className="my-2 border-t border-surface-line" />
-          <Checkbox label="Allow staff to clock in from the app without scanning" description="Convenient but unverified; such records are marked ‘self-reported’" checked={f.allowSelfClockIn} onChange={(v) => setF({ ...f, allowSelfClockIn: v })} />
+          <Checkbox label="Allow staff to clock in from the app without scanning" description="Unverified: marked ‘self-reported’" checked={f.allowSelfClockIn} onChange={(v) => setF({ ...f, allowSelfClockIn: v })} />
           <Checkbox label="Notify guardians when a learner is marked absent" description="Only for guardians who consented to SMS. Messages are simulated (recorded, not sent) until Africa’s Talking is connected." checked={f.notifyGuardiansOnAbsence} onChange={(v) => setF({ ...f, notifyGuardiansOnAbsence: v })} />
           {fieldError(err, 'methods') && <p className="px-2 text-xs text-bad">{fieldError(err, 'methods')}</p>}
         </div>
@@ -197,19 +197,19 @@ export function AuditPage() {
   const { data, error, loading, reload } = useApi<any[]>('/audit?limit=200');
   return (
     <div>
-      <PageHeader title="Audit log" description="Every change made in your institution: who did it and when. Entries cannot be edited or deleted." />
+      <PageHeader title="Audit log" description="Who changed what, and when. Entries can’t be edited or deleted." />
       <Card>
         {error ? <div className="p-4"><ErrorState error={error} onRetry={reload} /></div> : loading && !data ? <Spinner /> : data!.length === 0 ? <EmptyState title="No activity yet" /> : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px]">
-              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">When</th><th className="th">Who</th><th className="th">Action</th><th className="th">Details</th></tr></thead>
+            <table className="w-full md:min-w-[640px]">
+              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">When</th><th className="th hidden sm:table-cell">Who</th><th className="th">Action</th><th className="th hidden md:table-cell">Details</th></tr></thead>
               <tbody className="divide-y divide-surface-line">
                 {data!.map((a) => (
                   <tr key={a.id}>
-                    <td className="td whitespace-nowrap text-xs text-ink-soft">{fmtDate(a.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
-                    <td className="td">{a.actor ?? 'System'}</td>
-                    <td className="td"><code className="rounded bg-surface-sunken px-1.5 py-0.5 text-xs">{a.action}</code></td>
-                    <td className="td max-w-md truncate text-xs text-ink-soft">{Object.entries(a.data ?? {}).filter(([, v]) => typeof v !== 'object').map(([k, v]) => `${k}: ${v}`).join(' · ')}</td>
+                    <td className="td whitespace-nowrap text-xs text-ink-soft">{fmtDate(a.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}<span className="block text-ink sm:hidden">{a.actor ?? 'System'}</span></td>
+                    <td className="td hidden sm:table-cell">{a.actor ?? 'System'}</td>
+                    <td className="td"><code className="break-all rounded bg-surface-sunken px-1.5 py-0.5 text-xs">{a.action}</code></td>
+                    <td className="td hidden max-w-md truncate text-xs text-ink-soft md:table-cell">{Object.entries(a.data ?? {}).filter(([, v]) => typeof v !== 'object').map(([k, v]) => `${k}: ${v}`).join(' · ')}</td>
                   </tr>
                 ))}
               </tbody>

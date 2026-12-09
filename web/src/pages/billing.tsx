@@ -76,7 +76,7 @@ export function BillingPage() {
 
   return (
     <div className="max-w-5xl">
-      <PageHeader eyebrow="Settings" title="Plan & billing" description="Your EduOS plan, what it includes and how much of it you use." />
+      <PageHeader eyebrow="Settings" title="Plan & billing" description="Your Owlbrain plan, what it includes and how much of it you use." />
       {data.billingState && ['grace', 'restricted', 'due'].includes(data.billingState.state) && (
         <div className={clsx('mb-5 flex min-w-0 flex-wrap items-center gap-3 rounded-2xl px-4 py-3', data.billingState.state === 'restricted' ? 'bg-red-50 text-red-900' : data.billingState.state === 'grace' ? 'bg-amber-50 text-amber-900' : 'bg-sky-soft text-ink')}>
           {data.billingState.state === 'due' ? <Clock className="h-5 w-5 shrink-0 text-brand" /> : <AlertTriangle className="h-5 w-5 shrink-0" />}
@@ -85,7 +85,7 @@ export function BillingPage() {
         </div>
       )}
       {!sub ? (
-        <Alert tone="warn" title="No subscription found">Contact EduOS support to set up a plan for your school.</Alert>
+        <Alert tone="warn" title="No subscription found">Contact Owlbrain support to set up a plan for your school.</Alert>
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 lg:grid-cols-3">
@@ -129,7 +129,7 @@ export function BillingPage() {
             </Card>
           </div>
 
-          <Card title="Invoices & receipts" subtitle="Your EduOS subscription, one invoice per term">
+          <Card title="Invoices & receipts" subtitle="Your Owlbrain subscription, one invoice per term">
             {data.invoices.length === 0 ? (
               <EmptyState icon={<Receipt />} title="No invoices yet" description={data.canManage ? 'Your first invoice is created when you pay for the term.' : 'Invoices appear here once the term is billed.'} />
             ) : (
@@ -290,7 +290,7 @@ function PaySubscription({ invoiceId, simulator, onClose, onView }: { invoiceId?
   };
 
   return (
-    <Modal open onClose={onClose} title="Pay EduOS by M-Pesa">
+    <Modal open onClose={onClose} title="Pay Owlbrain by M-Pesa">
       <div className="space-y-4">
         {err && <Alert tone="bad">{err}</Alert>}
         {!invoice && !err && <Spinner />}
@@ -358,7 +358,7 @@ function PaySubscription({ invoiceId, simulator, onClose, onView }: { invoiceId?
   );
 }
 
-/** Printable invoice / receipt for an EduOS subscription term. */
+/** Printable invoice / receipt for an Owlbrain subscription term. */
 function InvoiceModal({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { data, error, loading } = useApi<any>(id ? `/billing/invoices/${id}` : null);
   const paid = data?.payments.find((p: any) => p.status === 'confirmed');
@@ -368,7 +368,7 @@ function InvoiceModal({ id, onClose }: { id: string | null; onClose: () => void 
         <div className="print-area space-y-4">
           <div className="flex min-w-0 items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="title-2 font-semibold">EduOS</p>
+              <p className="title-2 font-semibold">Owlbrain</p>
               <p className="caption-5 text-ink-soft">The intelligence behind better education</p>
             </div>
             <div className="shrink-0 text-right">

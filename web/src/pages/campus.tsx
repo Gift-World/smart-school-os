@@ -602,7 +602,7 @@ export function MealsPage() {
   ]);
   return (
     <div>
-      <PageHeader eyebrow="Campus" title="Meals & kitchen" description="How many to cook for today, who needs a special plate, and what is running low." />
+      <PageHeader eyebrow="Campus" title="Meals & kitchen" description="Today’s numbers, special diets and low stock." />
       {bar}
       {tab === 'today' && <MealsToday />}
       {tab === 'menu' && <MenuTab canManage={can('meals.manage')} />}
@@ -1157,7 +1157,7 @@ export function HealthPage() {
   ]);
   return (
     <div>
-      <PageHeader eyebrow="Campus" title="Sick bay" description="Visits, who went home, who keeps coming back, and allergies the kitchen must know." />
+      <PageHeader eyebrow="Campus" title="Sick bay" description="Visits, who went home, and allergies." />
       {bar}
       {tab === 'visits' && <SickBay />}
       {tab === 'notes' && <HealthNotesList canEdit showConditions />}

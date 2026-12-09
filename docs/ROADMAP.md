@@ -1,4 +1,4 @@
-# EduOS roadmap & MVP priorities
+# Owlbrain roadmap & MVP priorities
 
 ## What the first demonstrable release does (built)
 A school administrator can register an institution, choose its type, apply an
@@ -23,8 +23,8 @@ a live command center. Teachers, parents and learners each get their own dashboa
 | Four-layer architecture (Core, Operations, Intelligence, Experience) | ✅ |
 | Country registry: currency, timezone, locale, region label, phone rules per country | ✅ KE, UG, TZ, RW, NG |
 | Supabase-ready Postgres driver, `eduos` schema, `npm run db:migrate` health check | ✅ tested over the wire protocol |
-| EduOS Network: opt-in directory, school connections, k-anonymous peer benchmarks | ✅ first slice |
-| EduOS design system, landing page, route-level code splitting | ✅ |
+| Owlbrain Network: opt-in directory, school connections, k-anonymous peer benchmarks | ✅ first slice |
+| Owlbrain design system, landing page, route-level code splitting | ✅ |
 | Demo mode: explore as any person/school without a password (local only) | ✅ tested |
 | Staff profiles (teaching load, clock-in history, edit) | ✅ tested |
 | Finance: fee structures, bulk invoicing, payments, receipts, statements, expenses | ✅ tested |
@@ -49,7 +49,7 @@ a live command center. Teachers, parents and learners each get their own dashboa
 1. **Go live with integrations**: Daraja production approval and C2B URL registration, Africa's Talking
    sender ID, then run both end to end against the real services.
 2. **Deployment**: API hosting near the Supabase region, backups/PITR, shared rate-limit store, CI running `npm test`.
-3. **Subscription collection**: take EduOS plan payments (M-Pesa) and enforce grace periods.
+3. **Subscription collection**: take Owlbrain plan payments (M-Pesa) and enforce grace periods.
 4. **Gaps in built modules**: payment reversals, bulk report-card printing, rubric editor UI,
    public holidays in leave, per-stage bell schedules.
 5. **AI assistant, next steps**: streaming answers, a real Claude run with a school's consent, more write actions.

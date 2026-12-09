@@ -101,7 +101,7 @@ export function ApplyPage() {
   const t = termsFor(data?.school.type);
 
   useEffect(() => {
-    if (data?.school) document.title = `Apply to ${data.school.name} · EduOS`;
+    if (data?.school) document.title = `Apply to ${data.school.name} · Owlbrain`;
   }, [data?.school]);
   useEffect(() => {
     // One link field per required document, ready to fill.
@@ -377,7 +377,7 @@ export function AdmissionsPage() {
       <PageHeader
         eyebrow={`Admissions ${s.intakeYear}`}
         title="Admissions"
-        description={s.open ? `Applications are open. Share your link with families: every application lands here.` : 'Online applications are closed. Open them in Settings when you are ready.'}
+        description={s.open ? 'Applications are open. Share your link with families.' : 'Online applications are closed. Open them in Settings.'}
         actions={
           <>
             {shareUrl && (
@@ -396,7 +396,8 @@ export function AdmissionsPage() {
         <Stat label="Interviews this week" value={s.interviewsThisWeek} icon={<CalendarPlus />} />
         <Stat label="Offers waiting" value={offersOut} sub={s.offerAcceptanceRate != null ? `${s.offerAcceptanceRate}% of offers accepted` : undefined} icon={<Envelope />} />
         <Stat label="Conversion" value={s.conversionRate != null ? `${s.conversionRate}%` : '—'} sub="Accepted or enrolled" tone={s.conversionRate != null && s.conversionRate >= 30 ? 'ok' : undefined} icon={<Student />} />
-        <Stat label="Days to decision" value={s.avgDaysToDecision ?? '—'} sub={s.medianDaysToDecision != null ? `Median ${s.medianDaysToDecision}` : 'Average'} tone={s.avgDaysToDecision != null && s.avgDaysToDecision > 14 ? 'warn' : undefined} icon={<Clock />} />
+        {/* Fifth figure only where a row of five fits; phones keep a tidy 2×2. */}
+        <div className="hidden lg:block [&>div]:h-full"><Stat label="Days to decision" value={s.avgDaysToDecision ?? '—'} sub={s.medianDaysToDecision != null ? `Median ${s.medianDaysToDecision}` : 'Average'} tone={s.avgDaysToDecision != null && s.avgDaysToDecision > 14 ? 'warn' : undefined} icon={<Clock />} /></div>
       </div>
 
       {s.waitingOverAWeek > 0 && (
@@ -739,7 +740,7 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
                   <span className={clsx('mt-1.5 h-2 w-2 shrink-0 rounded-full', ev.kind === 'note' ? 'bg-sky' : ev.toStatus ? STATUS[ev.toStatus as Status]?.dot ?? 'bg-navy/20' : 'bg-navy/20')} />
                   <div className="min-w-0">
                     <p className={clsx('body-6', ev.kind === 'note' ? 'text-ink' : 'text-ink-soft')}>{ev.body}</p>
-                    <p className="caption-5 text-ink-faint">{ev.author ?? (ev.kind === 'status' && !ev.fromStatus ? 'Online form' : 'EduOS')} · {timeAgo(ev.createdAt)}</p>
+                    <p className="caption-5 text-ink-faint">{ev.author ?? (ev.kind === 'status' && !ev.fromStatus ? 'Online form' : 'Owlbrain')} · {timeAgo(ev.createdAt)}</p>
                   </div>
                 </li>
               ))}

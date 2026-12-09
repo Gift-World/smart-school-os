@@ -5,7 +5,7 @@ import { hexToRgbTriplet, setDisplayLocale } from './format';
 export type Dashboard = 'principal' | 'teacher' | 'student' | 'parent' | 'staff';
 export interface Role { id: string; key: string; name: string; dashboard: Dashboard }
 export interface Me {
-  user: { id: string; email: string; fullName: string; isPlatformAdmin: boolean; language?: 'en' | 'sw' } | null;
+  user: { id: string; email: string; fullName: string; isPlatformAdmin: boolean; language?: 'en' | 'sw'; photoUrl?: string | null } | null;
   institution: { id: string; name: string; type: string; curriculum: string; region: string | null; motto: string | null; logoUrl: string | null; primaryColor: string; country: string; currency: string; locale: string; timezone: string } | null;
   country?: { code: string; name: string; currency: string; locale: string; timezone: string; regionLabel: string; regions?: string[]; phone: { dial: string; example: string }; curricula: string[]; payments: { key: string; name: string; status: string }[]; dataProtection: string };
   subscription: { status: string; planName: string; planCode: string; trialEndsAt: string | null; modules: string[] } | null;
@@ -60,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (me?.institution) setDisplayLocale(me.institution);
   useEffect(() => {
     document.documentElement.style.setProperty('--brand', hexToRgbTriplet(me?.institution?.primaryColor ?? '#2563eb'));
-    document.title = me?.institution ? `${me.institution.name} · EduOS` : 'EduOS · The intelligence behind better education';
+    document.title = me?.institution ? `${me.institution.name} · Owlbrain` : 'Owlbrain · The intelligence behind better education';
   }, [me?.institution?.primaryColor, me?.institution?.name]);
 
   const logout = useCallback(async () => {

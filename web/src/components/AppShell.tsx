@@ -3,14 +3,15 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { clsx } from 'clsx';
 import {
   LayoutDashboard, CalendarCheck2, GraduationCap, School, Users, BookOpen, Megaphone, Settings, ScrollText, ShieldCheck,
-  Search, LogOut, UserRound, ChevronsUpDown, Menu, X, Wallet, ClipboardList, CalendarClock, Check, Command, Network, Sun, Mail, Star,
+  Search, LogOut, UserRound, ChevronsUpDown, ChevronDown, Menu, X, Wallet, ClipboardList, CalendarClock, Check, Command, Network, Sun, Mail, Star,
 } from './icons';
 import { useAuth } from '../lib/auth';
 import { api } from '../lib/api';
 import { fmtDate } from '../lib/format';
-import { Avatar, Badge, Logo } from './ui';
+import { Avatar, Badge, Logo, LogoMark } from './ui';
 import { ViewAsMenu } from './DemoSwitcher';
 import { Assistant } from './Assistant';
+import { NotificationBell } from './NotificationBell';
 import { useT, type Key } from '../lib/i18n';
 import { LanguageSwitch } from './LanguageSwitch';
 
@@ -18,69 +19,69 @@ import { LanguageSwitch } from './LanguageSwitch';
 const BillingStatusBanner = lazy(() => import('../pages/billing').then((m) => ({ default: m.BillingStatusBanner })));
 import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus, Bed, Package, Money, Certificate } from '@phosphor-icons/react';
 
-interface NavItem { to: string; label: Key; icon: ReactNode; perms?: string[]; end?: boolean }
+interface NavItem { to: string; label: Key; icon: ReactNode; perms?: string[]; end?: boolean; core?: boolean; coreIf?: string[]; own?: string[]; tab?: Key }
 
 // Labels are i18n keys (lib/i18n-strings.ts), translated in useVisibleNav.
+// core: always in the short list. coreIf: in the short list for anyone holding one of these. own: also in the short list for someone whose job it is
+// (holds one of these permissions) but who does not run the whole school. The rest fold under "More".
+// tab: short label for the phone tab bar.
 const NAV: { group: Key; items: NavItem[] }[] = [
   {
     group: 'nav.g.overview',
     items: [
-      { to: '/app', label: 'nav.dashboard', icon: <LayoutDashboard />, end: true },
-      { to: '/app/calendar', label: 'nav.calendar', icon: <CalendarBlank />, perms: ['calendar.view', 'calendar.manage'] },
+      { to: '/app', label: 'nav.dashboard', icon: <LayoutDashboard />, end: true, core: true },
+      { to: '/app/calendar', label: 'nav.calendar', icon: <CalendarBlank />, perms: ['calendar.view', 'calendar.manage'], core: true },
+      { to: '/app/attendance', label: 'nav.attendance', icon: <CalendarCheck2 />, perms: ['attendance.view', 'attendance.record', 'attendance.record.any'], end: true, core: true },
       { to: '/app/reports', label: 'nav.reports', icon: <ChartLine />, perms: ['reports.analytics'] },
-      { to: '/app/attendance', label: 'nav.attendance', icon: <CalendarCheck2 />, perms: ['attendance.view', 'attendance.record', 'attendance.record.any'], end: true },
       { to: '/app/attendance/corrections', label: 'nav.corrections', icon: <Check />, perms: ['attendance.record', 'attendance.record.any'] },
     ],
   },
   {
     group: 'nav.g.people',
     items: [
-      { to: '/app/students', label: 'nav.learners', icon: <GraduationCap />, perms: ['students.view', 'students.view.assigned', 'students.manage'] },
-      { to: '/app/staff', label: 'nav.staff', icon: <Users />, perms: ['staff.view', 'staff.manage'] },
-      { to: '/app/admissions', label: 'nav.admissions', icon: <UserPlus />, perms: ['admissions.manage'] },
-      { to: '/app/payroll', label: 'nav.payroll', icon: <Money />, perms: ['payroll.manage', 'attendance.clock'] },
-      { to: '/app/leave', label: 'nav.leave', icon: <Sun />, perms: ['leave.request', 'leave.manage'] },
+      { to: '/app/students', label: 'nav.learners', icon: <GraduationCap />, perms: ['students.view', 'students.view.assigned', 'students.manage'], core: true },
+      { to: '/app/staff', label: 'nav.staff', icon: <Users />, perms: ['staff.view', 'staff.manage'], core: true },
+      { to: '/app/admissions', label: 'nav.admissions', icon: <UserPlus />, perms: ['admissions.manage'], own: ['admissions.manage'] },
+      { to: '/app/payroll', label: 'nav.payroll', icon: <Money />, perms: ['payroll.manage', 'attendance.clock'], own: ['payroll.manage'] },
+      { to: '/app/leave', label: 'nav.leave', icon: <Sun />, perms: ['leave.request', 'leave.manage'], own: ['leave.request'] },
     ],
   },
   {
     group: 'nav.g.academics',
     items: [
-      { to: '/app/classes', label: 'nav.classes', icon: <School />, perms: ['classes.view', 'classes.manage'] },
-      { to: '/app/timetable', label: 'nav.timetable', icon: <CalendarClock />, perms: ['timetable.view', 'timetable.manage'], end: true },
+      { to: '/app/classes', label: 'nav.classes', icon: <School />, perms: ['classes.view', 'classes.manage'], coreIf: ['classes.manage', 'attendance.record', 'assessments.record'] },
+      { to: '/app/timetable', label: 'nav.timetable', icon: <CalendarClock />, perms: ['timetable.view', 'timetable.manage'], end: true, coreIf: ['timetable.manage', 'assessments.record', 'homework.manage'] },
+      { to: '/app/assessments', label: 'nav.assessments', icon: <ClipboardList />, perms: ['assessments.record', 'assessments.manage', 'reports.view'], core: true },
+      { to: '/app/homework', label: 'nav.homework', icon: <Notebook />, perms: ['homework.manage'], core: true },
       { to: '/app/timetable/cover', label: 'nav.cover', icon: <Users />, perms: ['timetable.manage'] },
-      { to: '/app/assessments', label: 'nav.assessments', icon: <ClipboardList />, perms: ['assessments.record', 'assessments.manage', 'reports.view'] },
-      { to: '/app/homework', label: 'nav.homework', icon: <Notebook />, perms: ['homework.manage'] },
-      { to: '/app/exams', label: 'nav.exams', icon: <Exam />, perms: ['exams.manage', 'timetable.view'] },
-      { to: '/app/registration', label: 'nav.registration', icon: <Certificate />, perms: ['registration.manage'] },
+      { to: '/app/exams', label: 'nav.exams', icon: <Exam />, perms: ['exams.manage', 'timetable.view'], own: ['exams.manage'] },
+      { to: '/app/registration', label: 'nav.registration', icon: <Certificate />, perms: ['registration.manage'], own: ['registration.manage'] },
       { to: '/app/setup/academics', label: 'nav.academicStructure', icon: <BookOpen />, perms: ['academics.manage'] },
     ],
   },
   {
     group: 'nav.g.finance',
-    items: [{ to: '/app/finance', label: 'nav.fees', icon: <Wallet />, perms: ['finance.view', 'finance.collect'] }],
+    items: [{ to: '/app/finance', label: 'nav.fees', icon: <Wallet />, perms: ['finance.view', 'finance.collect'], core: true, tab: 'tab.fees' }],
   },
   {
     group: 'nav.g.campus',
     items: [
-      { to: '/app/transport', label: 'nav.transport', icon: <Bus />, perms: ['transport.view', 'transport.manage', 'transport.operate'] },
-      { to: '/app/meals', label: 'nav.meals', icon: <ForkKnife />, perms: ['meals.view', 'meals.manage'] },
-      { to: '/app/gate', label: 'nav.gate', icon: <DoorOpen />, perms: ['gate.operate'] },
-      { to: '/app/health', label: 'nav.health', icon: <FirstAidKit />, perms: ['health.manage'] },
-      { to: '/app/library', label: 'nav.library', icon: <Books />, perms: ['library.manage'] },
-      { to: '/app/boarding', label: 'nav.boarding', icon: <Bed />, perms: ['boarding.manage', 'boarding.house'] },
-      { to: '/app/inventory', label: 'nav.inventory', icon: <Package />, perms: ['inventory.manage', 'attendance.clock'] },
+      { to: '/app/transport', label: 'nav.transport', icon: <Bus />, perms: ['transport.view', 'transport.manage', 'transport.operate'], own: ['transport.manage', 'transport.operate'] },
+      { to: '/app/meals', label: 'nav.meals', icon: <ForkKnife />, perms: ['meals.view', 'meals.manage'], own: ['meals.manage'], tab: 'tab.meals' },
+      { to: '/app/gate', label: 'nav.gate', icon: <DoorOpen />, perms: ['gate.operate'], own: ['gate.operate'], tab: 'tab.gate' },
+      { to: '/app/health', label: 'nav.health', icon: <FirstAidKit />, perms: ['health.manage'], own: ['health.manage'] },
+      { to: '/app/library', label: 'nav.library', icon: <Books />, perms: ['library.manage'], own: ['library.manage'] },
+      { to: '/app/boarding', label: 'nav.boarding', icon: <Bed />, perms: ['boarding.manage', 'boarding.house'], own: ['boarding.manage', 'boarding.house'] },
+      { to: '/app/inventory', label: 'nav.inventory', icon: <Package />, perms: ['inventory.manage', 'attendance.clock'], own: ['inventory.manage'] },
     ],
   },
   {
     group: 'nav.g.communication',
     items: [
-      { to: '/app/announcements', label: 'nav.announcements', icon: <Megaphone />, perms: ['announcements.view', 'announcements.publish'] },
-      { to: '/app/messages', label: 'nav.messages', icon: <Mail />, perms: ['messages.view', 'messages.send'] },
+      { to: '/app/announcements', label: 'nav.announcements', icon: <Megaphone />, perms: ['announcements.view', 'announcements.publish'], core: true, tab: 'tab.news' },
+      { to: '/app/messages', label: 'nav.messages', icon: <Mail />, perms: ['messages.view', 'messages.send'], core: true },
+      { to: '/app/network', label: 'nav.network', icon: <Network />, perms: ['network.view'], core: true },
     ],
-  },
-  {
-    group: 'nav.g.community',
-    items: [{ to: '/app/network', label: 'nav.network', icon: <Network />, perms: ['network.view'] }],
   },
   {
     group: 'nav.g.administration',
@@ -93,8 +94,15 @@ const NAV: { group: Key; items: NavItem[] }[] = [
   },
 ];
 
-function useVisibleNav() {
-  const { can } = useAuth();
+/** Up to this many pages everything shows; beyond it, rarely used pages fold under "More". */
+const SHORT_LIST = 10;
+/** Phone tab bar picks the first three of these the person can open (Home and Menu are always there). */
+const TAB_ORDER = ['/app/attendance', '/app/finance', '/app/homework', '/app/health', '/app/transport', '/app/gate', '/app/library', '/app/meals', '/app/boarding', '/app/students', '/app/calendar', '/app/announcements'];
+
+type VisibleItem = Omit<NavItem, 'label'> & { label: string; tabLabel: string; primary: boolean };
+
+function useVisibleNav(): { group: string; items: VisibleItem[] }[] {
+  const { can, me } = useAuth();
   const t = useT();
   // Page names follow the institution's words (Students / Cohorts at a university…), via t().
   const rename: Partial<Record<Key, Key>> = {
@@ -102,13 +110,18 @@ function useVisibleNav() {
     ...(can('payroll.manage') ? {} : { 'nav.payroll': 'nav.payslips' as Key }),
     ...(can('inventory.manage') ? {} : { 'nav.inventory': 'nav.requestSupplies' as Key }),
   };
-  const { me } = useAuth();
   const tertiary = ['university', 'college', 'tvet'].includes(me?.institution?.type ?? '');
   const fits = (i: NavItem) => i.to !== '/app/registration' || tertiary; // unit registration is for higher education
-  return NAV.map((g) => ({
-    group: t(g.group),
-    items: g.items.filter((i) => (!i.perms || can(...i.perms)) && fits(i)).map((i) => ({ ...i, label: t(rename[i.label] ?? i.label) })),
-  })).filter((g) => g.items.length);
+  const runsSchool = can('institution.manage');
+  const groups = NAV.map((g) => ({ group: t(g.group), items: g.items.filter((i) => (!i.perms || can(...i.perms)) && fits(i)) })).filter((g) => g.items.length);
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  return groups.map((g) => ({
+    group: g.group,
+    items: g.items.map((i) => {
+      const label = t(rename[i.label] ?? i.label);
+      return { ...i, label, tabLabel: i.tab ? t(i.tab) : label, primary: total <= SHORT_LIST || !!i.core || (!!i.coreIf && can(...i.coreIf)) || (!runsSchool && !!i.own && can(...i.own)) };
+    }),
+  }));
 }
 
 /** Unread network messages + notifications, polled every 30 s (only for network users). */
@@ -139,37 +152,59 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const t = useT();
   const nav = useVisibleNav();
   const networkUnread = useNetworkBadge();
+  const { pathname } = useLocation();
+  const primary = nav.map((g) => ({ group: g.group, items: g.items.filter((i) => i.primary) })).filter((g) => g.items.length);
+  const extra = nav.map((g) => ({ group: g.group, items: g.items.filter((i) => !i.primary) })).filter((g) => g.items.length);
+  const extraCount = extra.reduce((n, g) => n + g.items.length, 0);
+  const onExtra = extra.some((g) => g.items.some((i) => pathname === i.to || pathname.startsWith(i.to + '/')));
+  const [showMore, setShowMore] = useState(() => localStorage.getItem('nav.more') === '1');
+  const moreOpen = showMore || onExtra;
+  const toggleMore = () => {
+    localStorage.setItem('nav.more', showMore ? '0' : '1');
+    setShowMore(!showMore);
+  };
+  const renderGroup = (g: { group: string; items: VisibleItem[] }) => (
+    <div key={g.group}>
+      <p className="eyebrow mb-1.5 px-3 text-[11px] text-navy-400/80">{g.group}</p>
+      <ul className="space-y-0.5">
+        {g.items.map((i) => (
+          <li key={i.to}>
+            <NavLink
+              to={i.to}
+              end={i.end}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                clsx('group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition duration-300 ease-out [&>svg]:h-5 [&>svg]:w-5 [&>svg]:shrink-0', isActive ? 'bg-white/10 text-white [&>svg]:text-sky' : 'text-navy-400 hover:bg-white/5 hover:text-white')
+              }
+            >
+              {i.icon}
+              <span className="min-w-0 flex-1 truncate leading-snug">{i.label}</span>
+              {i.to === '/app/network' && networkUnread > 0 && (
+                <span className="rounded-full bg-sky px-1.5 py-0.5 text-[11px] font-bold leading-none text-navy" aria-label={t('nav.unread', { n: networkUnread })}>{networkUnread > 99 ? '99+' : networkUnread}</span>
+              )}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
   return (
-    <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 pb-4" aria-label="Main">
+    <nav className="flex h-full flex-col gap-5 overflow-y-auto px-3 pb-4" aria-label="Main">
       <div className="px-2 pt-2">
         <Logo dark />
       </div>
       <InstitutionSwitcher />
-      {nav.map((g) => (
-        <div key={g.group}>
-          <p className="eyebrow mb-2 px-3 text-navy-400">{g.group}</p>
-          <ul className="space-y-0.5">
-            {g.items.map((i) => (
-              <li key={i.to}>
-                <NavLink
-                  to={i.to}
-                  end={i.end}
-                  onClick={onNavigate}
-                  className={({ isActive }) =>
-                    clsx('group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition duration-300 ease-out [&>svg]:h-5 [&>svg]:w-5', isActive ? 'bg-white/10 text-white [&>svg]:text-sky' : 'text-navy-400 hover:translate-x-0.5 hover:bg-white/5 hover:text-white')
-                  }
-                >
-                  {i.icon}
-                  <span className="min-w-0 flex-1 leading-snug">{i.label}</span>
-                  {i.to === '/app/network' && networkUnread > 0 && (
-                    <span className="rounded-full bg-sky px-1.5 py-0.5 text-[11px] font-bold leading-none text-navy" aria-label={t('nav.unread', { n: networkUnread })}>{networkUnread > 99 ? '99+' : networkUnread}</span>
-                  )}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
+      {primary.map(renderGroup)}
+      {extraCount > 0 && (
+        <div className="space-y-5">
+          <button onClick={toggleMore} disabled={onExtra} aria-expanded={moreOpen} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-navy-400 transition duration-300 ease-out hover:bg-white/5 hover:text-white disabled:cursor-default disabled:hover:bg-transparent">
+            <ChevronDown className={clsx('h-5 w-5 shrink-0 transition-transform', moreOpen && 'rotate-180')} />
+            <span className="flex-1 text-left">{moreOpen ? t('nav.less') : t('nav.more')}</span>
+            {!moreOpen && <span className="text-xs text-navy-400/70">{extraCount}</span>}
+          </button>
+          {moreOpen && extra.map(renderGroup)}
         </div>
-      ))}
+      )}
       {me?.user?.isPlatformAdmin && (
         <NavLink to="/platform" className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-navy-400 hover:bg-white/5 hover:text-white [&>svg]:h-5 [&>svg]:w-5">
           <ShieldCheck /> {t('nav.platform')}
@@ -249,7 +284,7 @@ function UserMenu() {
   return (
     <div className="relative">
       <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2 rounded-full p-0.5 transition duration-300 ease-out hover:ring-4 hover:ring-brand/10" aria-label={t('shell.accountMenu')} aria-expanded={open}>
-        <Avatar name={me.user.fullName} size={32} />
+        <Avatar name={me.user.fullName} src={me.user.photoUrl} size={32} />
       </button>
       {open && (
         <>
@@ -375,12 +410,12 @@ export function AppShell() {
   }, []);
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[272px_1fr]">
+    <div className="min-h-screen [--assistant-offset:5.25rem] lg:grid lg:grid-cols-[264px_1fr] lg:[--assistant-offset:1rem]">
       <aside className="sticky top-0 hidden h-screen bg-navy pt-4 print:hidden lg:block">
         <Sidebar />
       </aside>
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+        <div className="fixed inset-0 z-[45] lg:hidden">
           <div className="absolute inset-0 animate-fade bg-navy/50 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
           <aside className="absolute inset-y-0 left-0 w-full max-w-xs animate-rise bg-navy/95 pt-4 shadow-pop backdrop-blur-xl">
             <button onClick={() => setMobileOpen(false)} className="absolute right-4 top-5 z-10 rounded-lg p-2 text-navy-400 hover:text-white" aria-label={t('shell.closeMenu')}>
@@ -392,9 +427,9 @@ export function AppShell() {
       )}
       <div className="min-w-0">
         <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-surface-line bg-white/80 px-3 backdrop-blur-xl print:hidden sm:gap-3 sm:px-6">
-          <button className="rounded-lg p-2 text-ink-soft hover:bg-navy/5 lg:hidden" onClick={() => setMobileOpen(true)} aria-label={t('shell.openMenu')}>
-            <Menu className="h-5 w-5" />
-          </button>
+          <Link to="/app" className="shrink-0 lg:hidden" aria-label={t('nav.dashboard')}>
+            <LogoMark size={32} />
+          </Link>
           <button onClick={() => setCmdOpen(true)} className="flex h-10 min-w-0 max-w-md flex-1 items-center gap-2 rounded-xl border border-surface-line bg-surface-sunken px-3 text-sm text-ink-faint transition duration-300 ease-out hover:border-brand/30 hover:bg-white">
             <Search className="h-4 w-4" />
             <span className="flex-1 truncate text-left">{t('shell.search')}</span>
@@ -404,10 +439,11 @@ export function AppShell() {
           </button>
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ViewAsMenu />
+            <NotificationBell />
             <UserMenu />
           </div>
         </header>
-        <main className="mx-auto max-w-[1280px] px-4 py-6 sm:px-6 lg:py-8">
+        <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-5 sm:px-6 sm:pt-6 lg:py-8">
           {can('subscription.view', 'billing.manage') && (
             <Suspense fallback={null}>
               <BillingStatusBanner />
@@ -416,9 +452,38 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+      <TabBar onMenu={() => setMobileOpen(true)} />
       <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} />
       <Assistant />
     </div>
+  );
+}
+
+/** Phone and tablet tab bar: Home, the person's three most used pages, and Menu for the rest. */
+function TabBar({ onMenu }: { onMenu: () => void }) {
+  const t = useT();
+  const items = useVisibleNav().flatMap((g) => g.items);
+  const picks = TAB_ORDER.map((to) => items.find((i) => i.to === to)).filter((i): i is VisibleItem => !!i).slice(0, 3);
+  const tab = 'flex h-16 w-full flex-col items-center justify-center gap-1 px-0.5 text-[11px] font-medium transition [&>svg]:h-6 [&>svg]:w-6 [&>svg]:shrink-0';
+  return (
+    <nav aria-label="Tabs" className="fixed inset-x-0 bottom-0 z-30 border-t border-surface-line bg-white/90 backdrop-blur-xl print:hidden lg:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <ul className="mx-auto grid max-w-xl" style={{ gridTemplateColumns: `repeat(${picks.length + 2}, minmax(0, 1fr))` }}>
+        {[{ to: '/app', end: true, icon: <LayoutDashboard />, tabLabel: t('tab.home') }, ...picks].map((i) => (
+          <li key={i.to}>
+            <NavLink to={i.to} end={i.end} className={({ isActive }) => clsx(tab, isActive ? 'text-brand' : 'text-ink-soft hover:text-ink')}>
+              {i.icon}
+              <span className="block max-w-full truncate leading-tight">{i.tabLabel}</span>
+            </NavLink>
+          </li>
+        ))}
+        <li>
+          <button onClick={onMenu} className={clsx(tab, 'text-ink-soft hover:text-ink')} aria-label={t('shell.openMenu')}>
+            <Menu />
+            <span className="block max-w-full truncate leading-tight">{t('tab.menu')}</span>
+          </button>
+        </li>
+      </ul>
+    </nav>
   );
 }
 
@@ -449,6 +514,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
           </Link>
           <div className="flex shrink-0 items-center gap-1.5">
             <ViewAsMenu />
+            <NotificationBell />
             <UserMenu />
           </div>
         </div>

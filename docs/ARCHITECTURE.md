@@ -1,6 +1,6 @@
-# EduOS · Architecture
+# Owlbrain · Architecture
 
-> **EduOS: the intelligence behind better education.** An Intelligent Educational
+> **Owlbrain: the intelligence behind better education.** An Intelligent Educational
 > Institution Operating System, Kenya first, built to configure for any country.
 
 > Status: Phase 0 + Phase 1 foundation. This document is the source of truth for
@@ -35,14 +35,14 @@
 └─────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### The four EduOS layers (`server/src/`)
+### The four Owlbrain layers (`server/src/`)
 
 | Layer | Folder | Holds | Rule |
 |---|---|---|---|
-| **EduOS Core** | `core/` | `db` (drivers, migrations runner, seed) · `identity` (sessions, login, invitations) · `authz` (permission catalog, role templates) · `tenancy` (institution bootstrap) · `locale` (country registry, per-request locale) · `platform` (console, audit, announcements API) · `lib` | Never imports from the layers above. No country, currency or curriculum is hardcoded here. |
-| **EduOS Operations** | `operations/` | `academics` (structure presets), `people` (staff, classes, learners, guardians), `attendance` (registers, kiosk, clock-in) | Business workflows. Finance, HR, transport and communications land here. |
-| **EduOS Intelligence** | `intelligence/` | `insights` (rule engine: chronic absence, missing registers, staff lateness, cover suggestions…) · `network` (peer benchmarks, directory, school connections) | Reads operations data, never writes it without a human action. Every insight carries evidence, an owner and a status. |
-| **EduOS Experience** | `experience/` + `web/` | role dashboards API and the React app | Shapes data per role; no business rules. |
+| **Owlbrain Core** | `core/` | `db` (drivers, migrations runner, seed) · `identity` (sessions, login, invitations) · `authz` (permission catalog, role templates) · `tenancy` (institution bootstrap) · `locale` (country registry, per-request locale) · `platform` (console, audit, announcements API) · `lib` | Never imports from the layers above. No country, currency or curriculum is hardcoded here. |
+| **Owlbrain Operations** | `operations/` | `academics` (structure presets), `people` (staff, classes, learners, guardians), `attendance` (registers, kiosk, clock-in) | Business workflows. Finance, HR, transport and communications land here. |
+| **Owlbrain Intelligence** | `intelligence/` | `insights` (rule engine: chronic absence, missing registers, staff lateness, cover suggestions…) · `network` (peer benchmarks, directory, school connections) | Reads operations data, never writes it without a human action. Every insight carries evidence, an owner and a status. |
+| **Owlbrain Experience** | `experience/` + `web/` | role dashboards API and the React app | Shapes data per role; no business rules. |
 
 Modules talk to each other only through exported functions, so new engines
 (finance, AI assistant, transport, higher education) can be added without touching
@@ -63,8 +63,8 @@ existing ones.
 | D9 | **Honest placeholders** | Modules not yet built (finance, timetable, AI…) show a clearly labelled "coming in Phase N" state. No fake numbers. |
 | D10 | **Country is configuration** | `core/locale/countries.ts` holds currency, timezone, locale, region label (County/District/State), phone rules, curricula, calendar shape and payment providers per country (KE, UG, TZ, RW, NG today). Institutions store their own country/currency/locale/timezone; the auth middleware runs each request inside that locale, so "today", lateness and phone validation follow the school. |
 | D11 | **Supabase as managed Postgres, not as the API** | Production uses Supabase through the `pg` driver (`DATABASE_URL`). All tables live in the `eduos` schema, which Supabase's auto-generated REST/GraphQL APIs do not expose, and grants to `anon`/`authenticated` are revoked. Tenant policies are scoped `TO app_user`; the owner role gets an explicit `system_context` policy so sign-in works without relying on BYPASSRLS. The same migrations run on PGlite and Supabase (tested over the wire protocol). |
-| D12 | **EduOS Network is consent-first** | Directory listing and benchmark sharing default to off. Benchmarks need ≥5 contributing peers (k-anonymity), return only quartiles and a rank rounded to 10%, and are visible only to schools that contribute (give to get). Connection requests are visible only to the two schools (RLS), and contact details appear only after acceptance. See [STRATEGY.md](STRATEGY.md). |
-| D13 | **Design system with named text styles** | Manrope, the EduOS palette (navy #101B2D, blue #2563EB, light blue #60A5FA, green #16A34A, neutral #F8FAFC), Phosphor icons, a weighted motion curve and reduced-motion support. See [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md). |
+| D12 | **Owlbrain Network is consent-first** | Directory listing and benchmark sharing default to off. Benchmarks need ≥5 contributing peers (k-anonymity), return only quartiles and a rank rounded to 10%, and are visible only to schools that contribute (give to get). Connection requests are visible only to the two schools (RLS), and contact details appear only after acceptance. See [STRATEGY.md](STRATEGY.md). |
+| D13 | **Design system with named text styles** | Manrope, the Owlbrain palette (navy #101B2D, blue #2563EB, light blue #60A5FA, green #16A34A, neutral #F8FAFC), Phosphor icons, a weighted motion curve and reduced-motion support. See [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md). |
 
 ## 4. Tenancy & request lifecycle
 

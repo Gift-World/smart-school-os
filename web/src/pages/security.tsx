@@ -14,7 +14,7 @@ import { ArrowLeft, CheckCircle2, Eye, EyeOff, ShieldCheck } from '../components
 function AccountShell({ title, subtitle, icon, children }: { title: string; subtitle?: ReactNode; icon?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-surface-sunken px-4 py-6 sm:px-6">
-      <Link to="/" aria-label="EduOS home" className="self-start rounded-xl">
+      <Link to="/" aria-label="Owlbrain home" className="self-start rounded-xl">
         <Logo />
       </Link>
       <main id="main" className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10">
@@ -26,7 +26,7 @@ function AccountShell({ title, subtitle, icon, children }: { title: string; subt
         </div>
         <p className="caption-5 mt-6 text-center text-ink-faint">
           <LockKey className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
-          EduOS never asks for your password by SMS, email or phone.
+          Owlbrain never asks for your password by SMS, email or phone.
         </p>
       </main>
     </div>
@@ -86,7 +86,7 @@ export function ForgotPasswordPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(new Error('Enter the email address you use for EduOS.'));
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(new Error('Enter the email address you use for Owlbrain.'));
     setBusy(true);
     setError(null);
     try {
@@ -100,7 +100,7 @@ export function ForgotPasswordPage() {
 
   if (done)
     return (
-      <AccountShell title="Check your email" icon={<EnvelopeSimpleOpen weight="duotone" />} subtitle={<>If <strong className="font-semibold text-ink">{email.trim()}</strong> has an EduOS account, a link to choose a new password is on its way. It works once, for 30 minutes.</>}>
+      <AccountShell title="Check your email" icon={<EnvelopeSimpleOpen weight="duotone" />} subtitle={<>If <strong className="font-semibold text-ink">{email.trim()}</strong> has an Owlbrain account, a link to choose a new password is on its way. It works once, for 30 minutes.</>}>
         <ul className="body-6 space-y-2 text-ink-soft">
           <li className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> If your account has a phone number, we sent the link by SMS too.</li>
           <li className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> Nothing after a few minutes? Check spam, or ask your school office to confirm your email.</li>
@@ -193,7 +193,7 @@ export function ResetPasswordPage() {
     return (
       <AccountShell title="Your password is changed" icon={<CheckCircle2 weight="duotone" className="text-growth" />} subtitle="Every other device signed in to your account has been signed out. Use your new password from now on.">
         {me?.user ? (
-          <Button size="lg" className="w-full" onClick={() => navigate('/app')}>Continue to EduOS</Button>
+          <Button size="lg" className="w-full" onClick={() => navigate('/app')}>Continue to Owlbrain</Button>
         ) : (
           <Button size="lg" className="w-full" onClick={() => navigate('/login')}>Sign in</Button>
         )}
@@ -253,7 +253,7 @@ export function TwoFactorPrompt({ challenge, onDone, onCancel }: { challenge: st
       <div className="flex items-start gap-3 rounded-2xl bg-sky-soft p-4">
         <ShieldCheck weight="fill" className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
         <p className="body-6 text-ink">
-          {backup ? 'Enter one of the backup codes you saved when you turned on two-step sign-in. Each code works once.' : 'Open your authenticator app and enter the 6-digit code for EduOS.'}
+          {backup ? 'Enter one of the backup codes you saved when you turned on two-step sign-in. Each code works once.' : 'Open your authenticator app and enter the 6-digit code for Owlbrain.'}
         </p>
       </div>
       {error && <Alert tone="bad">{error.message}</Alert>}
@@ -506,7 +506,7 @@ function ChangePasswordModal({ open, onClose, onDone }: { open: boolean; onClose
 }
 
 function BackupCodes({ codes, email }: { codes: string[]; email: string }) {
-  const text = `EduOS backup codes for ${email}\nEach code works once. Keep them somewhere safe.\n\n${codes.join('\n')}\n`;
+  const text = `Owlbrain backup codes for ${email}\nEach code works once. Keep them somewhere safe.\n\n${codes.join('\n')}\n`;
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: 'eduos-backup-codes.txt' });
@@ -564,7 +564,7 @@ function EnableTwoFactorModal({ open, onClose, email }: { open: boolean; onClose
   };
   const confirm = async (e: FormEvent) => {
     e.preventDefault();
-    if (!/^\d{6}$/.test(code)) return setError(new Error('Enter the 6-digit code your app shows for EduOS.'));
+    if (!/^\d{6}$/.test(code)) return setError(new Error('Enter the 6-digit code your app shows for Owlbrain.'));
     setBusy(true);
     setError(null);
     try {
@@ -608,7 +608,7 @@ function EnableTwoFactorModal({ open, onClose, email }: { open: boolean; onClose
       {step === 2 && setup && (
         <form onSubmit={confirm} className="space-y-5" noValidate>
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
-            <img src={setup.qr} alt="QR code to add EduOS to your authenticator app" width={176} height={176} className="h-44 w-44 shrink-0 rounded-2xl ring-1 ring-surface-line" />
+            <img src={setup.qr} alt="QR code to add Owlbrain to your authenticator app" width={176} height={176} className="h-44 w-44 shrink-0 rounded-2xl ring-1 ring-surface-line" />
             <div className="min-w-0 space-y-2">
               <p className="body-5 font-semibold">Scan this with your authenticator app</p>
               <p className="caption-5 text-ink-soft">In the app, tap <strong>+</strong> then <strong>Scan a QR code</strong>. Can’t scan? Choose <strong>Enter a setup key</strong> and type this key:</p>

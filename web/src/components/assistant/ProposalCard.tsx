@@ -6,7 +6,7 @@ import { CheckCircle2, AlertTriangle, ShieldCheck } from '../icons';
 import type { Proposal, ProposalState } from './types';
 
 /**
- * Shows exactly what will happen. Only Confirm calls the normal EduOS endpoint, with the
+ * Shows exactly what will happen. Only Confirm calls the normal Owlbrain endpoint, with the
  * user's own session, so the page's own permission checks and audit apply.
  */
 export function ProposalCard({ p, state, onState }: { p: Proposal; state?: ProposalState; onState: (s: ProposalState) => void }) {

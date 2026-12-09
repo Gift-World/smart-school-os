@@ -50,7 +50,7 @@ function RatesNotice({ text, effectiveFrom, onOpen }: { text: string; effectiveF
       <ShieldWarning className="mt-0.5 h-5 w-5 shrink-0" weight="duotone" />
       <div className="min-w-0 flex-1">
         <p className="title-4 font-semibold">Verify current KRA, NSSF and SHA rates</p>
-        <p className="caption-3 mt-1">{text}{effectiveFrom ? ` Rates in use since ${fmtDate(effectiveFrom, { day: 'numeric', month: 'short', year: 'numeric' })}.` : ' Using built-in defaults.'}</p>
+        <p className="caption-5 mt-1 line-clamp-2 sm:line-clamp-none" title={text}>{text}{effectiveFrom ? ` Rates in use since ${fmtDate(effectiveFrom, { day: 'numeric', month: 'short', year: 'numeric' })}.` : ' Using built-in defaults.'}</p>
       </div>
       {onOpen && <Button size="sm" variant="secondary" className="shrink-0" onClick={onOpen}>Review rates</Button>}
     </div>
@@ -187,7 +187,7 @@ function MyPayroll() {
   const max = Math.max(1, ...series.map((s) => s.gross));
   return (
     <div>
-      <PageHeader eyebrow="HR & payroll" title="My payslips" description="Your monthly payslips from the school payroll. Print or save any month as a PDF." />
+      <PageHeader eyebrow="HR & payroll" title="My payslips" description="Print or save any month as a PDF." />
       {!data.staffId ? (
         <EmptyState icon={<IdentificationCard className="h-6 w-6" />} title="Your account is not linked to a staff record" description="Ask the HR office to link your account." />
       ) : !data.payslips.length ? (
@@ -753,7 +753,7 @@ function PayrollManager() {
   const urgent = ov?.alerts?.filter((a: any) => a.kind === 'contract' || a.kind === 'probation' || a.kind === 'kra').length ?? 0;
   return (
     <div className="animate-fade">
-      <PageHeader eyebrow="HR & payroll" title="Pay your people, correctly" description="Employment records, statutory deductions, monthly payroll with a second approver, payslips and returns." />
+      <PageHeader eyebrow="HR & payroll" title="Payroll" description="Staff records, monthly pay, payslips and returns." />
       {ov && <RatesNotice text={ov.ratesNotice} effectiveFrom={ov.ratesEffectiveFrom} onOpen={() => go({ tab: 'rates' })} />}
       {slip ? (
         <div>

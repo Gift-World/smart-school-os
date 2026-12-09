@@ -3,10 +3,12 @@ import type { AssistantContext, Engine, Proposal, Reply } from './types.js';
 import { MODEL_TOOLS, TOOLS } from './tools.js';
 import { canOpen, PAGES } from './pages.js';
 import { announcementProposal, calendarEventProposal, coverProposal, feeRemindersProposal, insightAckProposal, leaveProposal, smsProposal, type Built } from './actions.js';
-import { roleSuggestions } from './builtin.js';
+import { explicitOpen, roleSuggestions } from './builtin.js';
+import { MAX_BLOCKS, sanitizeBlocks, type Block as ChatBlock } from './blocks.js';
+import { parse } from './nlp.js';
 
 /**
- * Claude engine (Anthropic Messages API with tool use), called with fetch so EduOS needs
+ * Claude engine (Anthropic Messages API with tool use), called with fetch so Owlbrain needs
  * no extra dependency. Used only when ANTHROPIC_API_KEY is set AND the school turned on the
  * external provider. Claude sees only what its tools return, and every tool runs as the
  * signed-in user, so it cannot read anything the user could not open themselves. Changes
@@ -21,14 +23,15 @@ const MAX_RESULT_CHARS = 14000;
 type Block = { type: string; [k: string]: any };
 type Msg = { role: 'user' | 'assistant'; content: string | Block[] };
 
-const SYSTEM = `You are the EduOS assistant inside a school operating system used in Kenya (CBE curriculum, M-Pesa fees, SMS to guardians).
+const SYSTEM = `You are the Owlbrain assistant inside a school operating system used in Kenya (CBE curriculum, M-Pesa fees, SMS to guardians).
 You help the signed-in staff member, parent or learner understand their school's records and get work done.
 
 Rules:
 - Answer only from tool results. Never invent numbers, names or dates. If a tool returns an error or "not permitted", say politely that their role cannot see that information; do not guess it.
 - Tools run with the user's own permissions. Only tools the user may use are offered.
 - To change anything (announcement, calendar event, SMS, fee reminders, lesson cover, leave decision, acknowledging an insight) call the matching propose_* tool. That only shows the user a confirmation card; it never executes. Tell the user to check and confirm it.
-- Use open_page to open a relevant page when it helps; the user stays in this chat.
+- Bring the answer into the chat. When figures, rankings or lists help (a dashboard, attendance by class, balances, a learner's results, today's lessons), call show_blocks with compact stats, a table (at most 8 rows) or a list, built only from tool results, then keep your text short and do not repeat every number.
+- open_page only adds an "Open <page>" link under your answer; the user stays in this chat unless they tap it. Use it when the full page would help.
 - Forecasts or judgements are estimates: say so. Learners' welfare comes first; never label a child.
 - Be brief and practical: short paragraphs, "- " bullets, **bold** for key figures. Use the school's money format (KES). Internal links as [label](/app/...).`;
 
@@ -40,8 +43,33 @@ function toolDefs(ctx: AssistantContext) {
     defs.push({ name, description: t.description, input_schema: { type: 'object', properties: t.params ?? {}, required: t.required ?? [] } });
   }
   defs.push({
+    name: 'show_blocks',
+    description: `Show compact cards in the chat under your answer (max ${MAX_BLOCKS} blocks). Use only figures from tool results. stats: up to 8 {label, value, hint?, tone?}. table: columns (max 5) and rows (max 8; set more = rows left out). list: up to 10 {primary, secondary?, tone?}. tone is good | warn | bad | neutral.`,
+    input_schema: {
+      type: 'object',
+      properties: {
+        blocks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['stats', 'table', 'list'] },
+              title: { type: 'string' },
+              items: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, value: { type: 'string' }, hint: { type: 'string' }, primary: { type: 'string' }, secondary: { type: 'string' }, tone: { type: 'string', enum: ['good', 'warn', 'bad', 'neutral'] } } } },
+              columns: { type: 'array', items: { type: 'string' } },
+              rows: { type: 'array', items: { type: 'array', items: { type: ['string', 'number'] } } },
+              more: { type: 'number' },
+            },
+            required: ['type'],
+          },
+        },
+      },
+      required: ['blocks'],
+    },
+  });
+  defs.push({
     name: 'open_page',
-    description: `Open an EduOS page for the user. Allowed: ${PAGES.filter((p) => !p.perms || can(ctx.auth, ...p.perms)).map((p) => `${p.path} (${p.label})`).join(', ')}, and detail pages such as /app/students/{id}, /app/report-cards/{studentId}, /app/attendance/register/{classId}, /app/finance/learners/{studentId}.`,
+    description: `Open an Owlbrain page for the user. Allowed: ${PAGES.filter((p) => !p.perms || can(ctx.auth, ...p.perms)).map((p) => `${p.path} (${p.label})`).join(', ')}, and detail pages such as /app/students/{id}, /app/report-cards/{studentId}, /app/attendance/register/{classId}, /app/finance/learners/{studentId}.`,
     input_schema: { type: 'object', properties: { path: { type: 'string' }, label: { type: 'string' } }, required: ['path'] },
   });
   const a = ctx.auth;
@@ -62,7 +90,9 @@ function toolDefs(ctx: AssistantContext) {
   return defs;
 }
 
-async function runTool(ctx: AssistantContext, name: string, input: any, state: { proposals: Proposal[]; navigate?: Reply['navigate'] }): Promise<{ content: string; isError?: boolean }> {
+type State = { proposals: Proposal[]; navigate?: Reply['navigate']; blocks: ChatBlock[]; explicitOpen: boolean };
+
+async function runTool(ctx: AssistantContext, name: string, input: any, state: State): Promise<{ content: string; isError?: boolean }> {
   const s = (v: unknown) => (typeof v === 'string' ? v : '');
   const prop = (b: Built) => {
     if ('error' in b) return { content: b.error, isError: true };
@@ -73,8 +103,15 @@ async function runTool(ctx: AssistantContext, name: string, input: any, state: {
     case 'open_page': {
       const path = s(input.path);
       if (!canOpen(ctx.auth, path)) return { content: 'Not allowed: that page is not part of the user role.', isError: true };
-      state.navigate = { path, label: s(input.label) || 'page' };
-      return { content: `Opened ${path}.` };
+      state.navigate = { path, label: s(input.label) || 'page', ...(state.explicitOpen ? { auto: true } : {}) };
+      return { content: state.explicitOpen ? `Opened ${path}.` : `A link to ${path} is shown under your answer; the user stays in the chat.` };
+    }
+    case 'show_blocks': {
+      const room = MAX_BLOCKS - state.blocks.length;
+      const blocks = sanitizeBlocks(input?.blocks).slice(0, Math.max(0, room));
+      if (!blocks.length) return { content: 'Nothing shown: blocks were empty, invalid, or the limit was reached.', isError: true };
+      state.blocks.push(...blocks);
+      return { content: `Shown ${blocks.length} block(s) in the chat.` };
     }
     case 'propose_announcement':
       return prop(announcementProposal(ctx, { title: s(input.title), body: s(input.body), audience: Array.isArray(input.audience) ? input.audience.map(String) : ['all'] }));
@@ -122,7 +159,7 @@ async function callClaude(body: object): Promise<any> {
 export const claudeEngine: Engine = {
   name: 'claude',
   async reply(ctx, message) {
-    const state: { proposals: Proposal[]; navigate?: Reply['navigate'] } = { proposals: [] };
+    const state: State = { proposals: [], blocks: [], explicitOpen: explicitOpen(parse(message)) };
     const tools = toolDefs(ctx);
     const context = `Today is ${ctx.today}. User: ${ctx.auth.user.fullName}, role ${ctx.auth.activeRole?.name ?? 'member'}. Institution type: ${ctx.institutionType ?? 'school'}. Current page: ${ctx.page?.path ?? '/app'}${ctx.page?.title ? ` ("${ctx.page.title}")` : ''}.`;
     const messages: Msg[] = [];
@@ -162,6 +199,7 @@ export const claudeEngine: Engine = {
       sources: ctx.tools.sources,
       proposals: state.proposals,
       navigate: state.navigate,
+      blocks: state.blocks.length ? state.blocks : undefined,
       suggestions: roleSuggestions(ctx).slice(0, 3),
     };
   },

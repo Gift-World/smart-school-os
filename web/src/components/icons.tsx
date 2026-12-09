@@ -1,5 +1,5 @@
 /**
- * EduOS icon set (Phosphor, regular weight by default, bold for emphasis).
+ * Owlbrain icon set (Phosphor, regular weight by default, bold for emphasis).
  * Components are exported under descriptive names so screens read naturally
  * and the underlying icon family can change in one place.
  */

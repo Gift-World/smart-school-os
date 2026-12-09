@@ -10,6 +10,7 @@ import { SMS, languagesOf, type Lang } from '../../core/messaging/lang.js';
 import { BAL_CTE, confirmPayment, formatDocNo, nextDocNo, paybillNumber, primaryGuardian, reserveNumbers, statement, studentBalance, tzName } from './ledger.js';
 import { handleC2bConfirmation, handleStkCallback, mpesaMode, normalizeMpesaPhone, sendStkPush, settleDueSimulation } from './mpesa.js';
 import { insertRows, round2 } from './util.js';
+import { loadDirectory, matchRows } from './bank-import.js';
 
 export const financeRoutes = new Hono<Env>();
 
@@ -473,6 +474,41 @@ async function duplicateMessage(tx: Tx, reference: string) {
   return `Reference ${reference.toUpperCase()} is already recorded${d.receipt_no ? ` as receipt ${d.receipt_no}` : ''}${d.name ? ` for ${d.name}` : d.status === 'unmatched' ? ' in the unmatched Paybill queue' : ''}. Nothing was saved twice.`;
 }
 
+/**
+ * Records a confirmed manual payment (cash, bank, cheque, M-Pesa code): receipt number, guardian
+ * SMS and audit entry. Shared by the Record payment form and the bank-statement import.
+ */
+async function recordManualPayment(
+  tx: Tx,
+  auth: TenantAuth,
+  input: { studentId: string; amount: number; method: string; reference: string | null; paidOn?: string | null; payerName?: string | null; note?: string | null },
+  auditExtra: Record<string, unknown> = {},
+) {
+  const { reference } = input;
+  if (!(await tx.query(`select 1 from students where id = $1`, [input.studentId])).rows.length) throw new HttpError(422, 'Choose a learner', { studentId: ['Not found'] });
+  if (reference) {
+    const msg = await duplicateMessage(tx, reference);
+    if (msg) throw new HttpError(409, msg, { reference: ['Already recorded'] });
+  }
+  const at = paidAtFor(input.paidOn);
+  const params: unknown[] = [auth.institutionId, input.studentId, input.method, input.amount, reference, input.payerName ?? null, input.note ?? null, auth.user.id];
+  let paidSql = at.sql;
+  if (at.param) {
+    params.push(at.param);
+    paidSql = at.sql.replace('$P', `$${params.length}`);
+  }
+  const id = (
+    await tx.query<{ id: string }>(
+      `insert into payments (institution_id, student_id, method, channel, status, amount, reference, payer_name, note, recorded_by, paid_at)
+       values ($1,$2,$3,'manual','pending',$4,$5,$6,$7,$8, ${paidSql}) returning id`,
+      params,
+    )
+  ).rows[0].id;
+  const { receiptNo } = await confirmPayment(tx, auth.institutionId, id, { createdBy: auth.user.id });
+  await audit(tx, auth, 'payment.recorded', 'payment', id, { amount: input.amount, method: input.method, reference, receiptNo, ...auditExtra });
+  return { id, receiptNo };
+}
+
 financeRoutes.post('/finance/payments', async (c) => {
   const auth = staff(c, 'finance.collect');
   const input = await body(c, paymentSchema);
@@ -480,33 +516,88 @@ financeRoutes.post('/finance/payments', async (c) => {
   const reference = input.reference ? (input.method === 'mpesa' ? input.reference.toUpperCase() : input.reference) : null;
   try {
     const r = await tenant(auth, async (tx) => {
-      if (!(await tx.query(`select 1 from students where id = $1`, [input.studentId])).rows.length) throw new HttpError(422, 'Choose a learner', { studentId: ['Not found'] });
-      if (reference) {
-        const msg = await duplicateMessage(tx, reference);
-        if (msg) throw new HttpError(409, msg, { reference: ['Already recorded'] });
-      }
-      const at = paidAtFor(input.paidOn);
-      const params: unknown[] = [auth.institutionId, input.studentId, input.method, input.amount, reference, input.payerName ?? null, input.note ?? null, auth.user.id];
-      let paidSql = at.sql;
-      if (at.param) {
-        params.push(at.param);
-        paidSql = at.sql.replace('$P', `$${params.length}`);
-      }
-      const id = (
-        await tx.query<{ id: string }>(
-          `insert into payments (institution_id, student_id, method, channel, status, amount, reference, payer_name, note, recorded_by, paid_at)
-           values ($1,$2,$3,'manual','pending',$4,$5,$6,$7,$8, ${paidSql}) returning id`,
-          params,
-        )
-      ).rows[0].id;
-      const { receiptNo } = await confirmPayment(tx, auth.institutionId, id, { createdBy: auth.user.id });
-      await audit(tx, auth, 'payment.recorded', 'payment', id, { amount: input.amount, method: input.method, reference, receiptNo });
+      const { id, receiptNo } = await recordManualPayment(tx, auth, { ...input, reference });
       const bal = await studentBalance(tx, input.studentId);
       return { id, receiptNo, balance: bal.balance };
     });
     return c.json(r, 201);
   } catch (e) {
     if (isUniqueViolation(e)) throw new HttpError(409, `Reference ${reference} is already recorded. Nothing was saved twice.`, { reference: ['Already recorded'] });
+    throw e;
+  }
+});
+
+// ───────────────────────── Bank statement import
+const zBankAmount = z.preprocess((v) => (typeof v === 'string' ? Number(v.replace(/[^0-9.\-]/g, '') || 'NaN') : v), z.number().finite().catch(0));
+const bankImportSchema = z.object({
+  dryRun: z.boolean().default(true),
+  rows: z
+    .array(
+      z.object({
+        date: z.string().trim().max(40).optional().nullable(),
+        amount: zBankAmount,
+        reference: z.string().trim().max(60).optional().nullable(),
+        description: z.string().trim().max(300).optional().nullable(),
+        payerName: z.string().trim().max(120).optional().nullable(),
+        studentId: zUuid.optional().nullable(),
+      }),
+    )
+    .min(1, 'The statement has no rows')
+    .max(1000, 'Import at most 1,000 rows at a time'),
+});
+
+/**
+ * Check (dryRun, the default) or post a bank statement. Matched rows are posted as bank payments
+ * through the same path as Record payment; unmatched rows come back for the bursar to assign a
+ * learner (send `studentId` on the row). A reference is never posted twice.
+ */
+financeRoutes.post('/finance/bank-import', async (c) => {
+  const auth = staff(c, 'finance.collect');
+  const input = await body(c, bankImportSchema);
+  try {
+    const r = await tenant(auth, async (tx) => {
+      const dir = await loadDirectory(tx);
+      const refs = input.rows.map((x) => x.reference?.trim().toUpperCase()).filter((x): x is string => !!x);
+      const recorded = new Set(
+        refs.length
+          ? (await tx.query<{ r: string }>(`select upper(reference) as r from payments where upper(reference) = any($1::text[]) and status <> 'reversed'`, [refs])).rows.map((x) => x.r)
+          : [],
+      );
+      const rows = matchRows(input.rows, dir, recorded, localDate());
+      const posted = new Map<number, { id: string; receiptNo: string | null }>();
+      if (!input.dryRun) {
+        let total = 0;
+        for (const r of rows) {
+          if (r.status !== 'matched' || !r.learner) continue;
+          const narration = [r.payerName, r.description].filter(Boolean).join(' · ');
+          const p = await recordManualPayment(
+            tx,
+            auth,
+            { studentId: r.learner.id, amount: round2(r.amount), method: 'bank', reference: r.reference, paidOn: r.date, payerName: r.payerName, note: `Bank statement${narration ? `: ${narration}` : ''}`.slice(0, 300) },
+            { source: 'bank_import', matchedBy: r.matchedBy },
+          );
+          posted.set(r.row, p);
+          total += r.amount;
+        }
+        if (posted.size) await audit(tx, auth, 'payment.bank_import', 'institution', auth.institutionId, { rows: rows.length, posted: posted.size, total: round2(total) });
+      }
+      const count = (s: string) => rows.filter((r) => r.status === s).length;
+      return {
+        dryRun: input.dryRun,
+        rows: rows.map((r) => ({ ...r, posted: posted.has(r.row), paymentId: posted.get(r.row)?.id ?? null, receiptNo: posted.get(r.row)?.receiptNo ?? null })),
+        summary: {
+          matched: count('matched'),
+          unmatched: count('unmatched'),
+          duplicate: count('duplicate'),
+          ignored: count('ignored'),
+          matchedTotal: round2(rows.filter((r) => r.status === 'matched').reduce((a, r) => a + r.amount, 0)),
+          posted: posted.size,
+        },
+      };
+    });
+    return c.json(r, input.dryRun ? 200 : 201);
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new HttpError(409, 'Someone recorded one of these references a moment ago. Check the statement again.');
     throw e;
   }
 });
