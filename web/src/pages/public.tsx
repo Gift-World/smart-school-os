@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
@@ -144,10 +144,18 @@ export function Login() {
     if (me?.user && !me.demoMode) navigate(params.get('next') || (me.institution ? '/app' : me.user.isPlatformAdmin ? '/platform' : '/app'), { replace: true });
   }, [me, navigate, params]);
 
-  const submit = async (e: FormEvent) => {
+  // Read the boxes themselves: browser autofill can fill them without telling React.
+  const creds = useRef({ email: '', password: '' });
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email)) return setError(new Error(t('auth.enterEmail')));
-    if (!password) return setError(new Error(t('auth.enterPassword')));
+    const form = e.currentTarget;
+    const typedEmail = ((form.querySelector('input[type="email"]') as HTMLInputElement | null)?.value || email).trim();
+    const typedPassword = (form.querySelector('input[autocomplete="current-password"]') as HTMLInputElement | null)?.value || password;
+    if (typedEmail !== email) setEmail(typedEmail);
+    if (typedPassword !== password) setPassword(typedPassword);
+    if (!/^\S+@\S+\.\S+$/.test(typedEmail)) return setError(new Error(t('auth.enterEmail')));
+    if (!typedPassword) return setError(new Error(t('auth.enterPassword')));
+    creds.current = { email: typedEmail, password: typedPassword };
     setBusy(true);
     setError(null);
     try {
@@ -159,10 +167,13 @@ export function Login() {
     }
   };
   const signIn = async () => {
-    const r = await api.post<{ twoFactorRequired?: boolean; verifyDevice?: boolean; challenge?: string } & Partial<CodeSent>>('/auth/login', { email, password });
+    const { email: em, password: pw } = creds.current;
+    const r = await api.post<{ twoFactorRequired?: boolean; verifyDevice?: boolean; challenge?: string } & Partial<CodeSent>>('/auth/login', { email: em, password: pw });
     if (r?.twoFactorRequired && r.challenge) return setChallenge(r.challenge);
-    if (r?.verifyDevice && r.challenge) return setDevice({ ...r, sentTo: r.sentTo ?? email });
+    if (r?.verifyDevice && r.challenge) return setDevice({ ...r, sentTo: r.sentTo ?? em });
     await refresh();
+    // Signed in: go straight in, even if this browser was looking at the demo before.
+    navigate(params.get('next') || '/app', { replace: true });
   };
 
   const [showPassword, setShowPassword] = useState(false);
@@ -178,6 +189,7 @@ export function Login() {
     try {
       await api.post('/auth/device/verify', { challenge: device!.challenge, code, remember });
       await refresh();
+      navigate(params.get('next') || '/app', { replace: true });
     } catch (err) {
       setCodeError((err as Error).message);
     } finally {
