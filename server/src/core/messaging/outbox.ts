@@ -1,6 +1,28 @@
 import type { Tx } from '../db/client.js';
 import nodemailer, { type Transporter } from 'nodemailer';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { MiddlewareHandler } from 'hono';
 import { EMAIL, type Lang } from './lang.js';
+
+/**
+ * Sends that must happen after the request's transaction commits. On a serverless host
+ * (Vercel) the function is frozen as soon as the response is returned, so a timer would never
+ * fire: inside a request the sends are collected and awaited by sendAfterCommit before the
+ * response leaves. Outside a request (scripts, timers) they fall back to a short timer.
+ */
+const pendingSends = new AsyncLocalStorage<(() => Promise<void>)[]>();
+
+export const sendAfterCommit: MiddlewareHandler = async (_c, next) => {
+  const tasks: (() => Promise<void>)[] = [];
+  await pendingSends.run(tasks, () => next());
+  for (let i = 0; i < tasks.length; i++) await tasks[i]().catch((e) => console.error('[outbox] delivery failed', (e as Error).message));
+};
+
+function afterCommit(task: () => Promise<void>) {
+  const tasks = pendingSends.getStore();
+  if (tasks) tasks.push(task);
+  else setTimeout(() => void task().catch((e) => console.error('[outbox] delivery failed', (e as Error).message)), 1500);
+}
 
 /**
  * EduOS message outbox. Every SMS (and later email/WhatsApp) goes through queueMessage(),
@@ -100,7 +122,7 @@ export async function queueMessage(tx: Tx, m: OutgoingMessage): Promise<string> 
   if (provider === 'africastalking') {
     // Fire after commit; delivery status is written back by deliverQueued().
     const secret = m.sensitiveBody;
-    setTimeout(() => void deliverQueued(row.id, secret).catch((e) => console.error("[sms] delivery failed", e.message)), 1500);
+    afterCommit(() => deliverQueued(row.id, secret));
   }
   if (provider === 'resend' || provider === 'smtp') {
     // Subject and HTML are not stored; they ride along in memory. deliverQueuedEmail() re-reads
@@ -108,7 +130,7 @@ export async function queueMessage(tx: Tx, m: OutgoingMessage): Promise<string> 
     const subject = m.subject ?? 'A message from your school';
     const html = m.html;
     const text = m.sensitiveBody;
-    setTimeout(() => void deliverQueuedEmail(row.id, subject, html, text).catch((e) => console.error('[email] delivery failed', e.message)), 1500);
+    afterCommit(() => deliverQueuedEmail(row.id, subject, html, text));
   }
   return row.id;
 }
@@ -276,6 +298,6 @@ export async function retryMessage(tx: Tx, id: string): Promise<boolean> {
     [id, provider === 'simulated' ? 'simulated' : 'queued', provider],
   );
   if (!r.affectedRows) return false;
-  if (provider === 'africastalking') setTimeout(() => void deliverQueued(id).catch((e) => console.error('[sms] delivery failed', e.message)), 1500);
+  if (provider === 'africastalking') afterCommit(() => deliverQueued(id));
   return true;
 }

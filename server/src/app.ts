@@ -1,3 +1,4 @@
+import { sendAfterCommit } from './core/messaging/outbox.js';
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
 import { HttpError } from './core/lib/http.js';
@@ -56,6 +57,8 @@ export function createApp() {
     await next();
   });
 
+  // Queued SMS and email go out after the handler's transaction commits, before the response.
+  app.use('/api/*', sendAfterCommit);
   app.use('/api/*', loadAuth);
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/api/auth', authRoutes);
