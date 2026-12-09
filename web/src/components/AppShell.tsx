@@ -443,7 +443,7 @@ export function AppShell() {
             <UserMenu />
           </div>
         </header>
-        <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-5 sm:px-6 sm:pt-6 lg:py-8">
+        <main className="mx-auto max-w-[1280px] px-4 pb-44 pt-5 sm:px-6 sm:pt-6 lg:py-8">
           {can('subscription.view', 'billing.manage') && (
             <Suspense fallback={null}>
               <BillingStatusBanner />
@@ -508,7 +508,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             {me?.institution?.logoUrl ? (
               <img src={me.institution.logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-lg object-cover" />
             ) : (
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">{me?.institution?.name?.[0] ?? 'E'}</span>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">{me?.institution?.name?.[0] ?? "O"}</span>
             )}
             <span className="min-w-0 truncate text-sm font-semibold leading-tight">{me?.institution?.name}</span>
           </Link>
@@ -520,7 +520,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto max-w-2xl px-4 py-6 pb-16">{children}</main>
-      <footer className="pb-28 text-center print:hidden"><Logo className="opacity-60" /></footer>
+      <footer className="pb-40 text-center print:hidden"><Logo className="opacity-60" /></footer>
       {/* Bottom tab bar: thumb-friendly navigation for parents and learners on phones. */}
       <nav aria-label="Portal" className="fixed inset-x-0 bottom-0 z-30 border-t border-surface-line bg-white/90 backdrop-blur-xl print:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <ul className="mx-auto grid max-w-2xl" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>

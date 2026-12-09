@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Camera, UploadSimple, Trash } from '@phosphor-icons/react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { tr, useT } from '../lib/i18n';
 import { Avatar, Button, Modal, useToast } from './ui';
 
 const SIZE = 320;
@@ -29,7 +30,7 @@ function loadFile(file: File): Promise<string> {
       resolve(toDataUrl(img, img.naturalWidth, img.naturalHeight));
       URL.revokeObjectURL(url);
     };
-    img.onerror = () => reject(new Error('That file is not a photo we can read.'));
+    img.onerror = () => reject(new Error(tr('photo.badFile')));
     img.src = url;
   });
 }
@@ -38,12 +39,13 @@ function loadFile(file: File): Promise<string> {
 export function ProfilePhoto({ size = 64 }: { size?: number }) {
   const { me, refresh } = useAuth();
   const toast = useToast();
+  const t = useT();
   const [open, setOpen] = useState(false);
   if (!me?.user) return null;
   const photoUrl = me.user.photoUrl;
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="group relative shrink-0 self-start rounded-full" aria-label="Change profile photo">
+      <button type="button" onClick={() => setOpen(true)} className="group relative shrink-0 self-start rounded-full" aria-label={t('photo.change')}>
         <Avatar name={me.user.fullName} src={photoUrl} size={size} />
         <span className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-brand text-white shadow-card transition duration-300 ease-out group-hover:scale-105">
           <Camera className="h-3.5 w-3.5" weight="bold" aria-hidden />
@@ -56,7 +58,7 @@ export function ProfilePhoto({ size = 64 }: { size?: number }) {
         onSaved={async (msg) => {
           await refresh();
           setOpen(false);
-          toast(msg, 'ok');
+          toast(t(msg === 'removed' ? 'photo.removed' : 'photo.updated'), 'ok');
         }}
       />
     </>
@@ -64,6 +66,7 @@ export function ProfilePhoto({ size = 64 }: { size?: number }) {
 }
 
 function PhotoModal({ open, hasPhoto, onClose, onSaved }: { open: boolean; hasPhoto: boolean; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
+  const t = useT();
   const [mode, setMode] = useState<'choose' | 'camera'>('choose');
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +107,7 @@ function PhotoModal({ open, hasPhoto, onClose, onSaved }: { open: boolean; hasPh
         }
       });
     } catch {
-      setError('Camera not available. Allow camera access in your browser, or upload a photo instead.');
+      setError(t('photo.noCamera'));
     }
   };
 
@@ -131,7 +134,7 @@ function PhotoModal({ open, hasPhoto, onClose, onSaved }: { open: boolean; hasPh
     setBusy(true);
     try {
       await api.put('/me/photo', { photo: preview });
-      await onSaved('Photo updated');
+      await onSaved('updated');
     } catch (e: any) {
       setError(e.message ?? 'Could not save the photo');
     } finally {
@@ -143,7 +146,7 @@ function PhotoModal({ open, hasPhoto, onClose, onSaved }: { open: boolean; hasPh
     setBusy(true);
     try {
       await api.del('/me/photo');
-      await onSaved('Photo removed');
+      await onSaved('removed');
     } catch (e: any) {
       setError(e.message ?? 'Could not remove the photo');
     } finally {
@@ -152,7 +155,7 @@ function PhotoModal({ open, hasPhoto, onClose, onSaved }: { open: boolean; hasPh
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Profile photo">
+    <Modal open={open} onClose={onClose} title={t('photo.title')}>
       <div className="space-y-4">
         <div className="mx-auto aspect-square w-full max-w-[16rem] overflow-hidden rounded-full bg-surface-sunken">
           {mode === 'camera' ? (
@@ -169,19 +172,19 @@ function PhotoModal({ open, hasPhoto, onClose, onSaved }: { open: boolean; hasPh
         <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
         {mode === 'camera' ? (
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Button className="flex-1" onClick={capture}><Camera className="h-4 w-4" /> Take photo</Button>
-            <Button className="flex-1" variant="secondary" onClick={() => { stopCamera(); setMode('choose'); }}>Cancel</Button>
+            <Button className="flex-1" onClick={capture}><Camera className="h-4 w-4" /> {t('photo.capture')}</Button>
+            <Button className="flex-1" variant="secondary" onClick={() => { stopCamera(); setMode('choose'); }}>{t('photo.cancel')}</Button>
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {preview && <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Use this photo'}</Button>}
+            {preview && <Button onClick={save} disabled={busy}>{busy ? t('photo.saving') : t('photo.use')}</Button>}
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Button className="flex-1" variant="secondary" onClick={startCamera}><Camera className="h-4 w-4" /> {preview ? 'Retake' : 'Take a photo'}</Button>
-              <Button className="flex-1" variant="secondary" onClick={() => fileRef.current?.click()}><UploadSimple className="h-4 w-4" /> Upload</Button>
+              <Button className="flex-1" variant="secondary" onClick={startCamera}><Camera className="h-4 w-4" /> {preview ? t('photo.retake') : t('photo.take')}</Button>
+              <Button className="flex-1" variant="secondary" onClick={() => fileRef.current?.click()}><UploadSimple className="h-4 w-4" /> {t('photo.upload')}</Button>
             </div>
             {hasPhoto && !preview && (
               <button type="button" onClick={remove} disabled={busy} className="caption-4 mx-auto inline-flex items-center gap-1 text-ink-soft hover:text-bad">
-                <Trash className="h-3.5 w-3.5" /> Remove photo
+                <Trash className="h-3.5 w-3.5" /> {t('photo.remove')}
               </button>
             )}
           </div>

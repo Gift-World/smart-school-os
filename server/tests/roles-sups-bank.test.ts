@@ -63,8 +63,8 @@ test('job titles map to the new roles', () => {
 
 test('house parent: needs to be named on a house, then sees only that house with its sick bay visits', async () => {
   const imara = (await instId('Imara Senior School'))!;
-  const { staffId } = await staffUser(imara, 'matron@imara.test', 'house_parent', 'Grace Atieno Matron');
-  const matron = await as('matron@imara.test');
+  const { staffId } = await staffUser(imara, 'housemother@imara.test', 'house_parent', 'Grace Atieno Matron');
+  const matron = await as('housemother@imara.test');
   const me = await matron.get('/api/auth/me');
   assert.ok(me.body.permissions.includes('boarding.house'));
   const before = await matron.get('/api/boarding');

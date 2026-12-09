@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Receipt, Printer, Trash, PencilSimple, Bank, Money, HandCoins, ArrowCounterClockwise, UploadSimple } from '@phosphor-icons/react';
 import { parseTable } from '../components/BulkImport';
+import { xlsxToTsv } from '../lib/xlsx';
 import { Wallet, Search, Plus, Smartphone, CheckCircle2, AlertTriangle, ArrowLeft, Megaphone, Users, Clock, ChevronRight, Info, TrendUp } from '../components/icons';
 import { useApi } from '../lib/hooks';
 import { api, fieldError } from '../lib/api';
@@ -773,9 +774,13 @@ function BankImportModal({ open, onClose, onDone }: { open: boolean; onClose: ()
   }, [open]);
 
   const load = async (file: File) => {
-    if (/\.xlsx?$/i.test(file.name)) return setError(t('bank.intro'));
+    if (/\.xls$/i.test(file.name)) return setError(t('bank.oldExcel'));
     setError(null);
-    setText(await file.text());
+    try {
+      setText(/\.xlsx$/i.test(file.name) ? await xlsxToTsv(file) : await file.text());
+    } catch {
+      setError(t('bank.badExcel'));
+    }
   };
   const runCheck = async () => {
     const parsed = parseStatement(text);

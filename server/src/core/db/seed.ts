@@ -404,7 +404,11 @@ async function seedSampleSchool(tx: Tx, def: SampleSchool, hash: string, today: 
     support[role] = { staffId: await staffRow(fullName, title, { userId: uid, email: mail(role), teaching: false, dept: 'Administration' }), userId: uid };
   }
   const others: string[] = [];
-  for (const [fullName, title] of def.others) others.push(await staffRow(fullName, title, { teaching: false, dept: title.includes('Registrar') && dept.Registry ? 'Registry' : 'Administration' }));
+  for (const [fullName, title] of def.others) {
+    // The matron signs in as the house parent (demo of the boarding house view).
+    const login = title === 'Matron' ? { userId: await account(mail('matron'), fullName, 'house_parent'), email: mail('matron') } : {};
+    others.push(await staffRow(fullName, title, { ...login, teaching: false, dept: title.includes('Registrar') && dept.Registry ? 'Registry' : 'Administration' }));
+  }
 
   // Classes / cohorts with class teachers (year advisers) and subject allocations
   const classes: { id: string; name: string; grade: number; stage: string; teacher: string | null; def: SampleClass }[] = [];
@@ -611,6 +615,11 @@ export async function seedDemo() {
       await member(uid, role);
       supportCtx[role] = { staffId: await staffRow(fullName, title, { userId: uid, email, phone, teaching: false, tsc: false, dept: 'Administration' }), userId: uid };
     }
+
+    // Storekeeper with an account (explicit phone: no PRNG draws).
+    const uStore = await user(tx, 'storekeeper@mwangaza.test', 'Peter Otieno Ochieng', hash, '+254722318845');
+    await member(uStore, 'storekeeper');
+    await staffRow('Peter Otieno Ochieng', 'Storekeeper', { userId: uStore, email: 'storekeeper@mwangaza.test', phone: '+254722318845', teaching: false, tsc: false, dept: 'Administration' });
 
     // Classes (Grade 9 Blue deliberately has no class teacher → setup insight).
     const classDefs: [string, string, string | null][] = [

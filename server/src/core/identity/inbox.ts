@@ -61,6 +61,7 @@ inboxRoutes.get('/me/notifications', async (c) => {
         id: `n:${m.id}`,
         kind: 'message',
         title: titleFor(m.template),
+        topic: topicFor(m.template),
         body: String(m.body).replace(/\s+/g, ' ').slice(0, 280),
         at: m.at,
         link: LINKS.find(([re]) => re.test(m.template))?.[1] ?? null,
@@ -82,6 +83,21 @@ inboxRoutes.post('/me/notifications/read', async (c) => {
   });
   return c.json({ ok: true });
 });
+
+/** Stable key for the app to translate the title (the English title stays as a fallback). */
+function topicFor(template: string): string {
+  const t = template.toLowerCase();
+  if (t.includes('receipt')) return 'payment';
+  if (t.includes('fee')) return 'fees';
+  if (t.includes('absence')) return 'attendance';
+  if (t.includes('cover')) return 'cover';
+  if (t.includes('homework')) return 'homework';
+  if (t.includes('leave')) return 'leave';
+  if (t.includes('meeting')) return 'meeting';
+  if (t.includes('note')) return 'note';
+  if (t.startsWith('boarding') || t.includes('sickbay')) return 'boarding';
+  return 'school';
+}
 
 function titleFor(template: string): string {
   const t = template.toLowerCase();
