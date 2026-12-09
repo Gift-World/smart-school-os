@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { clsx } from 'clsx';
-import { AlertTriangle, CheckCircle2, Loader2, X, Inbox, RefreshCw } from './icons';
+import { AlertTriangle, CheckCircle2, Loader2, X, Inbox, RefreshCw, Eye, EyeOff } from './icons';
 import { initials } from '../lib/format';
 import { tr } from '../lib/i18n';
 
@@ -48,6 +48,25 @@ export function Field({ label, error, hint, children, className }: { label: stri
 
 export function Input({ error, className, ...rest }: InputHTMLAttributes<HTMLInputElement> & { error?: string }) {
   return <input {...rest} aria-invalid={!!error} className={clsx('input', error && 'input-error', className)} />;
+}
+
+/** Password box with an eye button to show or hide what was typed. */
+export function PasswordInput({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { error?: string }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <Input {...rest} type={show ? 'text' : 'password'} className={clsx('pr-11', className)} />
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-ink-faint transition duration-300 ease-out hover:text-ink"
+        aria-label={show ? tr('auth.hidePassword') : tr('auth.showPassword')}
+        aria-pressed={show}
+      >
+        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
 }
 
 export function Select({ error, className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { error?: string }) {

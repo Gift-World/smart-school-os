@@ -6,7 +6,7 @@ import { api, ApiError, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
 import { timeAgo } from '../lib/format';
-import { Alert, Badge, Button, Card, CopyField, ErrorState, Field, Input, Logo, Modal, Skeleton, useToast } from '../components/ui';
+import { Alert, Badge, Button, Card, CopyField, ErrorState, Field, Input, Logo, Modal, Skeleton, useToast, PasswordInput as UiPasswordInput } from '../components/ui';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, ShieldCheck } from '../components/icons';
 
 // ───────────────────────── Shared bits
@@ -46,15 +46,7 @@ function strength(pw: string) {
 const STRENGTH = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'];
 
 function PasswordInput({ value, onChange, autoComplete, error, autoFocus, id }: { value: string; onChange: (v: string) => void; autoComplete: string; error?: string; autoFocus?: boolean; id?: string }) {
-  const [show, setShow] = useState(false);
-  return (
-    <div className="relative">
-      <Input id={id} type={show ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={(e) => onChange(e.target.value)} error={error} autoFocus={autoFocus} className="pr-11" />
-      <button type="button" onClick={() => setShow((v) => !v)} className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-ink-faint transition duration-300 ease-out hover:text-ink" aria-label={show ? 'Hide password' : 'Show password'}>
-        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-      </button>
-    </div>
-  );
+  return <UiPasswordInput id={id} autoComplete={autoComplete} value={value} onChange={(e) => onChange(e.target.value)} error={error} autoFocus={autoFocus} />;
 }
 
 function StrengthMeter({ password }: { password: string }) {

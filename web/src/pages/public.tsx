@@ -6,7 +6,7 @@ import {
 } from '../components/icons';
 import { api, ApiError, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { Alert, Button, Field, Input, Select, Spinner, Logo } from '../components/ui';
+import { Alert, Button, Field, Input, PasswordInput, Select, Spinner, Logo } from '../components/ui';
 import { DemoPicker } from '../components/DemoSwitcher';
 import { TwoFactorPrompt } from './security';
 import { CodeEntry, type CodeSent } from '../components/CodeEntry';
@@ -203,7 +203,7 @@ export function Login() {
         <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={!me?.demoMode} />
       </Field>
       <Field label={t('auth.password')}>
-        <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       </Field>
       <div className="-mt-2 text-right">
         <Link to="/forgot-password" className="text-sm font-semibold text-brand hover:underline">{t('auth.forgot')}</Link>
@@ -376,7 +376,7 @@ export function Register() {
               <Input value={admin.phone} onChange={(e) => setAdmin({ ...admin, phone: e.target.value })} placeholder={country?.phone.example ?? '0712 345 678'} inputMode="tel" />
             </Field>
             <Field label={t('auth.password')} error={fe('admin.password')} hint={t('reg.passwordHint')}>
-              <Input type="password" value={admin.password} onChange={(e) => setAdmin({ ...admin, password: e.target.value })} autoComplete="new-password" />
+              <PasswordInput value={admin.password} onChange={(e) => setAdmin({ ...admin, password: e.target.value })} autoComplete="new-password" />
             </Field>
             <label className="flex items-start gap-2.5 text-sm text-ink-soft">
               <input type="checkbox" className="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--brand))]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
@@ -488,7 +488,7 @@ export function AcceptInvite() {
           hint={inv.hasAccount ? t('inv.hasAccountHint') : t('reg.passwordHint')}
           error={fieldError(error, 'password')}
         >
-          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={inv.hasAccount ? 'current-password' : 'new-password'} autoFocus />
+          <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={inv.hasAccount ? 'current-password' : 'new-password'} autoFocus />
         </Field>
         <Button type="submit" size="lg" className="w-full" loading={busy}>{inv.hasAccount ? t('inv.accept') : t('reg.emailMeCode')}</Button>
         {!inv.hasAccount && <p className="caption-5 text-center text-ink-soft">{t('inv.passwordOnce')}</p>}
