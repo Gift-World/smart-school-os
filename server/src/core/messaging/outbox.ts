@@ -35,8 +35,12 @@ export interface OutgoingMessage {
   sensitiveBody?: string;
 }
 
+// Keys pasted into a dashboard often carry a stray space or line break: trim them.
+const atUsername = () => (process.env.AT_USERNAME ?? '').trim();
+const atApiKey = () => (process.env.AT_API_KEY ?? '').trim();
+
 export function smsProvider(): 'africastalking' | 'simulated' {
-  return process.env.AT_USERNAME && process.env.AT_API_KEY ? 'africastalking' : 'simulated';
+  return atUsername() && atApiKey() ? 'africastalking' : 'simulated';
 }
 
 export function emailProvider(): 'resend' | 'smtp' | 'simulated' {
@@ -224,22 +228,28 @@ async function deliverQueued(id: string, sensitiveBody?: string) {
   const { withSystem } = await import('../db/client.js');
   const msg = await withSystem(async (tx) => (await tx.query<any>(`select * from notifications where id = $1 and status = 'queued'`, [id])).rows[0]);
   if (!msg) return;
-  const params = new URLSearchParams({ username: process.env.AT_USERNAME!, to: msg.to_address, message: sensitiveBody ?? msg.body });
-  if (process.env.AT_SENDER_ID) params.set('from', process.env.AT_SENDER_ID);
-  const sandbox = process.env.AT_USERNAME === 'sandbox';
+  const params = new URLSearchParams({ username: atUsername(), to: msg.to_address, message: sensitiveBody ?? msg.body });
+  if (process.env.AT_SENDER_ID?.trim()) params.set('from', process.env.AT_SENDER_ID.trim());
+  const sandbox = atUsername() === 'sandbox';
   let status = 'failed', ref: string | null = null, error: string | null = null;
   try {
     const res = await fetch(`https://api.${sandbox ? 'sandbox.' : ''}africastalking.com/version1/messaging`, {
       method: 'POST',
-      headers: { apiKey: process.env.AT_API_KEY!, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: { apiKey: atApiKey(), Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
       body: params,
     });
-    const data: any = await res.json().catch(() => null);
+    const raw = await res.text();
+    let data: any = null;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      /* Africa's Talking answers errors in plain text, e.g. "The supplied authentication is invalid" */
+    }
     const r = data?.SMSMessageData?.Recipients?.[0];
     if (res.ok && r && (r.statusCode === 100 || r.statusCode === 101 || r.statusCode === 102)) {
       status = 'sent';
       ref = r.messageId ?? null;
-    } else error = r?.status ?? data?.SMSMessageData?.Message ?? `HTTP ${res.status}`;
+    } else error = r?.status ?? data?.SMSMessageData?.Message ?? `HTTP ${res.status}${raw ? `: ${raw.slice(0, 160)}` : ''}`;
   } catch (e) {
     error = (e as Error).message;
   }
