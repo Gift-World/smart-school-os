@@ -2,7 +2,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, Client, idOf, type App } from './helpers.js';
 import { withSystem } from '../src/core/db/client.js';
-import { calculatePay, payeFor, nssfFor, shifFor, DEFAULT_RATES } from '../src/operations/payroll/statutory.js';
+import { calculatePay, payeFor, nssfFor, shifFor, DEFAULT_RATES, NSSF_YEAR4 } from '../src/operations/payroll/statutory.js';
 import { localDate } from '../src/core/lib/time.js';
 
 let app: App;
@@ -14,8 +14,8 @@ const sys = <T = any>(sql: string, params: unknown[] = []) => withSystem(async (
 // ═════════ Calculator against hand-computed cases (defaults as understood at build time)
 test('calculator: KES 50,000 gross (NSSF tiers, SHIF, housing levy deductible, PAYE bands, relief)', () => {
   const r = calculatePay({ basic: 50_000 });
-  assert.equal(r.nssfTier1, 480); // 6% of 8,000
-  assert.equal(r.nssfTier2, 2_520); // 6% of 42,000
+  assert.equal(r.nssfTier1, 540); // 6% of 9,000 (NSSF year 5 lower limit)
+  assert.equal(r.nssfTier2, 2_460); // 6% of 41,000
   assert.equal(r.nssf, 3_000);
   assert.equal(r.shif, 1_375); // 2.75%
   assert.equal(r.housingLevy, 750); // 1.5%
@@ -49,15 +49,16 @@ test('calculator: low earners (NSSF below the lower limit, SHIF minimum, relief 
 
 test('calculator: top bands and NSSF ceiling', () => {
   const r = calculatePay({ basic: 900_000 });
-  assert.equal(r.nssf, 4_320); // capped at 72,000 pensionable pay
+  assert.equal(r.nssf, 6_480); // capped at 108,000 pensionable pay (NSSF year 5, Feb 2026)
   assert.equal(r.shif, 24_750);
   assert.equal(r.housingLevy, 13_500);
-  assert.equal(r.taxable, 857_430);
-  // 2,400 + 2,083.25 + 467,667×30% + 300,000×32.5% + 57,430×35%
-  assert.equal(r.taxBeforeRelief, 262_383.85);
-  assert.equal(r.paye, 259_983.85);
+  assert.equal(r.taxable, 855_270);
+  // 2,400 + 2,083.25 + 467,667×30% + 300,000×32.5% + 55,270×35%
+  assert.equal(r.taxBeforeRelief, 261_627.85);
+  assert.equal(r.paye, 259_227.85);
   assert.deepEqual(payeFor(24_000, DEFAULT_RATES.paye), { before: 2_400, relief: 2_400, paye: 0 });
-  assert.equal(nssfFor(72_000, DEFAULT_RATES.nssf).employee, 4_320);
+  assert.equal(nssfFor(108_000, DEFAULT_RATES.nssf).employee, 6_480);
+  assert.equal(nssfFor(72_000, NSSF_YEAR4).employee, 4_320); // year 4 limits kept for past runs
   assert.equal(shifFor(0, DEFAULT_RATES.shif), 0);
   // A school can switch rules off (e.g. before SHIF became deductible).
   const old = calculatePay({ basic: 50_000 }, { ...DEFAULT_RATES, deductible: { nssf: true, shif: false, housingLevy: false } });
@@ -108,7 +109,7 @@ test('draft → review → second-person approval posts one expense → paid; ex
   const ov = await bursar.get('/api/payroll/overview');
   assert.equal(ov.status, 200, JSON.stringify(ov.body));
   assert.equal(ov.body.secondApprover, true);
-  assert.match(ov.body.ratesNotice, /Verify current KRA/);
+  assert.match(ov.body.ratesNotice, /Confirm current KRA/);
   const period = localDate().slice(0, 7);
   const created = await bursar.post('/api/payroll/runs', { period });
   assert.equal(created.status, 201, JSON.stringify(created.body));

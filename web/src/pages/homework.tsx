@@ -8,6 +8,7 @@ import { api, ApiError, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useTerms } from '../lib/terms';
 import { fmtDate } from '../lib/format';
+import { tr, useT, type Key } from '../lib/i18n';
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Skeleton, Spinner, useToast, type Tone } from '../components/ui';
 
 /**
@@ -54,7 +55,10 @@ const STATUS: Record<Status, { label: string; kid: string; tone: Tone }> = {
   returned: { label: 'Marked', kid: 'Marked ⭐', tone: 'ok' },
   missing: { label: 'Missing', kid: 'Not handed in yet', tone: 'bad' },
 };
-const KID_LEVEL: Record<string, string> = { EE: 'Super star! 🌟', ME: 'Well done 👍', AE: 'Getting there 💪', BE: 'Keep trying 🌱' };
+const KID_LEVEL: Record<string, Key> = { EE: 'kid.EE', ME: 'kid.ME', AE: 'kid.AE', BE: 'kid.BE' };
+/** Status words in the active language (STATUS keeps the tones). */
+const statusText = (status: Status, kid?: boolean) => tr(`hws.${status}${kid ? '.kid' : ''}` as Key);
+const kindLabel = (kind: Kind) => tr(`hwk.${kind}` as Key);
 const LEVEL_TONE: Record<string, Tone> = { EE: 'ok', ME: 'brand', AE: 'warn', BE: 'bad' };
 
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
@@ -64,21 +68,21 @@ const shortDay = (d: string) => fmtDate(d, { weekday: 'short', day: 'numeric', m
 /** "Due tomorrow 📚", "Due today at 17:00", "Due Friday", "Was due Tue 3 Dec". */
 export function dueText(dueOn: string, dueTime: string, today: string, kid = false) {
   const d = dayDiff(today, dueOn);
-  const at = dueTime && dueTime !== '23:59' && dueTime !== '08:00' ? ` at ${dueTime}` : '';
-  if (d < 0) return `Was due ${d === -1 ? 'yesterday' : shortDay(dueOn)}`;
-  if (d === 0) return `Due today${at}${kid ? ' ⏰' : ''}`;
-  if (d === 1) return `Due tomorrow${at}${kid ? ' 📚' : ''}`;
-  if (d < 7) return `Due ${weekday(dueOn)}${at}`;
-  return `Due ${shortDay(dueOn)}`;
+  const at = dueTime && dueTime !== '23:59' && dueTime !== '08:00' ? tr('hw.at', { time: dueTime }) : '';
+  if (d < 0) return d === -1 ? tr('hw.wasDueYesterday') : tr('hw.wasDue', { day: shortDay(dueOn) });
+  if (d === 0) return `${tr('hw.dueToday', { at })}${kid ? ' ⏰' : ''}`;
+  if (d === 1) return `${tr('hw.dueTomorrow', { at })}${kid ? ' 📚' : ''}`;
+  if (d < 7) return tr('hw.dueDay', { day: weekday(dueOn), at });
+  return tr('hw.dueDay', { day: shortDay(dueOn), at: '' });
 }
 
 function StatusBadge({ status, kid }: { status: Status; kid?: boolean }) {
-  return <Badge tone={STATUS[status].tone}>{kid ? STATUS[status].kid : STATUS[status].label}</Badge>;
+  return <Badge tone={STATUS[status].tone}>{statusText(status, kid)}</Badge>;
 }
 
 function gradeText(item: { score: number | null; level: string | null; maxScore: number | null }, kid?: boolean) {
   if (item.score != null) return `${item.score}${item.maxScore ? `/${item.maxScore}` : ''}`;
-  if (item.level) return kid ? (KID_LEVEL[item.level.slice(0, 2)] ?? item.level) : item.level;
+  if (item.level) return kid ? (KID_LEVEL[item.level.slice(0, 2)] ? tr(KID_LEVEL[item.level.slice(0, 2)]) : item.level) : item.level;
   return null;
 }
 
@@ -666,13 +670,14 @@ function FamilyDetail({ data, reload }: { data: { homework: Hw; learner: { id: s
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [celebrate, setCelebrate] = useState(false);
+  const t = useT();
   const s = data.submission;
   const submit = async () => {
     setBusy(true);
     setErr(null);
     try {
       const r = await api.post<{ status: Status }>(`/homework/${h.id}/submit`, { studentId: data.learner.id, body: answer || null, link: link || null });
-      toast(r.status === 'late' ? 'Handed in (after the due time)' : kid ? 'Handed in! Great job 🎉' : 'Handed in');
+      toast(r.status === 'late' ? t('hw.toastLate') : kid ? t('hw.toastKid') : statusText('submitted'));
       setCelebrate(true);
       reload();
     } catch (e) {
@@ -683,7 +688,7 @@ function FamilyDetail({ data, reload }: { data: { homework: Hw; learner: { id: s
   };
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <BackLink to="/app/homework" label={self ? 'My homework' : `${data.learner.firstName}’s homework`} />
+      <BackLink to="/app/homework" label={self ? t('hw.myHomework') : t('hw.childHomework', { name: data.learner.firstName })} />
       <div className="card overflow-hidden">
         <div className={clsx('p-5', kid && 'p-6')}>
           <div className="flex items-start gap-3">
@@ -691,7 +696,7 @@ function FamilyDetail({ data, reload }: { data: { homework: Hw; learner: { id: s
             <div className="min-w-0 flex-1">
               <p className="eyebrow text-brand">{h.subjectName}</p>
               <h1 className={clsx('mt-1 [text-wrap:balance]', kid ? 'heading-5' : 'heading-6')}>{h.title}</h1>
-              <p className="caption-5 mt-1 text-ink-soft">{KIND_LABEL[h.kind]}{h.teacherName ? ` from ${h.teacherName}` : ''} · set {shortDay(h.setOn)}</p>
+              <p className="caption-5 mt-1 text-ink-soft">{kindLabel(h.kind)}{h.teacherName ? t('hw.from', { name: h.teacherName }) : ''}{t('hw.setOn', { day: shortDay(h.setOn) })}</p>
             </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -701,7 +706,7 @@ function FamilyDetail({ data, reload }: { data: { homework: Hw; learner: { id: s
         </div>
         {(h.instructions || h.resources.length > 0) && (
           <div className="border-t border-surface-line px-5 py-4">
-            <p className="caption-3 text-ink-soft">{kid ? 'What to do' : 'Instructions'}</p>
+            <p className="caption-3 text-ink-soft">{kid ? t('hw.whatToDo') : t('hw.instructions')}</p>
             <RichText text={h.instructions} className={kid ? 'text-base' : undefined} />
             <ResourceList items={h.resources} />
           </div>
@@ -710,7 +715,7 @@ function FamilyDetail({ data, reload }: { data: { homework: Hw; learner: { id: s
 
       {data.status === 'returned' && (
         <div className="card animate-rise border-growth/30 bg-growth-soft p-5">
-          <p className="caption-3 text-growth">{kid ? 'Your teacher says' : 'Teacher feedback'}</p>
+          <p className="caption-3 text-growth">{kid ? t('hw.teacherSays') : t('hw.feedback')}</p>
           {gradeText(s, kid) && <p className={clsx('mt-1 font-semibold', kid ? 'text-2xl' : 'text-xl')}>{gradeText({ ...s, maxScore: h.maxScore }, kid)}</p>}
           {s.feedback && <p className="mt-1 text-base">“{s.feedback}”</p>}
         </div>
@@ -719,40 +724,40 @@ function FamilyDetail({ data, reload }: { data: { homework: Hw; learner: { id: s
       {celebrate && kid && (
         <div className="card flex animate-rise items-center gap-3 p-5">
           <Confetti className="h-8 w-8 text-brand" weight="duotone" />
-          <p className="text-lg font-semibold">Well done, {data.learner.firstName}! Your teacher will look at it soon.</p>
+          <p className="text-lg font-semibold">{t('hw.wellDone', { name: data.learner.firstName })}</p>
         </div>
       )}
 
       {h.submissionType === 'paper' ? (
-        <Alert tone="brand" title={kid ? 'Hand this in on paper 📄' : 'Handed in on paper'}>
-          {s?.submittedAt ? 'Your teacher has ticked it as handed in.' : `Bring it to class${self ? '' : ` with ${data.learner.firstName}`} by ${dueText(h.dueOn, h.dueTime, today).replace(/^Due /, '')}. The teacher ticks it off.`}
+        <Alert tone="brand" title={kid ? t('hw.paperKid') : t('hw.paper')}>
+          {s?.submittedAt ? t('hw.paperTicked') : t('hw.bring', { with: self ? '' : t('hw.with', { name: data.learner.firstName }), when: dueText(h.dueOn, h.dueTime, today).replace(/^(Due|Inatakiwa) /, '') })}
         </Alert>
       ) : data.canSubmit ? (
-        <Card title={s?.submittedAt ? (kid ? 'Change your answer' : 'Update the hand-in') : kid ? 'Hand in your work' : self ? 'Hand in' : `Hand in for ${data.learner.firstName}`}>
+        <Card title={s?.submittedAt ? (kid ? t('hw.changeAnswer') : t('hw.updateHandIn')) : kid ? t('hw.handInWork') : self ? t('hw.handIn') : t('hw.handInFor', { name: data.learner.firstName })}>
           <div className="space-y-3 p-5">
             {err instanceof ApiError && !err.fields && <Alert tone="bad">{err.message}</Alert>}
-            {!self && <p className="caption-5 text-ink-soft">The teacher will see that you sent this on {data.learner.firstName}’s behalf.</p>}
-            <Field label={kid ? 'My answer' : 'Answer'} error={fieldError(err, 'body')}>
-              <textarea className={clsx('input', kid ? 'min-h-[160px] text-base' : 'min-h-[120px]')} value={answer} onChange={(e) => setAnswer(e.target.value)} maxLength={10000} placeholder={kid ? 'Write your answer here…' : 'Type the answer, or add a link below'} />
+            {!self && <p className="caption-5 text-ink-soft">{t('hw.onBehalf', { name: data.learner.firstName })}</p>}
+            <Field label={kid ? t('hw.myAnswer') : t('hw.answer')} error={fieldError(err, 'body')}>
+              <textarea className={clsx('input', kid ? 'min-h-[160px] text-base' : 'min-h-[120px]')} value={answer} onChange={(e) => setAnswer(e.target.value)} maxLength={10000} placeholder={kid ? t('hw.answerPhKid') : t('hw.answerPh')} />
             </Field>
-            <Field label="Link (optional)" hint="A Google Doc, a photo in Drive, a video…" error={fieldError(err, 'link')}>
+            <Field label={t('hw.link')} hint={t('hw.linkHint')} error={fieldError(err, 'link')}>
               <Input value={link} onChange={(e) => setLink(e.target.value)} inputMode="url" placeholder="https://" />
             </Field>
-            {s?.submittedAt && <p className="caption-5 text-ink-soft">Handed in {fmtDate(s.submittedAt, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{s.isLate ? ' (late)' : ''}.</p>}
+            {s?.submittedAt && <p className="caption-5 text-ink-soft">{t('hw.handedInAt', { when: fmtDate(s.submittedAt, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), late: s.isLate ? t('hw.lateSuffix') : '' })}</p>}
             <Button size={kid ? 'lg' : 'md'} className="w-full sm:w-auto" onClick={submit} loading={busy} disabled={!answer.trim() && !link.trim()}>
-              <PaperPlaneTilt className="h-4 w-4" /> {kid ? (s?.submittedAt ? 'Send again' : 'I’m done! Hand it in') : s?.submittedAt ? 'Update hand-in' : 'Hand in'}
+              <PaperPlaneTilt className="h-4 w-4" /> {kid ? (s?.submittedAt ? t('hw.sendAgain') : t('hw.doneHandIn')) : s?.submittedAt ? t('hw.updateBtn') : t('hw.handIn')}
             </Button>
           </div>
         </Card>
       ) : s?.submittedAt ? (
-        <Card title="Handed in">
+        <Card title={statusText('submitted')}>
           <div className="p-5 text-sm">
             <RichText text={s.answer} />
             {s.link && <a className="break-all font-medium text-brand" href={s.link} target="_blank" rel="noreferrer noopener">{s.link}</a>}
           </div>
         </Card>
       ) : (
-        <p className="text-center text-sm text-ink-soft">{h.status === 'closed' ? 'This work is closed.' : `${data.learner.firstName} hands this in from their own account.`}</p>
+        <p className="text-center text-sm text-ink-soft">{h.status === 'closed' ? t('hw.closed') : t('hw.ownAccount', { name: data.learner.firstName })}</p>
       )}
     </div>
   );
@@ -762,10 +767,10 @@ function FamilyDetail({ data, reload }: { data: { homework: Hw; learner: { id: s
 function FamilyHomework() {
   const { data, error, loading, reload } = useApi<Mine>('/homework/mine');
   const [idx, setIdx] = useState(0);
-  const t = useTerms();
+  const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Spinner />;
-  if (!data!.learners.length) return <EmptyState icon={<Notebook />} title={`No ${t.learners} linked yet`} description="Ask the school office to link your account." />;
+  if (!data!.learners.length) return <div className="card mx-auto max-w-2xl"><EmptyState icon={<Notebook />} title={t('par.noLinked')} description={t('hw.noLinkedBody')} /></div>;
   const l = data!.learners[Math.min(idx, data!.learners.length - 1)];
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -792,44 +797,45 @@ function LearnerWork({ l, today }: { l: PortalLearner; today: string }) {
   const done = l.items.filter((i) => ['submitted', 'late', 'returned'].includes(i.status)).sort((a, b) => (b.returnedAt ?? b.submittedAt ?? '').localeCompare(a.returnedAt ?? a.submittedAt ?? ''));
   const feedback = done.filter((i) => i.status === 'returned' && (i.feedback || i.score != null || i.level));
   const q = l.id && !self ? `?studentId=${l.id}` : '';
+  const t = useT();
   return (
     <>
       <div className={clsx('card overflow-hidden', kid && 'bg-navy text-white')}>
         <div className="p-5">
           <p className={clsx('eyebrow', kid ? 'text-sky' : 'text-brand')}>{l.className}</p>
           <h1 className={clsx('mt-1', kid ? 'heading-4' : 'heading-5')}>
-            {self ? (kid ? `My homework 📚` : 'My homework') : `${l.firstName}’s homework`}
+            {self ? (kid ? `${t('hw.myHomework')} 📚` : t('hw.myHomework')) : t('hw.childHomework', { name: l.firstName })}
           </h1>
           <p className={clsx('body-6 mt-1', kid ? 'text-white/75' : 'text-ink-soft')}>
             {kid
-              ? dueSoon.length ? `You have ${dueSoon.length} thing${dueSoon.length === 1 ? '' : 's'} to do. You’ve got this! 💪` : 'All done for now. Amazing! 🎉'
-              : overdue.length ? `${overdue.length} piece${overdue.length === 1 ? '' : 's'} not handed in yet.` : dueSoon.length ? 'Nothing overdue. Nice work.' : 'Everything is handed in.'}
+              ? dueSoon.length ? t('hw.kidTodo', { count: dueSoon.length }) : t('hw.kidAllDone')
+              : overdue.length ? t('hw.notIn', { count: overdue.length }) : dueSoon.length ? t('hw.nothingOverdue') : t('hw.allIn')}
           </p>
         </div>
         <div className={clsx('grid grid-cols-3 border-t', kid ? 'border-white/10' : 'border-surface-line')}>
           {[
-            [kid ? 'To do' : 'Due soon', dueSoon.length, ''],
-            [kid ? 'Not in yet' : 'Missing', overdue.length, overdue.length ? (kid ? 'text-amber-300' : 'text-bad') : ''],
-            [kid ? 'Done' : 'Handed in', done.length, kid ? 'text-growth' : 'text-growth'],
+            [kid ? t('hw.todo') : t('hw.dueSoon'), dueSoon.length, ''],
+            [kid ? t('hw.notInYet') : t('hw.missing'), overdue.length, overdue.length ? (kid ? 'text-amber-300' : 'text-bad') : ''],
+            [kid ? t('hw.done') : t('hw.handedIn'), done.length, kid ? 'text-growth' : 'text-growth'],
           ].map(([label, v, c]) => (
-            <div key={label as string} className="px-3 py-3 text-center">
+            <div key={label as string} className="min-w-0 px-2 py-3 text-center">
               <p className={clsx('text-2xl font-semibold tabular-nums', c)}>{v}</p>
-              <p className={clsx('caption-5', kid ? 'text-white/70' : 'text-ink-soft')}>{label}</p>
+              <p className={clsx('caption-5 leading-tight [overflow-wrap:anywhere]', kid ? 'text-white/70' : 'text-ink-soft')}>{label}</p>
             </div>
           ))}
         </div>
       </div>
 
       {overdue.length > 0 && (
-        <Section title={kid ? 'Not handed in yet 😕' : self ? 'Overdue' : 'Missing work'} tone="bad">
+        <Section title={kid ? t('hw.secNotInKid') : self ? t('hw.secOverdue') : t('hw.secMissing')} tone="bad">
           {overdue.map((i) => <WorkItem key={i.id} i={i} today={today} kid={kid} q={q} />)}
         </Section>
       )}
-      <Section title={kid ? 'Coming up' : 'Due soon'}>
-        {dueSoon.length ? dueSoon.map((i) => <WorkItem key={i.id} i={i} today={today} kid={kid} q={q} />) : <p className="px-5 py-6 text-center text-sm text-ink-soft">{kid ? 'Nothing to do right now. Go and play! ⚽' : 'Nothing due right now.'}</p>}
+      <Section title={kid ? t('hw.secComing') : t('hw.dueSoon')}>
+        {dueSoon.length ? dueSoon.map((i) => <WorkItem key={i.id} i={i} today={today} kid={kid} q={q} />) : <p className="px-5 py-6 text-center text-sm text-ink-soft">{kid ? t('hw.nothingKid') : t('hw.nothingDue')}</p>}
       </Section>
       {!self && feedback.length > 0 && (
-        <Section title="Teacher feedback">
+        <Section title={t('hw.feedback')}>
           {feedback.slice(0, 6).map((i) => (
             <Link key={i.id} to={`/app/homework/${i.id}${q}`} className="block px-5 py-3 transition hover:bg-surface-sunken">
               <div className="flex items-center justify-between gap-2">
@@ -842,7 +848,7 @@ function LearnerWork({ l, today }: { l: PortalLearner; today: string }) {
         </Section>
       )}
       {done.length > 0 && (
-        <Section title={kid ? 'Done! 🎉' : 'Handed in'}>
+        <Section title={kid ? t('hw.secDoneKid') : t('hw.handedIn')}>
           {done.slice(0, 12).map((i) => <WorkItem key={i.id} i={i} today={today} kid={kid} q={q} />)}
         </Section>
       )}
@@ -867,9 +873,9 @@ function WorkItem({ i, today, kid, q }: { i: PortalItem; today: string; kid: boo
       <span className={clsx('flex shrink-0 items-center justify-center rounded-2xl bg-sky-soft', kid ? 'h-12 w-12 text-2xl' : 'h-10 w-10 text-lg')} aria-hidden>{emojiFor(i.subjectName)}</span>
       <span className="min-w-0 flex-1">
         <span className={clsx('block truncate font-medium', kid ? 'text-base' : 'text-sm')}>{i.title}</span>
-        <span className="block truncate text-xs text-ink-soft">{i.subjectName} · {i.status === 'returned' || i.status === 'submitted' || i.status === 'late' ? STATUS[i.status][kid ? 'kid' : 'label'] : dueText(i.dueOn, i.dueTime, today, kid)}{i.submissionType === 'paper' && i.status === 'not_started' ? ' · on paper' : ''}</span>
+        <span className="block truncate text-xs text-ink-soft">{i.subjectName} · {i.status === 'returned' || i.status === 'submitted' || i.status === 'late' ? statusText(i.status, kid) : dueText(i.dueOn, i.dueTime, today, kid)}{i.submissionType === 'paper' && i.status === 'not_started' ? tr('hw.onPaper') : ''}</span>
       </span>
-      {g ? <Badge tone={i.level ? (LEVEL_TONE[i.level.slice(0, 2)] ?? 'ok') : 'ok'}>{g}</Badge> : i.status === 'missing' ? <StatusBadge status="missing" kid={kid} /> : dayDiff(today, i.dueOn) <= 1 && i.status === 'not_started' ? <Badge tone="brand">{dayDiff(today, i.dueOn) === 0 ? 'Today' : 'Tomorrow'}</Badge> : <ChevronRight className="h-4 w-4 text-ink-faint" />}
+      {g ? <Badge tone={i.level ? (LEVEL_TONE[i.level.slice(0, 2)] ?? 'ok') : 'ok'}>{g}</Badge> : i.status === 'missing' ? <StatusBadge status="missing" kid={kid} /> : dayDiff(today, i.dueOn) <= 1 && i.status === 'not_started' ? <Badge tone="brand">{dayDiff(today, i.dueOn) === 0 ? tr('common.today') : tr('common.tomorrow')}</Badge> : <ChevronRight className="h-4 w-4 text-ink-faint" />}
     </Link>
   );
 }
@@ -879,6 +885,7 @@ function WorkItem({ i, today, kid, q }: { i: PortalItem; today: string; kid: boo
 export function MyHomeworkCard({ studentId }: { studentId: string }) {
   const { can } = useAuth();
   const { data } = useApi<Mine>(can('children.view', 'self.view') && studentId ? `/homework/mine?studentId=${studentId}` : null);
+  const t = useT();
   const l = data?.learners[0];
   if (!l) return null;
   const kid = l.young && l.relation === 'self';
@@ -886,9 +893,9 @@ export function MyHomeworkCard({ studentId }: { studentId: string }) {
   if (!items.length) return null;
   const q = l.relation === 'self' ? '' : `?studentId=${l.id}`;
   return (
-    <Card title={kid ? 'My homework 📚' : l.relation === 'self' ? 'Homework' : `${l.firstName}’s homework`}
-      subtitle={[l.counts.dueSoon && `${l.counts.dueSoon} due soon`, l.counts.overdue && `${l.counts.overdue} missing`].filter(Boolean).join(' · ')}
-      action={<Link to="/app/homework" className="text-sm font-medium text-brand">See all</Link>}>
+    <Card title={kid ? `${t('hw.myHomework')} 📚` : l.relation === 'self' ? t('hwk.homework') : t('hw.childHomework', { name: l.firstName })}
+      subtitle={[l.counts.dueSoon && t('hw.nDueSoon', { n: l.counts.dueSoon }), l.counts.overdue && t('hw.nMissing', { n: l.counts.overdue })].filter(Boolean).join(' · ')}
+      action={<Link to="/app/homework" className="shrink-0 whitespace-nowrap text-sm font-medium text-brand">{t('common.seeAll')}</Link>}>
       <div className="divide-y divide-surface-line">
         {items.map((i) => <WorkItem key={i.id} i={i} today={data!.today} kid={kid} q={q} />)}
       </div>
@@ -900,9 +907,10 @@ export function MyHomeworkCard({ studentId }: { studentId: string }) {
 export function TeacherHomeworkCard() {
   const { can } = useAuth();
   const { data } = useApi<{ today: string; toMark: HwCounts[]; dueThisWeek: HwCounts[]; totals: { toMark: number; missing: number; open: number } }>(can('homework.manage') ? '/homework/overview' : null);
+  const t = useT();
   if (!data || (!data.toMark.length && !data.dueThisWeek.length)) return null;
   return (
-    <Card title="Homework" subtitle={`${data.totals.toMark} to mark · ${data.dueThisWeek.length} due this week`} action={<Link to="/app/homework" className="text-sm font-medium text-brand">Open</Link>}>
+    <Card title={t('hwk.homework')} subtitle={t('hw.toMarkSummary', { a: data.totals.toMark, b: data.dueThisWeek.length })} action={<Link to="/app/homework" className="shrink-0 whitespace-nowrap text-sm font-medium text-brand">{t('common.open')}</Link>}>
       <div className="divide-y divide-surface-line">
         {data.toMark.slice(0, 3).map((h) => (
           <Link key={h.id} to={`/app/homework/${h.id}`} className="flex items-center gap-3 px-5 py-3 transition hover:bg-surface-sunken">
@@ -911,7 +919,7 @@ export function TeacherHomeworkCard() {
               <span className="block truncate text-sm font-medium">{h.title}</span>
               <span className="block truncate text-xs text-ink-soft">{h.className} · {h.subjectName}</span>
             </span>
-            <Badge tone="brand">{h.toMark} to mark</Badge>
+            <Badge tone="brand">{t('hw.nToMark', { n: h.toMark })}</Badge>
           </Link>
         ))}
         {data.dueThisWeek.filter((h) => !data.toMark.slice(0, 3).some((x) => x.id === h.id)).slice(0, 3).map((h) => (

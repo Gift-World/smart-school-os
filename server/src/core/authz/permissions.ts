@@ -57,6 +57,7 @@ export const PERMISSIONS = {
   'admissions.manage': 'Review applications, interviews, offers and enrolment',
   'network.chat': 'EduOS Network: chat with staff at connected schools',
   'boarding.manage': 'Boarding: dormitories, bed allocation, roll call and exeats',
+  'boarding.house': 'House parent / matron: roll call, exeats and sick bay for the houses I am named on or on duty for',
   'inventory.manage': 'Stores: stock, requisitions, suppliers and purchase orders',
   'payroll.manage': 'HR & payroll: contracts, salaries, statutory deductions and payslips',
   'registration.manage': 'Higher education: unit registration, grades, GPA and transcripts',
@@ -115,6 +116,9 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
   { key: 'security', name: 'Security / Gate', dashboard: 'staff', permissions: [...STAFF_BASE, 'gate.operate', 'transport.view'] },
   { key: 'nurse', name: 'School Nurse', dashboard: 'staff', permissions: [...STAFF_BASE, 'health.manage', 'students.view', 'meals.view'] },
   { key: 'librarian', name: 'Librarian', dashboard: 'staff', permissions: [...STAFF_BASE, 'library.manage', 'students.view'] },
+  // House access still comes from being named on a house (or on its duty roster): the permission opens the boarding screens.
+  { key: 'house_parent', name: 'House parent / Matron', dashboard: 'staff', permissions: [...STAFF_BASE, 'boarding.house', 'meals.view'] },
+  { key: 'storekeeper', name: 'Storekeeper', dashboard: 'staff', permissions: [...STAFF_BASE, 'inventory.manage'] },
   { key: 'parent', name: 'Parent / Guardian', dashboard: 'parent', permissions: ['children.view', 'announcements.view', 'calendar.view', 'ai.use'] },
   { key: 'student', name: 'Learner', dashboard: 'student', permissions: ['self.view', 'announcements.view', 'calendar.view', 'ai.use'] },
 ];

@@ -6,6 +6,13 @@ export function setDisplayLocale(l: { locale?: string; timezone?: string; curren
   if (l.currency) display.currency = l.currency;
 }
 
+/** Language of the words (set by LanguageProvider). Kiswahili dates use the sw-KE locale. */
+let lang: 'en' | 'sw' = 'en';
+export function setDisplayLanguage(l: 'en' | 'sw') {
+  lang = l;
+}
+const dateLocale = () => (lang === 'sw' ? 'sw-KE' : display.locale);
+
 /** Today's date (YYYY-MM-DD) in the school's timezone. */
 export const schoolToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: display.timeZone }).format(new Date());
 
@@ -17,10 +24,10 @@ export const fmtMoneyShort = (n: number) =>
     : new Intl.NumberFormat(display.locale, { style: 'currency', currency: display.currency, notation: 'compact', maximumFractionDigits: Math.abs(n) >= 10_000_000 ? 1 : 2 }).format(n);
 
 export const fmtDate = (d: string | Date, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) =>
-  new Intl.DateTimeFormat(display.locale, { timeZone: display.timeZone, ...opts }).format(typeof d === 'string' && d.length === 10 ? new Date(d + 'T12:00:00Z') : new Date(d));
+  new Intl.DateTimeFormat(dateLocale(), { timeZone: display.timeZone, ...opts }).format(typeof d === 'string' && d.length === 10 ? new Date(d + 'T12:00:00Z') : new Date(d));
 
 export const fmtTime = (d: string | null | undefined) =>
-  d ? new Intl.DateTimeFormat(display.locale, { timeZone: display.timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d)) : '—';
+  d ? new Intl.DateTimeFormat(dateLocale(), { timeZone: display.timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d)) : '—';
 
 export const fmtLongDate = (d: string) => fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -38,6 +45,12 @@ export const initials = (name: string) =>
 
 export function timeAgo(iso: string) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (lang === 'sw') {
+    if (s < 60) return 'sasa hivi';
+    if (s < 3600) return `dakika ${Math.floor(s / 60)} zilizopita`;
+    if (s < 86400) return `saa ${Math.floor(s / 3600)} zilizopita`;
+    return `siku ${Math.floor(s / 86400)} zilizopita`;
+  }
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
@@ -46,6 +59,7 @@ export function timeAgo(iso: string) {
 
 export function greeting() {
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: display.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+  if (lang === 'sw') return h < 12 ? 'Habari za asubuhi' : h < 17 ? 'Habari za mchana' : 'Habari za jioni';
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 

@@ -204,7 +204,7 @@ function SettingsTab({ settings, onSaved }: { settings: any; onSaved: () => void
   const save = async () => {
     setBusy(true);
     try {
-      await api.put('/registration/settings', { catWeight: Number(s.catWeight), minCredits: Number(s.minCredits), maxCredits: Number(s.maxCredits), probationBelow: Number(s.probationBelow), gradeScale: s.gradeScale.map((g: any) => ({ ...g, min: Number(g.min), points: Number(g.points) })) });
+      await api.put('/registration/settings', { catWeight: Number(s.catWeight), minCredits: Number(s.minCredits), maxCredits: Number(s.maxCredits), probationBelow: Number(s.probationBelow), supCap: s.supCap === '' || s.supCap == null ? null : Number(s.supCap), gradeScale: s.gradeScale.map((g: any) => ({ ...g, min: Number(g.min), points: Number(g.points) })) });
       toast('Settings saved. Grades recalculated.');
       onSaved();
     } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(false); }
@@ -220,6 +220,7 @@ function SettingsTab({ settings, onSaved }: { settings: any; onSaved: () => void
             <Field label="Minimum credits"><Input type="number" value={s.minCredits} onChange={(e) => setS({ ...s, minCredits: e.target.value })} /></Field>
             <Field label="Maximum credits"><Input type="number" value={s.maxCredits} onChange={(e) => setS({ ...s, maxCredits: e.target.value })} /></Field>
             <Field label="Probation below CGPA" className="col-span-2"><Input type="number" step={0.1} value={s.probationBelow} onChange={(e) => setS({ ...s, probationBelow: e.target.value })} /></Field>
+            <Field label="Supplementary pass capped at" className="col-span-2" hint={`Highest final mark a passed supplementary earns. Leave empty to use the pass mark (${settings.passMark}).`}><Input type="number" min={0} max={100} value={s.supCap ?? ''} placeholder={String(settings.passMark)} onChange={(e) => setS({ ...s, supCap: e.target.value })} /></Field>
           </div>
         </div>
       </Card>
@@ -238,6 +239,150 @@ function SettingsTab({ settings, onSaved }: { settings: any; onSaved: () => void
           <div className="flex justify-end pt-2"><Button onClick={save} loading={busy}>Save and regrade</Button></div>
         </div>
       </Card>
+    </div>
+  );
+}
+
+// ═════════════ Supplementary examinations
+function SupplementariesTab({ list, onChanged }: { list: any[]; onChanged: () => void }) {
+  const { data, error, loading, reload } = useApi<any>('/registration/supplementaries');
+  const [scheduling, setScheduling] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const units = useMemo(() => {
+    const m = new Map<string, { subjectId: string; code: string | null; name: string; students: number; unscheduled: number }>();
+    for (const s of list) {
+      const u = m.get(s.subjectId) ?? { subjectId: s.subjectId, code: s.code, name: s.unit, students: 0, unscheduled: 0 };
+      u.students++;
+      if (!s.sitting) u.unscheduled++;
+      m.set(s.subjectId, u);
+    }
+    return [...m.values()].sort((a, b) => b.unscheduled - a.unscheduled || a.name.localeCompare(b.name));
+  }, [list]);
+  const changed = () => { reload(); onChanged(); };
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (loading || !data) return <Spinner />;
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Card title="Units with students to sit" subtitle={`A pass earns at most ${data.cap} (pass mark ${data.passMark}). Change the cap under Grading & limits.`}>
+        <ul className="divide-y divide-surface-line">
+          {units.map((u) => (
+            <li key={u.subjectId} className="flex items-center gap-3 px-5 py-3">
+              <span className="min-w-0 flex-1"><span className="block font-medium">{unitLabel(u)}</span><span className="caption-4 text-ink-soft">{u.students} {u.students === 1 ? 'student' : 'students'}{u.unscheduled < u.students ? ` · ${u.students - u.unscheduled} already scheduled` : ''}</span></span>
+              {u.unscheduled > 0 ? <Button size="sm" onClick={() => setScheduling(u.subjectId)}><CalendarCheck className="h-4 w-4" /> Schedule</Button> : <Badge tone="ok">Scheduled</Badge>}
+            </li>
+          ))}
+          {!units.length && <li className="p-5 text-sm text-ink-soft">No one needs a supplementary right now.</li>}
+        </ul>
+      </Card>
+      <Card title="Sittings" subtitle="Enter marks after the paper, then publish. A passed supplementary replaces the failed grade on the transcript.">
+        <ul className="divide-y divide-surface-line">
+          {data.sittings.map((s: any) => (
+            <li key={s.id}>
+              <button onClick={() => setOpen(s.id)} className="flex w-full items-center gap-3 px-5 py-3 text-left transition duration-300 ease-out hover:bg-surface-sunken">
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-1.5"><span className="font-medium">{unitLabel(s)}</span>{s.published ? <Badge tone="ok">Results out</Badge> : s.marked ? <Badge tone="brand">{s.marked}/{s.entries} marked</Badge> : null}</span>
+                  <span className="caption-4 block text-ink-soft">{day(s.sitOn)}{s.startsAt ? `, ${s.startsAt}` : ''}{s.venue ? ` · ${s.venue}` : ''} · {s.entries} {s.entries === 1 ? 'student' : 'students'}{s.published ? ` · ${s.passed} passed` : ''}</span>
+                </span>
+                <CaretRight className="h-4 w-4 shrink-0 text-ink-faint" />
+              </button>
+            </li>
+          ))}
+          {!data.sittings.length && <li className="p-5 text-sm text-ink-soft">No supplementary sittings yet.</li>}
+        </ul>
+      </Card>
+      <Modal open={!!scheduling} onClose={() => setScheduling(null)} title={`Schedule a supplementary: ${unitLabel(units.find((u) => u.subjectId === scheduling) ?? { name: 'unit' })}`}>
+        {scheduling && <ScheduleSitting subjectId={scheduling} onDone={(id) => { setScheduling(null); changed(); setOpen(id); }} />}
+      </Modal>
+      <Modal open={!!open} onClose={() => setOpen(null)} title={unitLabel(data.sittings.find((s: any) => s.id === open) ?? { name: 'Supplementary' })} wide>
+        {open && <SittingDetail id={open} onChanged={changed} />}
+      </Modal>
+    </div>
+  );
+}
+
+function ScheduleSitting({ subjectId, onDone }: { subjectId: string; onDone: (id: string) => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ sitOn: '', startsAt: '09:00', venue: '' });
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post<any>('/registration/supplementaries', { subjectId, ...f });
+      toast(`Sitting scheduled. ${r.registered} ${r.registered === 1 ? 'student' : 'students'} entered.`);
+      onDone(r.id);
+    } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Date"><Input type="date" value={f.sitOn} onChange={(e) => setF({ ...f, sitOn: e.target.value })} /></Field>
+        <Field label="Starts at"><Input type="time" value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} /></Field>
+      </div>
+      <Field label="Venue"><Input value={f.venue} onChange={(e) => setF({ ...f, venue: e.target.value })} placeholder="e.g. Exam Hall B" /></Field>
+      <p className="caption-4 text-ink-soft">Everyone on the supplementary list for this unit is entered, unless already waiting for another sitting.</p>
+      <div className="flex justify-end"><Button onClick={save} loading={busy} disabled={!f.sitOn}>Schedule and enter students</Button></div>
+    </div>
+  );
+}
+
+function SittingDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
+  const toast = useToast();
+  const { data, error, loading, reload } = useApi<any>(`/registration/supplementaries/${id}`);
+  const [marks, setMarks] = useState<Record<string, { mark: string; absent: boolean }>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    if (data) setMarks(Object.fromEntries(data.entries.map((e: any) => [e.id, { mark: e.mark ?? '', absent: e.absent }])));
+  }, [data]);
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (loading || !data) return <Spinner />;
+  const { sitting: s, entries, passMark, cap, scale } = data;
+  const run = async (key: string, fn: () => Promise<unknown>, msg: string) => {
+    setBusy(key);
+    try { await fn(); toast(msg); reload(); onChanged(); } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(null); }
+  };
+  const preview = (raw: string) => {
+    if (raw === '') return null;
+    const m = Number(raw);
+    const final = m >= passMark ? Math.min(m, cap) : m;
+    const g = [...scale].sort((a: any, b: any) => b.min - a.min).find((x: any) => final >= x.min);
+    return { final, g };
+  };
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-2xl bg-surface-sunken p-3"><p className="caption-5 text-ink-faint">Date</p><p className="font-semibold">{day(s.sitOn)}{s.startsAt ? `, ${s.startsAt}` : ''}</p></div>
+        <div className="rounded-2xl bg-surface-sunken p-3"><p className="caption-5 text-ink-faint">Venue</p><p className="font-semibold">{s.venue ?? '—'}</p></div>
+        <div className="rounded-2xl bg-surface-sunken p-3"><p className="caption-5 text-ink-faint">Students</p><p className="money text-xl font-semibold">{s.entries}</p></div>
+        <div className="rounded-2xl bg-surface-sunken p-3"><p className="caption-5 text-ink-faint">Pass mark · cap</p><p className="money text-xl font-semibold">{passMark} · {cap}</p></div>
+      </div>
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="title-4 font-semibold">Supplementary marks (out of 100)</p>
+          <div className="flex flex-wrap gap-2">
+            {!s.published && <Button size="sm" variant="secondary" loading={busy === 'reg'} onClick={() => run('reg', () => api.post(`/registration/supplementaries/${id}/register`, {}), 'Newly listed students entered')}><ArrowsClockwise className="h-4 w-4" /> Add newly listed</Button>}
+            <Button size="sm" loading={busy === 'save'} onClick={() => run('save', () => api.put(`/registration/supplementaries/${id}/marks`, { marks: entries.map((e: any) => ({ entryId: e.id, mark: marks[e.id]?.absent || marks[e.id]?.mark === '' ? null : Number(marks[e.id]?.mark), absent: !!marks[e.id]?.absent })) }), 'Marks saved and graded')}>Save marks</Button>
+          </div>
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-surface-line">
+          <div className="grid grid-cols-[1fr_72px_64px_56px] gap-2 bg-surface-sunken px-3 py-2 text-xs font-semibold text-ink-soft"><span>Student · first attempt</span><span>Mark</span><span>Absent</span><span className="text-right">Grade</span></div>
+          <ul className="divide-y divide-surface-line">
+            {entries.map((e: any) => {
+              const m = marks[e.id] ?? { mark: '', absent: false };
+              const p = m.absent ? null : preview(String(m.mark));
+              return (
+                <li key={e.id} className="grid grid-cols-[1fr_72px_64px_56px] items-center gap-2 px-3 py-2">
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{e.name}</span><span className="caption-5 money text-ink-faint">{e.originalGrade} ({e.originalFinal}) · {e.originalPeriod}{p && p.final !== Number(m.mark) ? ` · counts as ${p.final}` : ''}</span></span>
+                  <Input aria-label={`Supplementary mark for ${e.name}`} type="number" min={0} max={100} inputMode="decimal" className="px-2" disabled={m.absent} value={m.absent ? '' : m.mark} onChange={(x) => setMarks({ ...marks, [e.id]: { ...m, mark: x.target.value } })} />
+                  <input type="checkbox" className="h-5 w-5 justify-self-center accent-[rgb(var(--brand))]" checked={m.absent} onChange={(x) => setMarks({ ...marks, [e.id]: { ...m, absent: x.target.checked } })} aria-label={`${e.name} was absent`} />
+                  <span className="text-right">{m.absent ? <span className="caption-5 text-ink-faint">Absent</span> : <GradeChip grade={p?.g?.letter ?? null} pass={p?.g?.pass} />}</span>
+                </li>
+              );
+            })}
+            {!entries.length && <li className="p-4 text-sm text-ink-soft">No students entered.</li>}
+          </ul>
+        </div>
+      </div>
+      <Toggle checked={s.published} onChange={(v) => run('pub', () => api.post(`/registration/supplementaries/${id}/publish`, { published: v }), v ? 'Supplementary results published' : 'Results withdrawn')} label="Publish results" description="Passes replace the failed grade on the transcript (marked as supplementary) and count towards GPA. A fail keeps the student on the list." />
     </div>
   );
 }
@@ -286,7 +431,7 @@ export function RegistrationPage() {
         <Stat label="On probation" value={data.probation.length} tone={data.probation.length ? 'bad' : undefined} sub={`${data.supplementary.length} supplementary`} />
       </div>
 
-      <Tabs value={tab} onChange={(v) => set('tab', v)} items={[['units', `Offered ${t.subjects}`], ['students', t.Learners], ['standing', 'Standing', data.probation.length], ['settings', 'Grading & limits']]} />
+      <Tabs value={tab} onChange={(v) => set('tab', v)} items={[['units', `Offered ${t.subjects}`], ['students', t.Learners], ['standing', 'Standing', data.probation.length], ['sups', 'Supplementaries', data.supplementary.filter((x: any) => !x.sitting).length], ['settings', 'Grading & limits']]} />
 
       {tab === 'units' && (
         <div className="space-y-5">
@@ -357,7 +502,7 @@ export function RegistrationPage() {
             <ul className="divide-y divide-surface-line">
               {data.supplementary.map((s: any, i: number) => (
                 <li key={i} className="flex items-center gap-3 px-5 py-3">
-                  <span className="min-w-0 flex-1"><span className="block font-medium">{s.name}</span><span className="caption-4 text-ink-soft">{s.code} {s.unit} · {s.period}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block font-medium">{s.name}</span><span className="caption-4 text-ink-soft">{s.code} {s.unit} · {s.period}{s.sitting ? ` · sits ${day(s.sitting.sitOn)}${s.sitting.venue ? `, ${s.sitting.venue}` : ''}` : ''}</span></span>
                   <span className="shrink-0 text-right"><GradeChip grade={s.grade} pass={false} /><span className="caption-5 money block text-ink-faint">{s.final}</span></span>
                 </li>
               ))}
@@ -367,6 +512,7 @@ export function RegistrationPage() {
         </div>
       )}
 
+      {tab === 'sups' && <SupplementariesTab list={data.supplementary} onChanged={reload} />}
       {tab === 'settings' && <SettingsTab settings={settings} onSaved={reload} />}
 
       <Modal open={!!open} onClose={() => setOpen(null)} title={unitLabel(data.offerings.find((o: any) => o.id === open) ?? { name: 'Unit' })} wide>{open && <OfferingDetail id={open} onChanged={reload} />}</Modal>
@@ -422,7 +568,7 @@ export function MyUnitsPage() {
       </div>
 
       {data.failed.length > 0 && (
-        <div className="mb-5"><Alert tone="warn" title={`${data.failed.length} ${data.failed.length === 1 ? 'unit needs' : 'units need'} a supplementary exam or retake`}>{data.failed.map((f: any) => `${f.code ?? ''} ${f.name} (${f.grade})`).join(', ')}. The Registry will publish supplementary dates.</Alert></div>
+        <div className="mb-5"><Alert tone="warn" title={`${data.failed.length} ${data.failed.length === 1 ? 'unit needs' : 'units need'} a supplementary exam or retake`}>{data.failed.map((f: any) => `${f.code ?? ''} ${f.name} (${f.grade})${f.sitting ? `: supplementary on ${day(f.sitting.sitOn)}${f.sitting.startsAt ? ` at ${f.sitting.startsAt}` : ''}${f.sitting.venue ? `, ${f.sitting.venue}` : ''}` : ''}`).join('; ')}.{data.failed.some((f: any) => !f.sitting) ? ' The Registry will publish the remaining supplementary dates.' : ''}</Alert></div>
       )}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
@@ -568,7 +714,7 @@ export function TranscriptPage() {
                 {p.units.map((u: any, i: number) => (
                   <tr key={i} className="border-t border-surface-line">
                     <td className="py-1.5 pr-2 align-top text-xs font-medium sm:text-sm">{u.code ?? '—'}</td>
-                    <td className="py-1.5 pr-2 align-top">{u.name}</td>
+                    <td className="py-1.5 pr-2 align-top">{u.name}{u.supplementary && <span className="caption-5 ml-1 text-ink-soft">(passed at supplementary)</span>}</td>
                     <td className="money py-1.5 text-right align-top">{u.credits}</td>
                     <td className="money hidden py-1.5 text-right align-top sm:table-cell">{u.final}</td>
                     <td className={clsx('money py-1.5 text-right align-top font-semibold', u.pass === false && 'text-bad')}>{u.grade}</td>
@@ -585,7 +731,7 @@ export function TranscriptPage() {
               <div><p className="caption-5 text-ink-faint">Credits earned</p><p className="money text-3xl font-semibold">{tr.creditsEarned}</p></div>
             </div>
             <p><span className="caption-5 text-ink-faint">Academic standing: </span><Badge tone={STANDING_TONE[tr.standing]}>{tr.standingLabel}</Badge></p>
-            <p className="caption-5 text-ink-soft">Grading: {tr.scale.map((g: any) => `${g.letter} ${g.min}+ (${g.points})`).join(', ')}. Final mark = CAT {tr.weights.cat}% + examination {tr.weights.exam}%. GPA is weighted by credit hours.</p>
+            <p className="caption-5 text-ink-soft">Grading: {tr.scale.map((g: any) => `${g.letter} ${g.min}+ (${g.points})`).join(', ')}. Final mark = CAT {tr.weights.cat}% + examination {tr.weights.exam}%. GPA is weighted by credit hours.{tr.periods.some((p: any) => p.units.some((u: any) => u.supplementary)) ? ' Units passed at a supplementary examination carry the capped mark.' : ''}</p>
             <div className="flex flex-wrap gap-8 pt-6">
               <div className="w-40 border-t border-ink/40 pt-1"><p className="caption-5 text-ink-soft">Academic Registrar</p></div>
               <div className="w-28 border-t border-ink/40 pt-1"><p className="caption-5 text-ink-soft">Date: {day(tr.issuedOn)}</p></div>

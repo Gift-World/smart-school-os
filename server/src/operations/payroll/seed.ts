@@ -1,6 +1,6 @@
 import type { DemoSeed } from '../../core/db/seed-context.js';
 import type { Tx } from '../../core/db/client.js';
-import { DEFAULT_RATES } from './statutory.js';
+import { DEFAULT_RATES, NSSF_YEAR4 } from './statutory.js';
 import { computeRun, periodEnd, periodLabel } from './service.js';
 import { DEFAULT_DOCUMENTS } from './routes.js';
 
@@ -63,8 +63,9 @@ export const seedPayroll: DemoSeed = async (tx: Tx, ctx) => {
   const periods = [3, 2, 1].map((n) => monthsBefore(current, n));
   const [y] = ctx.today.split('-').map(Number);
 
-  await tx.query(`insert into payroll_rates (institution_id, effective_from, rates, note, created_by) values ($1,$2,$3,$4,$5)`, [
-    I, '2025-02-01', JSON.stringify(DEFAULT_RATES), 'EduOS defaults as understood at build time (NSSF year 4, SHIF 2.75%, housing levy 1.5%). Verify before each run.', ctx.users.bursar,
+  await tx.query(`insert into payroll_rates (institution_id, effective_from, rates, note, created_by) values ($1,$2,$3,$4,$5), ($1,$6,$7,$8,$5)`, [
+    I, '2025-02-01', JSON.stringify({ ...DEFAULT_RATES, nssf: NSSF_YEAR4 }), 'NSSF year 4 (8,000 / 72,000), SHIF 2.75%, housing levy 1.5%.', ctx.users.bursar,
+    '2026-02-01', JSON.stringify(DEFAULT_RATES), 'NSSF year 5 from February 2026: lower limit 9,000, upper 108,000. Verify before each run.',
   ]);
 
   let n = 0;

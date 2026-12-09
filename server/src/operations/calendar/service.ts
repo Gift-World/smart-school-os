@@ -202,7 +202,8 @@ export async function buildCalendar(auth: TenantAuth, sub: Subject, from: string
         ? all(
             `select i.id, i.description as name, i.due_date::text as date, i.amount::float8 as amount, ${learnerName} as child,
                (coalesce((select sum(amount) from invoices x where x.student_id = st.id and x.status = 'open'), 0)
-                 - coalesce((select sum(amount) from payments p where p.student_id = st.id and p.status = 'confirmed'), 0))::float8 as balance
+                 - coalesce((select sum(amount) from payments p where p.student_id = st.id and p.status = 'confirmed'), 0)
+                 + coalesce((select sum(amount) from finance_refunds r where r.student_id = st.id), 0))::float8 as balance
              from invoices i join students st on st.id = i.student_id
              where i.status = 'open' and i.due_date between $1 and $2 and i.student_id = any($3::uuid[]) order by i.due_date`,
             [from, to, sub.children.map((c) => c.id)],

@@ -27,10 +27,11 @@ export function StaffPage() {
       <PageHeader
         title="Staff"
         description="Teaching and support staff, their accounts and teaching allocations."
-        actions={can('staff.manage') && (
+        actions={(can('staff.manage') || can('users.invite')) && (
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => setImporting(true)}>Import from spreadsheet</Button>
-            <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Add staff</Button>
+            {can('users.invite') && <PendingInvitesButton onSent={reload} />}
+            {can('staff.manage') && <Button variant="secondary" onClick={() => setImporting(true)}>Import from spreadsheet</Button>}
+            {can('staff.manage') && <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Add staff</Button>}
           </div>
         )}
       />
@@ -86,6 +87,61 @@ export function StaffPage() {
 
 type InviteResult = { name: string; url: string | null; emailed?: boolean; email?: string };
 
+/** Re-sends every invitation still waiting (staff and parents) with a fresh link, at most 200 per click. */
+function PendingInvitesButton({ onSent }: { onSent: () => void }) {
+  const toast = useToast();
+  const { data, reload } = useApi<{ total: number; staff: number; guardians: number; maxPerCall: number }>('/invitations/pending');
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<any>(null);
+  if (!data?.total && !result) return null;
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post<any>('/invitations/resend-pending', { scope: 'all' });
+      setResult(r);
+      reload();
+      onSent();
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const close = () => { setOpen(false); setResult(null); };
+  const batch = data ? Math.min(data.total, data.maxPerCall) : 0;
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)}><Mail className="h-4 w-4" /> Send pending invitations ({data?.total ?? 0})</Button>
+      <Modal open={open} onClose={close} title="Send pending invitations">
+        {result ? (
+          <div className="space-y-3">
+            <Alert tone={result.failed ? 'warn' : 'ok'} title={`${result.sent + result.simulated} of ${result.renewed} sent`}>
+              {result.staff} staff and {result.guardians} parents got a fresh link (the old links no longer work).
+              {result.simulated ? ` ${result.simulated} were not emailed because email is not set up on this server; share their links from each profile instead.` : ''}
+              {result.failed ? ` ${result.failed} could not be emailed: ${result.failedTo.map((f: any) => f.email).join(', ')}.` : ''}
+            </Alert>
+            {result.remaining > 0 && <p className="text-sm text-ink-soft">{result.remaining} more still waiting. Send the next batch later or tomorrow: Gmail allows about 500 emails a day.</p>}
+            <div className="flex justify-end gap-2">
+              {result.remaining > 0 && <Button variant="secondary" loading={busy} onClick={send}>Send next {Math.min(result.remaining, data?.maxPerCall ?? 200)}</Button>}
+              <Button onClick={close}>Done</Button>
+            </div>
+          </div>
+        ) : data ? (
+          <div className="space-y-4">
+            <p className="text-sm">{data.staff} staff and {data.guardians} parents have not accepted their invitation yet. Each gets a new email with a fresh link that works for 14 days; earlier links stop working.</p>
+            {data.total > data.maxPerCall && <Alert tone="warn">This sends the first {data.maxPerCall} now. Gmail allows about 500 emails a day, so send the rest later.</Alert>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={close}>Cancel</Button>
+              <Button loading={busy} onClick={send}><Mail className="h-4 w-4" /> Send {batch} {batch === 1 ? 'invitation' : 'invitations'}</Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+    </>
+  );
+}
+
 /** Staff roles the inviter chooses from. Each decides the dashboard and what the person can do. */
 const STAFF_ROLES: { key: string; name: string; what: string; leadership?: boolean }[] = [
   { key: 'teacher', name: 'Teacher', what: 'Registers, marks, homework and their classes' },
@@ -99,6 +155,8 @@ const STAFF_ROLES: { key: string; name: string; what: string; leadership?: boole
   { key: 'security', name: 'Security / Gate', what: 'Gate log, visitors and pick-up checks' },
   { key: 'nurse', name: 'School nurse', what: 'Sick bay visits and medical alerts' },
   { key: 'librarian', name: 'Librarian', what: 'Books, loans and returns' },
+  { key: 'house_parent', name: 'House parent / Matron', what: 'Roll call, exeats and sick bay for their boarding house' },
+  { key: 'storekeeper', name: 'Storekeeper', what: 'Stock, issues, requisitions and deliveries' },
 ];
 
 /** Guess a sensible role from a job title, so "School Bus Driver" defaults to the driver role. */
@@ -107,6 +165,8 @@ function roleFromTitle(title: string | null | undefined): string {
   if (/driver|transport/.test(t)) return 'driver';
   if (/cook|chef|catering|kitchen/.test(t)) return 'cook';
   if (/security|guard|gate|watchman/.test(t)) return 'security';
+  if (/matron|house ?(parent|mother|father|master|mistress)|\bdean\b|boarding/.test(t)) return 'house_parent';
+  if (/\bstores?\b|store ?keeper|storeman/.test(t)) return 'storekeeper';
   if (/nurse|clinic|health/.test(t)) return 'nurse';
   if (/librar/.test(t)) return 'librarian';
   if (/bursar|account|finance|cashier/.test(t)) return 'finance';

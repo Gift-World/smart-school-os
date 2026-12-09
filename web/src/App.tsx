@@ -2,7 +2,8 @@ import { Navigate, Outlet, Route, Routes, useLocation, Link } from 'react-router
 import { useAuth } from './lib/auth';
 import { AppShell, PortalShell } from './components/AppShell';
 import { Spinner, EmptyState, Button, Logo } from './components/ui';
-import { Landing, Login, Register, AcceptInvite, ClockPage, LegalPage } from './pages/public';
+import { Landing, Login, Register, AcceptInvite, ClockPage } from './pages/public';
+import { LegalPage } from './pages/legal';
 import { lazy, Suspense } from 'react';
 
 // Route-level code splitting: the landing page and sign-in load without the workspace.

@@ -32,7 +32,7 @@ export async function computeRun(tx: Tx, institutionId: string, runId: string, p
   const { rates, effectiveFrom } = await ratesOn(tx, periodEnd(period), institutionId);
   const people = (
     await tx.query<any>(
-      `select s.id, s.full_name, s.staff_no, s.job_title, p.basic_salary::float8 as basic, p.pay_method, p.bank_name, p.account_last4, p.kra_pin, p.nssf_no, p.sha_no
+      `select s.id, s.full_name, s.staff_no, s.job_title, p.basic_salary::float8 as basic, p.pay_method, p.bank_name, p.bank_branch, p.account_last4, p.kra_pin, p.nssf_no, p.sha_no
        from payroll_profiles p join staff s on s.id = p.staff_id
        where p.institution_id = $1 and p.on_payroll and p.basic_salary > 0 and s.status <> 'exited' order by s.full_name`,
       [institutionId],
@@ -55,11 +55,11 @@ export async function computeRun(tx: Tx, institutionId: string, runId: string, p
     await tx.query(
       `insert into payslips (institution_id, run_id, staff_id, staff_name, staff_no, job_title, kra_pin, nssf_no, sha_no, pay_method, bank_name, account_last4,
          basic, allowances, gross, nssf, shif, housing_levy, taxable, tax_before_relief, personal_relief, paye, other_deductions, total_deductions, net,
-         employer_nssf, employer_housing_levy, nita, warnings)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`,
+         employer_nssf, employer_housing_levy, nita, warnings, bank_branch)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)`,
       [institutionId, runId, p.id, p.full_name, p.staff_no, p.job_title, p.kra_pin, p.nssf_no, p.sha_no, p.pay_method, p.bank_name, p.account_last4,
        r.basic, JSON.stringify(r.allowances), r.gross, r.nssf, r.shif, r.housingLevy, r.taxable, r.taxBeforeRelief, r.personalRelief, r.paye,
-       JSON.stringify(r.otherDeductions), r.totalDeductions, r.net, r.employer.nssf, r.employer.housingLevy, r.employer.nita, JSON.stringify(r.warnings)],
+       JSON.stringify(r.otherDeductions), r.totalDeductions, r.net, r.employer.nssf, r.employer.housingLevy, r.employer.nita, JSON.stringify(r.warnings), p.bank_name ? p.bank_branch : null],
     );
     t.gross += r.gross; t.paye += r.paye; t.nssf += r.nssf; t.shif += r.shif; t.hl += r.housingLevy;
     t.other += r.otherDeductions.reduce((s, d) => s + d.amount, 0); t.net += r.net; t.employer += r.employer.total; t.cost += r.cost;
@@ -78,7 +78,7 @@ export const runCols = `r.id, r.period, r.status, r.rates_effective_from::text a
 export const runFrom = `from payroll_runs r left join users pu on pu.id = r.prepared_by left join users su on su.id = r.submitted_by left join users au on au.id = r.approved_by`;
 
 export const slipCols = `p.id, p.run_id as "runId", p.staff_id as "staffId", p.staff_name as "staffName", p.staff_no as "staffNo", p.job_title as "jobTitle", p.kra_pin as "kraPin",
-  p.nssf_no as "nssfNo", p.sha_no as "shaNo", p.pay_method as "payMethod", p.bank_name as "bankName", p.account_last4 as "accountLast4", p.basic::float8 as basic, p.allowances,
+  p.nssf_no as "nssfNo", p.sha_no as "shaNo", p.pay_method as "payMethod", p.bank_name as "bankName", p.bank_branch as "bankBranch", p.account_last4 as "accountLast4", p.basic::float8 as basic, p.allowances,
   p.gross::float8 as gross, p.nssf::float8 as nssf, p.shif::float8 as shif, p.housing_levy::float8 as "housingLevy", p.taxable::float8 as taxable,
   p.tax_before_relief::float8 as "taxBeforeRelief", p.personal_relief::float8 as "personalRelief", p.paye::float8 as paye, p.other_deductions as "otherDeductions",
   p.total_deductions::float8 as "totalDeductions", p.net::float8 as net, p.employer_nssf::float8 as "employerNssf", p.employer_housing_levy::float8 as "employerHousingLevy",

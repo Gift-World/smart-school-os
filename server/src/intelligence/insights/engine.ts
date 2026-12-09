@@ -307,7 +307,9 @@ export async function computeInsights(run: TenantRunner, date = localDate()): Pr
       const overdue = (
         await tx.query<{ learners: number; amount: number }>(
           `with owed as (
-             select i.student_id, sum(i.amount) - coalesce((select sum(p.amount) from payments p where p.student_id = i.student_id and p.status = 'confirmed'), 0) as balance,
+             -- Balance as on the statement (ledger.ts): open invoices − confirmed payments + refunds paid out.
+             select i.student_id, sum(i.amount) - coalesce((select sum(p.amount) from payments p where p.student_id = i.student_id and p.status = 'confirmed'), 0)
+               + coalesce((select sum(r.amount) from finance_refunds r where r.student_id = i.student_id), 0) as balance,
                min(i.due_date) as due
              from invoices i where i.status = 'open' group by i.student_id)
            select count(*)::int as learners, coalesce(sum(balance), 0)::float8 as amount

@@ -6,6 +6,7 @@ import { useAuth, type Dashboard } from '../lib/auth';
 import { Avatar, Badge, Button, Select } from './ui';
 import { ChevronDown, ShieldCheck, ArrowRight, Check, Eye } from './icons';
 import { TYPE_NAME, TYPE_ORDER, type InstitutionType } from '../lib/terms';
+import { useT, type Key } from '../lib/i18n';
 
 /**
  * Demo "explore as anyone" switcher. Only rendered when the API reports demoMode
@@ -117,6 +118,7 @@ export function DemoPicker() {
     }
   };
 
+  const t = useT();
   if (error) return <p className="caption-5 text-bad">Couldn’t load demo accounts: {error.message}</p>;
   if (!data) return <div className="h-40 animate-pulse rounded-2xl bg-surface-sunken" />;
 
@@ -128,19 +130,19 @@ export function DemoPicker() {
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block sm:col-span-2">
-          <span className="label">Institution type</span>
+          <span className="label">{t('demo.instType')}</span>
           <TypeSelect data={data} value={type} onChange={pickType} />
         </label>
         <label className="block">
-          <span className="label">School</span>
+          <span className="label">{t('demo.school')}</span>
           <Select value={instId} onChange={(e) => setInstId(e.target.value)}>
             {schoolsOfType(data, type).map((i) => (
-              <option key={i.id} value={i.id}>{i.name} ({i.people.length} {i.people.length === 1 ? 'person' : 'people'})</option>
+              <option key={i.id} value={i.id}>{i.name} ({t('demo.people', { count: i.people.length })})</option>
             ))}
           </Select>
         </label>
         <label className="block">
-          <span className="label">Person</span>
+          <span className="label">{t('demo.person')}</span>
           <Select value={key} onChange={(e) => setKey(e.target.value)}>
             {inst?.people.map((p) => (
               <option key={p.userId + p.roleId} value={`${p.userId}|${p.roleId}`}>{personLabel(p)}</option>
@@ -150,12 +152,12 @@ export function DemoPicker() {
       </div>
       {err && <p className="caption-4 text-bad">{err}</p>}
       <Button size="lg" className="w-full" disabled={!selected} loading={busy === 'main'} onClick={() => selected && go('main', { userId: selected.userId, institutionId: instId, roleId: selected.roleId })}>
-        Enter as {selected?.fullName.split(' ')[0] ?? '…'} <ArrowRight className="h-4 w-4" />
+        {t('demo.enterAs', { name: selected?.fullName.split(' ')[0] ?? '…' })} <ArrowRight className="h-4 w-4" />
       </Button>
 
       {quick.length > 1 && (
         <div>
-          <p className="eyebrow mb-2 text-ink-faint">Or jump straight to a dashboard</p>
+          <p className="eyebrow mb-2 text-ink-faint">{t('demo.jump')}</p>
           <div className="grid gap-2">
             {quick.map((p) => (
               <button
@@ -166,7 +168,7 @@ export function DemoPicker() {
                 <Avatar name={p.fullName} size={36} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2"><span className="truncate text-sm font-semibold">{p.roleName}</span></span>
-                  <span className="block truncate text-xs text-ink-soft">{ROLE_HINT[p.roleKey] ?? p.fullName}</span>
+                  <span className="block truncate text-xs text-ink-soft">{ROLE_HINT[p.roleKey] ? t(`demo.hint.${p.roleKey}` as Key) : p.fullName}</span>
                 </span>
                 {busy === p.roleKey ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" /> : <ArrowRight className="h-4 w-4 text-ink-faint transition group-hover:translate-x-0.5 group-hover:text-brand" />}
               </button>

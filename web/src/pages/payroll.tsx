@@ -361,6 +361,7 @@ function RunDetail({ id, back }: { id: string; back: () => void }) {
           {run.status === 'approved' && <Button onClick={() => act('mark-paid', 'Marked as paid')} loading={busy === 'mark-paid'}><CheckCircle className="h-4 w-4" /> Mark as paid</Button>}
           {run.status !== 'draft' && <>
             <a href={`/api/payroll/runs/${id}/payment-schedule.csv`}><Button variant="secondary"><DownloadSimple className="h-4 w-4" /> Payment schedule</Button></a>
+            <a href={`/api/payroll/runs/${id}/bank-transfers.csv`} title="Staff paid by bank, with bank, branch, masked account and net pay. Enter full account numbers in your bank's portal."><Button variant="secondary"><DownloadSimple className="h-4 w-4" /> Bank transfer list</Button></a>
             <a href={`/api/payroll/runs/${id}/statutory.csv`}><Button variant="secondary"><FileText className="h-4 w-4" /> Statutory returns</Button></a>
           </>}
         </div>
@@ -414,7 +415,7 @@ function StaffEditor({ s, onClose, onSaved }: { s: any; onClose: () => void; onS
   const toast = useToast();
   const [f, setF] = useState(() => ({
     onPayroll: s.onPayroll ?? s.contractType !== 'tsc', contractType: s.contractType ?? (s.tscNo ? 'tsc' : s.employmentType === 'bom' ? 'bom' : s.employmentType === 'contract' ? 'contract' : 'permanent'),
-    basic: s.basic ?? 0, payMethod: s.payMethod ?? 'bank', bankName: s.bankName ?? '', account: '', kraPin: s.kraPin ?? '', nssfNo: s.nssfNo ?? '', shaNo: s.shaNo ?? '',
+    basic: s.basic ?? 0, payMethod: s.payMethod ?? 'bank', bankName: s.bankName ?? '', bankBranch: s.bankBranch ?? '', account: '', kraPin: s.kraPin ?? '', nssfNo: s.nssfNo ?? '', shaNo: s.shaNo ?? '',
     contractStart: s.contractStart ?? '', contractEnd: s.contractEnd ?? '', probationEnd: s.probationEnd ?? '',
     nextOfKinName: s.nextOfKinName ?? '', nextOfKinPhone: s.nextOfKinPhone ?? '', nextOfKinRelationship: s.nextOfKinRelationship ?? '',
     documents: (s.documents ?? []) as { label: string; url: string | null; done: boolean }[],
@@ -498,6 +499,7 @@ function StaffEditor({ s, onClose, onSaved }: { s: any; onClose: () => void; onS
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Pay by"><Select value={f.payMethod} onChange={(e) => set('payMethod', e.target.value)}>{Object.entries(METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           {f.payMethod === 'bank' && <Field label="Bank"><Input value={f.bankName} onChange={(e) => set('bankName', e.target.value)} placeholder="e.g. KCB Bank" /></Field>}
+          {f.payMethod === 'bank' && <Field label="Branch"><Input value={f.bankBranch} onChange={(e) => set('bankBranch', e.target.value)} placeholder="e.g. Moi Avenue" /></Field>}
           {(f.payMethod === 'bank' || f.payMethod === 'mpesa') && (
             <Field label={f.payMethod === 'bank' ? 'Account number' : 'M-Pesa number'} hint={s.accountLast4 ? `On file: ····${s.accountLast4}. Only the last 4 digits are kept.` : 'Only the last 4 digits are kept.'} error={fieldError(err, 'account')}>
               <Input value={f.account} inputMode="numeric" autoComplete="off" onChange={(e) => set('account', e.target.value)} placeholder={s.accountLast4 ? 'Enter to replace' : ''} />

@@ -93,7 +93,7 @@ payrollRoutes.get('/payroll/staff', async (c) => {
         await tx.query<any>(
           `select s.id, s.full_name as name, s.staff_no as "staffNo", s.job_title as "jobTitle", s.employment_type as "employmentType", s.tsc_no as "tscNo",
              s.phone, s.is_teaching as "isTeaching", p.id as "profileId", p.on_payroll as "onPayroll", p.contract_type as "contractType", p.basic_salary::float8 as basic,
-             p.pay_method as "payMethod", p.bank_name as "bankName", p.account_last4 as "accountLast4", p.kra_pin as "kraPin", p.nssf_no as "nssfNo", p.sha_no as "shaNo",
+             p.pay_method as "payMethod", p.bank_name as "bankName", p.bank_branch as "bankBranch", p.account_last4 as "accountLast4", p.kra_pin as "kraPin", p.nssf_no as "nssfNo", p.sha_no as "shaNo",
              p.contract_start::text as "contractStart", p.contract_end::text as "contractEnd", p.probation_end::text as "probationEnd",
              p.next_of_kin_name as "nextOfKinName", p.next_of_kin_phone as "nextOfKinPhone", p.next_of_kin_relationship as "nextOfKinRelationship", p.documents
            from staff s left join payroll_profiles p on p.staff_id = s.id where s.status <> 'exited' order by s.full_name`,
@@ -116,6 +116,7 @@ const profileSchema = z.object({
   basic: zMoney,
   payMethod: z.enum(['bank', 'mpesa', 'cash', 'cheque']),
   bankName: z.string().trim().max(80).nullish(),
+  bankBranch: z.string().trim().max(80).nullish(),
   // Only the last four digits are ever stored; anything longer is cut down here.
   account: z.string().trim().max(40).nullish(),
   kraPin: z.string().trim().toUpperCase().regex(/^[A-Z]\d{9}[A-Z]$/, 'A KRA PIN looks like A012345678B').nullish().or(z.literal('')),
@@ -146,17 +147,17 @@ payrollRoutes.put('/payroll/staff/:staffId', async (c) => {
     const nul = (v: string | null | undefined) => (v ? v : null);
     await tx.query(
       `insert into payroll_profiles (institution_id, staff_id, on_payroll, contract_type, basic_salary, pay_method, bank_name, account_last4, kra_pin, nssf_no, sha_no,
-         contract_start, contract_end, probation_end, next_of_kin_name, next_of_kin_phone, next_of_kin_relationship, documents, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,coalesce($18::jsonb, $19::jsonb), now())
+         contract_start, contract_end, probation_end, next_of_kin_name, next_of_kin_phone, next_of_kin_relationship, documents, updated_at, bank_branch)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,coalesce($18::jsonb, $19::jsonb), now(), $20)
        on conflict (institution_id, staff_id) do update set on_payroll = excluded.on_payroll, contract_type = excluded.contract_type, basic_salary = excluded.basic_salary,
          pay_method = excluded.pay_method, bank_name = excluded.bank_name, account_last4 = excluded.account_last4, kra_pin = excluded.kra_pin, nssf_no = excluded.nssf_no,
          sha_no = excluded.sha_no, contract_start = excluded.contract_start, contract_end = excluded.contract_end, probation_end = excluded.probation_end,
          next_of_kin_name = excluded.next_of_kin_name, next_of_kin_phone = excluded.next_of_kin_phone, next_of_kin_relationship = excluded.next_of_kin_relationship,
-         documents = coalesce($18::jsonb, payroll_profiles.documents), updated_at = now()`,
+         documents = coalesce($18::jsonb, payroll_profiles.documents), updated_at = now(), bank_branch = excluded.bank_branch`,
       [auth.institutionId, staffId, input.onPayroll && input.contractType !== 'tsc', input.contractType, input.basic, input.payMethod, nul(input.bankName), last4, nul(input.kraPin),
        nul(input.nssfNo), nul(input.shaNo), nul(input.contractStart), nul(input.contractEnd), nul(input.probationEnd), nul(input.nextOfKinName), nul(input.nextOfKinPhone),
        nul(input.nextOfKinRelationship), input.documents ? JSON.stringify(input.documents.map((d) => ({ ...d, url: d.url || null }))) : null,
-       JSON.stringify(DEFAULT_DOCUMENTS.map((label) => ({ label, url: null, done: false })))],
+       JSON.stringify(DEFAULT_DOCUMENTS.map((label) => ({ label, url: null, done: false }))), input.payMethod === 'bank' ? nul(input.bankBranch) : null],
     );
     if (input.items) {
       await tx.query(`delete from payroll_items where staff_id = $1`, [staffId]);
@@ -341,6 +342,50 @@ payrollRoutes.get('/payroll/runs/:id/payment-schedule.csv', async (c) => {
   for (const s of slips) rows.push([s.staffNo, s.staffName, s.payMethod === 'mpesa' ? 'M-Pesa' : s.payMethod, s.bankName, s.accountLast4 ? `****${s.accountLast4}` : null, s.net.toFixed(2), `SAL ${run.period}`]);
   rows.push([], ['Total', '', '', '', '', slips.reduce((t, s) => t + s.net, 0).toFixed(2), '']);
   return csvResponse(c, `payment-schedule-${run.period}.csv`, csv(rows));
+});
+
+/**
+ * Bank transfer list: everyone paid by bank, grouped by bank, with branch, masked account and net pay.
+ * EduOS keeps only the last 4 digits of an account, so the bursar keys (or uploads) the full
+ * numbers in the bank's own portal and uses this list to check every line and the total.
+ */
+payrollRoutes.get('/payroll/runs/:id/bank-transfers.csv', async (c) => {
+  const auth = manager(c);
+  const runId = id(c);
+  const { run, slips, school } = await tenant(auth, async (tx) => ({
+    run: await loadRun(tx, runId),
+    slips: (await tx.query<any>(`select ${slipCols} from payslips p where p.run_id = $1 and p.pay_method = 'bank' order by coalesce(p.bank_name, 'zzz'), p.bank_branch nulls last, p.staff_name`, [runId])).rows,
+    school: (await tx.query<{ name: string }>(`select name from institutions where id = $1`, [auth.institutionId])).rows[0]?.name ?? '',
+  }));
+  if (run.status === 'draft') throw new HttpError(409, 'Submit the payroll for approval before downloading the bank transfer list');
+  const others = await tenant(auth, async (tx) => (await tx.query<{ method: string; n: number; net: number }>(`select pay_method as method, count(*)::int as n, sum(net)::float8 as net from payslips where run_id = $1 and pay_method <> 'bank' group by pay_method order by pay_method`, [runId])).rows);
+  const rows: (string | number | null)[][] = [
+    [`Bank transfer list: ${school}, salaries for ${periodLabel(run.period)}`],
+    ['IMPORTANT: EduOS stores only the last 4 digits of each account. Enter or upload the full account numbers in your bank’s portal, then check each name, last 4 digits and amount against this list before you authorise payment.'],
+    [],
+    ['#', 'Staff no', 'Name', 'Bank', 'Branch', 'Account (masked)', 'Net pay (KES)', 'Narration'],
+  ];
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  let n = 0, total = 0, missing = 0;
+  const byBank = new Map<string, { count: number; amount: number }>();
+  for (const s of slips) {
+    const bank = s.bankName ?? 'Bank not recorded';
+    if (!s.bankName || !s.accountLast4) missing++;
+    rows.push([++n, s.staffNo, s.staffName, bank, s.bankBranch ?? '', s.accountLast4 ? `****${s.accountLast4}` : 'NOT RECORDED', s.net.toFixed(2), `SAL ${run.period}`]);
+    total += s.net;
+    const b = byBank.get(bank) ?? { count: 0, amount: 0 };
+    b.count++;
+    b.amount += s.net;
+    byBank.set(bank, b);
+  }
+  rows.push([], ['', '', `Total: ${n} transfer${n === 1 ? '' : 's'}`, '', '', '', r2(total).toFixed(2), '']);
+  if (byBank.size) {
+    rows.push([], ['Subtotals by bank'], ['', '', 'Bank', 'Transfers', '', '', 'Amount (KES)']);
+    for (const [bank, b] of byBank) rows.push(['', '', bank, b.count, '', '', r2(b.amount).toFixed(2)]);
+  }
+  if (missing) rows.push([], [`${missing} staff member${missing === 1 ? ' has' : 's have'} no bank or account digits recorded. Update their pay record before paying.`]);
+  for (const o of others) rows.push([], [`Not in this list: ${o.n} paid by ${o.method === 'mpesa' ? 'M-Pesa' : o.method} (KES ${r2(o.net).toFixed(2)}). See the payment schedule.`]);
+  return csvResponse(c, `bank-transfers-${run.period}.csv`, csv(rows));
 });
 
 payrollRoutes.get('/payroll/runs/:id/statutory.csv', async (c) => {

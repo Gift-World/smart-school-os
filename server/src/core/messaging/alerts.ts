@@ -2,6 +2,7 @@ import type { Tx } from '../db/client.js';
 import { queueMessage, smsProvider } from './outbox.js';
 import { firstName, renderSms, shortSchool } from './templates.js';
 import { localDate } from '../lib/time.js';
+import { SMS, languagesOf, smsDate } from './lang.js';
 
 export interface AbsenceAlertResult {
   queued: number;
@@ -9,13 +10,6 @@ export interface AbsenceAlertResult {
   /** Why learners were skipped, e.g. { no_consent: 2, already_alerted: 1 }. */
   reasons: Record<string, number>;
   provider: 'africastalking' | 'simulated';
-}
-
-function alertDate(date: string, today: string, locale = 'en-KE') {
-  const d = new Date(date + 'T12:00:00Z');
-  const short = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(d);
-  if (date === today) return `today (${short})`;
-  return `on ${new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(d)} ${short}`;
 }
 
 /**
@@ -52,14 +46,16 @@ export async function queueAbsenceAlerts(
     )
   ).rows;
   const today = localDate();
+  const langs = await languagesOf(tx, rows.map((r) => r.user_id));
   let queued = 0;
   for (const r of rows) {
     if (r.alerted) skip('already_alerted');
     else if (!r.guardian_id || !r.phone) skip('no_guardian_phone');
     else if (r.consent !== true) skip('no_consent');
     else {
-      const body = renderSms(`Dear {guardian}, {learner} was marked absent at {school} ${alertDate(opts.date, today, inst?.locale)}. Please call the school if unexpected.`, {
-        guardian: firstName(r.guardian_name),
+      const lang = langs.get(r.user_id) ?? 'en';
+      const body = renderSms(SMS.absence(lang).replace('{when}', smsDate(opts.date, today, lang, inst?.locale)), {
+        guardian: firstName(r.guardian_name) || (lang === 'sw' ? 'Mzazi' : ''),
         learner: r.first_name,
         school: shortSchool(inst?.name ?? ''),
       });

@@ -12,6 +12,8 @@ import { TwoFactorPrompt } from './security';
 import { CodeEntry, type CodeSent } from '../components/CodeEntry';
 import { LandingPage } from '../components/landing/LandingPage';
 import { TYPE_LABEL, firstNameOf, fmtTime } from '../lib/format';
+import { useLang, useT } from '../lib/i18n';
+import { LanguageSwitch } from '../components/LanguageSwitch';
 
 function BrandLink({ dark }: { dark?: boolean }) {
   return (
@@ -26,9 +28,12 @@ function AuthLayout({ title, subtitle, children, aside }: { title: string; subti
   return (
     <div className="grid min-h-screen bg-white lg:grid-cols-[1fr_minmax(0,560px)]">
       <div className="flex flex-col px-4 py-6 sm:px-10">
-        <BrandLink />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <BrandLink />
+          <LanguageSwitch />
+        </div>
         <main id="main" className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10">
-          <h1 className="heading-5 sm:heading-4 animate-rise">{title}</h1>
+          <h1 className="heading-5 sm:heading-4 animate-rise [text-wrap:balance]">{title}</h1>
           {subtitle && <p className="body-6 mt-2 text-ink-soft">{subtitle}</p>}
           <div className="mt-8 animate-rise" style={{ animationDelay: '80ms' }}>{children}</div>
         </main>
@@ -69,14 +74,15 @@ function InsightPreview({ compact }: { compact?: boolean }) {
 }
 
 function AuthAside() {
+  const t = useT();
   return (
     <>
-      <p className="eyebrow text-sky">The intelligence behind better education</p>
-      <p className="heading-5 mt-4 max-w-md text-white">Every morning, the three things your school should act on. With the evidence.</p>
+      <p className="eyebrow text-sky">{t('auth.asideEyebrow')}</p>
+      <p className="heading-5 mt-4 max-w-md text-white">{t('auth.asideHeadline')}</p>
       <div className="mt-8">
         <InsightPreview />
       </div>
-      <p className="caption-5 mt-4 text-navy-400">Example from the Mwangaza demo school.</p>
+      <p className="caption-5 mt-4 text-navy-400">{t('auth.asideNote')}</p>
     </>
   );
 }
@@ -125,6 +131,7 @@ export function LegalPage() {
 // ───── Login
 export function Login() {
   const { refresh, me } = useAuth();
+  const t = useT();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -139,8 +146,8 @@ export function Login() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email)) return setError(new Error('Enter the email address you use for EduOS.'));
-    if (!password) return setError(new Error('Enter your password.'));
+    if (!/^\S+@\S+\.\S+$/.test(email)) return setError(new Error(t('auth.enterEmail')));
+    if (!password) return setError(new Error(t('auth.enterPassword')));
     setBusy(true);
     setError(null);
     try {
@@ -178,13 +185,13 @@ export function Login() {
     }
   };
   const passwordForm = device ? (
-    <CodeEntry sent={device} onComplete={verifyDevice} onResend={signIn} busy={busy} error={codeError} submitLabel="Sign in">
+    <CodeEntry sent={device} onComplete={verifyDevice} onResend={signIn} busy={busy} error={codeError} submitLabel={t('auth.signIn')}>
       <label className="flex items-center gap-2.5 text-sm text-ink-soft">
         <input type="checkbox" className="h-4 w-4 rounded accent-[rgb(var(--brand))]" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-        Remember this device. Untick on a shared or school computer.
+        {t('auth.remember')}
       </label>
       <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => { setDevice(null); setPassword(''); setCodeError(null); }}>
-        ← Use a different account
+        {t('auth.otherAccount')}
       </button>
     </CodeEntry>
   ) : challenge ? (
@@ -192,16 +199,16 @@ export function Login() {
   ) : (
     <form onSubmit={submit} className="space-y-4" noValidate>
       {error && <Alert tone="bad">{error.message}</Alert>}
-      <Field label="Email">
+      <Field label={t('auth.email')}>
         <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={!me?.demoMode} />
       </Field>
-      <Field label="Password">
+      <Field label={t('auth.password')}>
         <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       </Field>
       <div className="-mt-2 text-right">
-        <Link to="/forgot-password" className="text-sm font-semibold text-brand hover:underline">Forgot password?</Link>
+        <Link to="/forgot-password" className="text-sm font-semibold text-brand hover:underline">{t('auth.forgot')}</Link>
       </div>
-      <Button type="submit" size="lg" className="w-full" loading={busy}>Sign in</Button>
+      <Button type="submit" size="lg" className="w-full" loading={busy}>{t('auth.signIn')}</Button>
     </form>
   );
 
@@ -209,29 +216,29 @@ export function Login() {
   const exploring = me?.demoMode && (showPassword || params.get('demo') === '1');
   if (exploring)
     return (
-      <AuthLayout title="Explore the demo schools" subtitle="Pick a school and a person to see EduOS exactly as they do. Sample data only, no password needed.">
+      <AuthLayout title={t('auth.exploreTitle')} subtitle={t('auth.exploreSub')}>
         <DemoPicker />
         <div className="mt-8 border-t border-surface-line pt-4">
-          <button onClick={() => setShowPassword(false)} className="text-sm font-medium text-ink-soft hover:text-ink">← Back to sign in</button>
+          <button onClick={() => setShowPassword(false)} className="text-sm font-medium text-ink-soft hover:text-ink">{t('auth.backToSignIn')}</button>
         </div>
       </AuthLayout>
     );
 
   return (
     <AuthLayout
-      title={device ? 'Check your email' : challenge ? 'Enter your sign-in code' : 'Welcome back'}
+      title={device ? t('auth.checkEmail') : challenge ? t('auth.enterSigninCode') : t('auth.welcome')}
       subtitle={
-        device ? 'First sign-in on this device. Enter the code to confirm it’s you.'
-        : challenge ? 'Two-step sign-in is on for this account.'
-        : <>New school? <Link to="/register" className="font-semibold text-brand hover:underline">Register your institution</Link></>
+        device ? t('auth.firstDevice')
+        : challenge ? t('auth.twoStepOn')
+        : <>{t('auth.newSchool')} <Link to="/register" className="font-semibold text-brand hover:underline">{t('auth.registerInstitution')}</Link></>
       }
     >
       {passwordForm}
       {me?.demoMode && !device && !challenge && (
         <div className="mt-8 rounded-2xl border border-surface-line bg-surface-sunken p-4">
-          <p className="body-5 font-semibold text-ink">Just looking around?</p>
-          <p className="caption-5 mt-1 text-ink-soft">Open a demo school as a principal, teacher, parent, driver or any other role.</p>
-          <Button variant="secondary" className="mt-3" onClick={() => setShowPassword(true)}>Explore the demo <ArrowRight className="h-4 w-4" /></Button>
+          <p className="body-5 font-semibold text-ink">{t('auth.justLooking')}</p>
+          <p className="caption-5 mt-1 text-ink-soft">{t('auth.justLookingSub')}</p>
+          <Button variant="secondary" className="mt-3" onClick={() => setShowPassword(true)}>{t('auth.exploreDemo')} <ArrowRight className="h-4 w-4" /></Button>
         </div>
       )}
     </AuthLayout>
@@ -241,6 +248,8 @@ export function Login() {
 // ───── Register institution (2 steps)
 export function Register() {
   const { refresh } = useAuth();
+  const t = useT();
+  const { lang } = useLang();
   const navigate = useNavigate();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [sent, setSent] = useState<CodeSent | null>(null);
@@ -260,15 +269,15 @@ export function Register() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (step === 1) {
-      if (inst.name.trim().length < 3) return setError(new ApiError(422, 'Enter the institution name', { 'institution.name': ['Enter the institution name'] }));
+      if (inst.name.trim().length < 3) return setError(new ApiError(422, t('reg.enterInstName'), { 'institution.name': [t('reg.enterInstName')] }));
       setError(null);
       return setStep(2);
     }
     // Step 2: check the details, then email a code to prove the address.
-    if (admin.fullName.trim().length < 3) return setError(new ApiError(422, 'Enter your full name', { 'admin.fullName': ['Enter your full name'] }));
-    if (!/^\S+@\S+\.\S+$/.test(admin.email)) return setError(new ApiError(422, 'Enter your work email', { 'admin.email': ['Enter a valid email address'] }));
-    if (admin.password.length < 10) return setError(new ApiError(422, 'Choose a longer password', { 'admin.password': ['At least 10 characters, with letters and numbers.'] }));
-    if (!consent) return setError(new ApiError(422, 'Please confirm you are authorised', { consent: ['Please confirm you are authorised to register this institution.'] }));
+    if (admin.fullName.trim().length < 3) return setError(new ApiError(422, t('reg.enterFullName'), { 'admin.fullName': [t('reg.enterFullName')] }));
+    if (!/^\S+@\S+\.\S+$/.test(admin.email)) return setError(new ApiError(422, t('reg.enterWorkEmail'), { 'admin.email': [t('reg.validEmail')] }));
+    if (admin.password.length < 10) return setError(new ApiError(422, t('reg.longerPassword'), { 'admin.password': [t('reg.passwordHint')] }));
+    if (!consent) return setError(new ApiError(422, t('reg.authorised'), { consent: [t('reg.authorisedLong')] }));
     setBusy(true);
     setError(null);
     try {
@@ -281,7 +290,7 @@ export function Register() {
     }
   };
   const sendCode = async () => {
-    setSent(await api.post<CodeSent>('/auth/signup/send-code', { email: admin.email }));
+    setSent(await api.post<CodeSent>('/auth/signup/send-code', { email: admin.email, language: lang }));
     setCodeError(null);
   };
   const create = async (code: string) => {
@@ -307,22 +316,22 @@ export function Register() {
 
   return (
     <AuthLayout
-      title={step === 1 ? 'Register your institution' : step === 2 ? 'Create your administrator account' : 'Confirm your email'}
-      subtitle={<>Step {step} of 3 · Already registered? <Link to="/login" className="font-medium text-brand hover:underline">Sign in</Link></>}
+      title={step === 1 ? t('auth.registerInstitution') : step === 2 ? t('reg.title2') : t('reg.title3')}
+      subtitle={<>{t('reg.step', { n: step })} · {t('reg.already')} <Link to="/login" className="font-medium text-brand hover:underline">{t('auth.signIn')}</Link></>}
     >
       {step === 3 && sent ? (
-        <CodeEntry sent={sent} onComplete={create} onResend={sendCode} busy={busy} error={codeError} submitLabel="Create institution">
-          <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => setStep(2)}>← Change email</button>
+        <CodeEntry sent={sent} onComplete={create} onResend={sendCode} busy={busy} error={codeError} submitLabel={t('reg.createInstitution')}>
+          <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => setStep(2)}>{t('reg.changeEmail')}</button>
         </CodeEntry>
       ) : (
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error instanceof Error && !(error instanceof ApiError && error.fields && Object.keys(error.fields).length) && <Alert tone="bad">{error.message}</Alert>}
         {step === 1 ? (
           <>
-            <Field label="Institution name" error={fe('institution.name')}>
-              <Input value={inst.name} onChange={(e) => setInst({ ...inst, name: e.target.value })} placeholder="e.g. Mwangaza Comprehensive School" autoFocus />
+            <Field label={t('reg.instName')} error={fe('institution.name')}>
+              <Input value={inst.name} onChange={(e) => setInst({ ...inst, name: e.target.value })} placeholder={t('reg.instNamePh')} autoFocus />
             </Field>
-            <Field label="Institution type" hint="This sets up the right levels, learning areas and dashboards. You can edit everything later.">
+            <Field label={t('reg.instType')} hint={t('reg.instTypeHint')}>
               <Select value={inst.type} onChange={(e) => setInst({ ...inst, type: e.target.value })}>
                 {Object.entries(TYPE_LABEL).map(([k, v]) => (
                   <option key={k} value={k}>{v}</option>
@@ -330,17 +339,17 @@ export function Register() {
               </Select>
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Country" error={fe('institution.country')} hint={country ? `Currency ${country.currency} · you can change regional settings later` : undefined}>
+              <Field label={t('reg.country')} error={fe('institution.country')} hint={country ? t('reg.currencyHint', { c: country.currency }) : undefined}>
                 <Select value={inst.country} onChange={(e) => setInst({ ...inst, country: e.target.value, region: '' })}>
                   {(countries.length ? countries : [{ code: 'KE', name: 'Kenya' }]).map((c) => (
                     <option key={c.code} value={c.code}>{c.name}</option>
                   ))}
                 </Select>
               </Field>
-              <Field label={country?.regionLabel ?? 'County'} error={fe('institution.region')}>
+              <Field label={!country || country.regionLabel === 'County' ? t('reg.county') : country.regionLabel} error={fe('institution.region')}>
                 {country?.regions ? (
                   <Select value={inst.region} onChange={(e) => setInst({ ...inst, region: e.target.value })}>
-                    <option value="">Select {country.regionLabel.toLowerCase()}</option>
+                    <option value="">{t('reg.select', { x: (country.regionLabel === 'County' ? t('reg.county') : country.regionLabel).toLowerCase() })}</option>
                     {country.regions.map((r) => (
                       <option key={r} value={r}>{r}</option>
                     ))}
@@ -350,35 +359,35 @@ export function Register() {
                 )}
               </Field>
             </div>
-            <Field label="School phone (optional)" error={fe('institution.phone')}>
+            <Field label={t('reg.schoolPhone')} error={fe('institution.phone')}>
               <Input value={inst.phone} onChange={(e) => setInst({ ...inst, phone: e.target.value })} placeholder={country?.phone.example ?? '0712 345 678'} inputMode="tel" />
             </Field>
-            <Button type="submit" size="lg" className="w-full">Continue <ArrowRight className="h-4 w-4" /></Button>
+            <Button type="submit" size="lg" className="w-full">{t('common.continue')} <ArrowRight className="h-4 w-4" /></Button>
           </>
         ) : (
           <>
-            <Field label="Your full name" error={fe('admin.fullName')}>
+            <Field label={t('reg.fullName')} error={fe('admin.fullName')}>
               <Input value={admin.fullName} onChange={(e) => setAdmin({ ...admin, fullName: e.target.value })} autoComplete="name" autoFocus />
             </Field>
-            <Field label="Work email" error={fe('admin.email') ?? fe('email')}>
+            <Field label={t('reg.workEmail')} error={fe('admin.email') ?? fe('email')}>
               <Input type="email" value={admin.email} onChange={(e) => setAdmin({ ...admin, email: e.target.value })} autoComplete="email" />
             </Field>
-            <Field label="Mobile number (optional)" error={fe('admin.phone')}>
+            <Field label={t('reg.mobile')} error={fe('admin.phone')}>
               <Input value={admin.phone} onChange={(e) => setAdmin({ ...admin, phone: e.target.value })} placeholder={country?.phone.example ?? '0712 345 678'} inputMode="tel" />
             </Field>
-            <Field label="Password" error={fe('admin.password')} hint="At least 10 characters, with letters and numbers.">
+            <Field label={t('auth.password')} error={fe('admin.password')} hint={t('reg.passwordHint')}>
               <Input type="password" value={admin.password} onChange={(e) => setAdmin({ ...admin, password: e.target.value })} autoComplete="new-password" />
             </Field>
             <label className="flex items-start gap-2.5 text-sm text-ink-soft">
               <input type="checkbox" className="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--brand))]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               <span>
-                I am authorised to register this institution and accept the <Link to="/legal/terms" className="font-semibold text-brand">terms</Link> and the data processing agreement. The institution is the data controller for learner and staff records under the {country?.dataProtection ?? 'Data Protection Act, 2019'}{country ? ` (${country.name})` : ''}.
+                {t('reg.consentA')} <Link to="/legal/terms" className="font-semibold text-brand">{t('reg.terms')}</Link> {t('reg.consentB', { law: country?.dataProtection ?? 'Data Protection Act, 2019', country: country ? ` (${country.name})` : '' })}
               </span>
             </label>
             {fe('consent') && <p className="text-xs text-bad">{fe('consent')}</p>}
             <div className="flex gap-2">
-              <Button type="button" variant="secondary" size="lg" onClick={() => setStep(1)}>Back</Button>
-              <Button type="submit" size="lg" className="flex-1" loading={busy}>Email me a code</Button>
+              <Button type="button" variant="secondary" size="lg" className="shrink-0" onClick={() => setStep(1)}>{t('reg.back')}</Button>
+              <Button type="submit" size="lg" className="min-w-0 flex-1" loading={busy}>{t('reg.emailMeCode')}</Button>
             </div>
           </>
         )}
@@ -392,6 +401,8 @@ export function Register() {
 export function AcceptInvite() {
   const { token } = useParams();
   const { refresh } = useAuth();
+  const t = useT();
+  const { lang } = useLang();
   const navigate = useNavigate();
   const [inv, setInv] = useState<any>(null);
   const [loadErr, setLoadErr] = useState<Error | null>(null);
@@ -429,13 +440,13 @@ export function AcceptInvite() {
     }
   };
   const sendCode = async () => {
-    setSent(await api.post<CodeSent>(`/auth/invitations/${token}/send-code`, {}));
+    setSent(await api.post<CodeSent>(`/auth/invitations/${token}/send-code`, { language: lang }));
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (inv.hasAccount) return accept();
-    if (fullName.trim().length < 3) return setError(new ApiError(422, 'Enter your full name', { fullName: ['Enter your full name'] }));
-    if (password.length < 10) return setError(new ApiError(422, 'Choose a longer password', { password: ['At least 10 characters, with letters and numbers.'] }));
+    if (fullName.trim().length < 3) return setError(new ApiError(422, t('reg.enterFullName'), { fullName: [t('reg.enterFullName')] }));
+    if (password.length < 10) return setError(new ApiError(422, t('reg.longerPassword'), { password: [t('reg.passwordHint')] }));
     setBusy(true);
     setError(null);
     try {
@@ -449,38 +460,38 @@ export function AcceptInvite() {
 
   if (loadErr)
     return (
-      <AuthLayout title="Invitation unavailable">
+      <AuthLayout title={t('inv.unavailable')}>
         <Alert tone="bad">{loadErr.message}</Alert>
-        <Link to="/login" className="mt-4 inline-block text-sm font-medium text-brand">Go to sign in →</Link>
+        <Link to="/login" className="mt-4 inline-block text-sm font-medium text-brand">{t('inv.goSignIn')}</Link>
       </AuthLayout>
     );
   if (!inv) return <Spinner />;
   return (
-    <AuthLayout title={sent ? 'Check your email' : `Join ${inv.institutionName}`} subtitle={sent ? 'One last step to confirm this email is yours.' : `You’ve been invited as ${inv.roleName}.`}>
+    <AuthLayout title={sent ? t('auth.checkEmail') : t('inv.join', { school: inv.institutionName })} subtitle={sent ? t('inv.oneLastStep') : t('inv.invitedAs', { role: inv.roleName })}>
       {sent ? (
-        <CodeEntry sent={sent} onComplete={(code) => accept(code)} onResend={sendCode} busy={busy} error={codeError} submitLabel="Join school">
-          <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => setSent(null)}>← Back</button>
+        <CodeEntry sent={sent} onComplete={(code) => accept(code)} onResend={sendCode} busy={busy} error={codeError} submitLabel={t('inv.joinSchool')}>
+          <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => setSent(null)}>{t('common.back')}</button>
         </CodeEntry>
       ) : (
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error instanceof Error && !(error instanceof ApiError && error.fields && Object.keys(error.fields).length) && <Alert tone="bad">{error.message}</Alert>}
-        <Field label="Email">
+        <Field label={t('auth.email')}>
           <Input value={inv.email} disabled />
         </Field>
         {!inv.hasAccount && (
-          <Field label="Your full name" error={fieldError(error, 'fullName')}>
+          <Field label={t('reg.fullName')} error={fieldError(error, 'fullName')}>
             <Input value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" />
           </Field>
         )}
         <Field
-          label={inv.hasAccount ? 'Your existing password' : 'Choose a password'}
-          hint={inv.hasAccount ? 'You already have an EduOS account; this adds the institution to it.' : 'At least 10 characters, with letters and numbers.'}
+          label={inv.hasAccount ? t('inv.existingPassword') : t('inv.choosePassword')}
+          hint={inv.hasAccount ? t('inv.hasAccountHint') : t('reg.passwordHint')}
           error={fieldError(error, 'password')}
         >
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={inv.hasAccount ? 'current-password' : 'new-password'} autoFocus />
         </Field>
-        <Button type="submit" size="lg" className="w-full" loading={busy}>{inv.hasAccount ? 'Accept invitation' : 'Email me a code'}</Button>
-        {!inv.hasAccount && <p className="caption-5 text-center text-ink-soft">You set this password once. After that, a code is only needed when you sign in on a new device.</p>}
+        <Button type="submit" size="lg" className="w-full" loading={busy}>{inv.hasAccount ? t('inv.accept') : t('reg.emailMeCode')}</Button>
+        {!inv.hasAccount && <p className="caption-5 text-center text-ink-soft">{t('inv.passwordOnce')}</p>}
       </form>
       )}
     </AuthLayout>
@@ -495,6 +506,7 @@ export function ClockPage() {
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = useT();
   const token = params.get('t') ?? '';
 
   useEffect(() => {
@@ -515,10 +527,10 @@ export function ClockPage() {
 
   if (loading || !me?.user) return <Spinner />;
   const msg: Record<string, string> = {
-    clocked_in: 'You’re clocked in',
-    clocked_out: 'You’re clocked out',
-    already_clocked_in: 'You were already clocked in today',
-    already_clocked_out: 'You were already clocked out today',
+    clocked_in: t('clock.clockedIn'),
+    clocked_out: t('clock.clockedOut'),
+    already_clocked_in: t('clock.alreadyIn'),
+    already_clocked_out: t('clock.alreadyOut'),
   };
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-surface-sunken p-4">
@@ -528,20 +540,20 @@ export function ClockPage() {
           {result ? <CheckCircle2 className="h-6 w-6" /> : <QrCode className="h-6 w-6" />}
         </div>
         <p className="text-sm text-ink-soft">{me.institution?.name}</p>
-        <h1 className="mt-1 text-xl font-semibold">{result ? msg[result.status] : `Hello, ${firstNameOf(me.user.fullName)}`}</h1>
-        {result?.late && <p className="mt-2 text-sm text-warn">Recorded as a late arrival.</p>}
-        {result?.earlyDeparture && <p className="mt-2 text-sm text-warn">Recorded as an early departure.</p>}
-        {result?.clockInAt && <p className="mt-1 text-sm text-ink-soft">at {fmtTime(result.clockInAt)}</p>}
+        <h1 className="mt-1 text-xl font-semibold">{result ? msg[result.status] : t('clock.hello', { name: firstNameOf(me.user.fullName) })}</h1>
+        {result?.late && <p className="mt-2 text-sm text-warn">{t('clock.late')}</p>}
+        {result?.earlyDeparture && <p className="mt-2 text-sm text-warn">{t('clock.early')}</p>}
+        {result?.clockInAt && <p className="mt-1 text-sm text-ink-soft">{t('clock.at', { time: fmtTime(result.clockInAt) })}</p>}
         {error && <div className="mt-4"><Alert tone="bad">{error.message}</Alert></div>}
-        {!token && <div className="mt-4"><Alert>Scan the QR code shown on the screen at the gate to clock in.</Alert></div>}
+        {!token && <div className="mt-4"><Alert>{t('clock.scanHint')}</Alert></div>}
         {!result && token && (
           <div className="mt-6 grid gap-2">
-            <Button size="lg" loading={busy} onClick={() => act('in')}>Clock in</Button>
-            <Button size="lg" variant="secondary" disabled={busy} onClick={() => act('out')}>Clock out</Button>
+            <Button size="lg" loading={busy} onClick={() => act('in')}>{t('clock.clockIn')}</Button>
+            <Button size="lg" variant="secondary" disabled={busy} onClick={() => act('out')}>{t('clock.clockOut')}</Button>
           </div>
         )}
-        {result && <Link to="/app"><Button variant="secondary" className="mt-6 w-full">Go to my dashboard</Button></Link>}
-        <p className="mt-6 flex items-center justify-center gap-1.5 text-xs text-ink-faint"><Smartphone className="h-3.5 w-3.5" /> Codes refresh every 30 seconds</p>
+        {result && <Link to="/app"><Button variant="secondary" className="mt-6 w-full">{t('clock.goDashboard')}</Button></Link>}
+        <p className="mt-6 flex items-center justify-center gap-1.5 text-xs text-ink-faint"><Smartphone className="h-3.5 w-3.5" /> {t('clock.refresh')}</p>
       </div>
     </div>
   );

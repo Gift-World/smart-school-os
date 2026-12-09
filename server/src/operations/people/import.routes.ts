@@ -164,6 +164,8 @@ export function roleFromTitle(title: string): string {
   if (/driver|transport/.test(t)) return 'driver';
   if (/cook|chef|catering|kitchen/.test(t)) return 'cook';
   if (/security|guard|gate|watchman/.test(t)) return 'security';
+  if (/matron|house ?(parent|mother|father|master|mistress)|\bdean\b|boarding/.test(t)) return 'house_parent';
+  if (/\bstores?\b|store ?keeper|storeman/.test(t)) return 'storekeeper';
   if (/nurse|clinic|health/.test(t)) return 'nurse';
   if (/librar/.test(t)) return 'librarian';
   if (/bursar|account|finance|cashier/.test(t)) return 'finance';
@@ -185,7 +187,7 @@ importRoutes.post('/staff/import', async (c) => {
     const roleBy = new Map<string, string>();
     for (const r of roles) { roleBy.set(norm(r.key), r.key); roleBy.set(norm(r.name), r.key); }
     // Common words schools use for the built-in roles.
-    for (const [alias, key] of Object.entries({ bursar: 'finance', accountant: 'finance', busdriver: 'driver', cateringstaff: 'cook', guard: 'security', headteacher: 'principal', head: 'principal', deputyprincipal: 'deputy', deputyheadteacher: 'deputy' }))
+    for (const [alias, key] of Object.entries({ bursar: 'finance', accountant: 'finance', busdriver: 'driver', cateringstaff: 'cook', guard: 'security', matron: 'house_parent', houseparent: 'house_parent', dean: 'house_parent', storekeeper: 'storekeeper', stores: 'storekeeper', headteacher: 'principal', head: 'principal', deputyprincipal: 'deputy', deputyheadteacher: 'deputy' }))
       if (roles.some((r) => r.key === key)) roleBy.set(alias, key);
     const existingEmails = new Set((await tx.query<{ e: string }>('select lower(email) as e from staff where email is not null')).rows.map((r) => r.e));
     const seen = new Set<string>();

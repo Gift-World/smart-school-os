@@ -2,6 +2,7 @@ import type { Tx } from '../../core/db/client.js';
 import { newToken, sha256 } from '../../core/identity/crypto.js';
 import { HttpError } from '../../core/lib/http.js';
 import { emailLayout, sendDirectEmail } from '../../core/messaging/outbox.js';
+import { EMAIL, languageByEmail, type Lang } from '../../core/messaging/lang.js';
 
 export const appUrl = () =>
   process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:5180');
@@ -31,7 +32,8 @@ export async function createInvitation(
 
 /** Emails the invitation (awaited, so it also works on serverless hosts). Never throws. */
 export async function sendInvitationEmail(tx: Tx, o: { to: string; fullName: string; url: string; roleKey: string; invitedBy: string }) {
-  return sendInvitationWith(await invitationMeta(tx, o.roleKey, o.invitedBy), o);
+  // Someone who already has an account here gets it in the language they chose.
+  return sendInvitationWith(await invitationMeta(tx, o.roleKey, o.invitedBy), { ...o, lang: await languageByEmail(tx, o.to) });
 }
 
 export type InvitationMeta = { school?: string; role?: string; inviter?: string } | undefined;
@@ -48,19 +50,15 @@ export async function invitationMeta(tx: Tx, roleKey: string, invitedBy: string)
 }
 
 /** Sends one invitation email from already-loaded names; no database work. */
-export async function sendInvitationWith(meta: InvitationMeta, o: { to: string; fullName: string; url: string }) {
-  const school = meta?.school ?? 'your school';
+export async function sendInvitationWith(meta: InvitationMeta, o: { to: string; fullName: string; url: string; lang?: Lang }) {
+  const w = EMAIL.invitation(o.lang ?? 'en', { school: meta?.school ?? null, inviter: meta?.inviter ?? null, role: meta?.role ?? null, firstName: o.fullName.split(' ')[0] });
   const { text, html } = emailLayout({
-    preheader: `${school} invited you to EduOS`,
-    heading: `Join ${school} on EduOS`,
-    paragraphs: [
-      `Hello ${o.fullName.split(' ')[0]},`,
-      `${meta?.inviter ?? 'Your school'} has invited you to EduOS as ${meta?.role ?? 'a member'}.`,
-      'Open the link, confirm the 6-digit code we email you, and choose a password. It takes a minute.',
-      'The link works for 14 days.',
-    ],
-    button: { label: 'Accept invitation', url: o.url },
-    from: school,
+    preheader: w.preheader,
+    heading: w.heading,
+    paragraphs: w.paragraphs,
+    button: { label: w.button, url: o.url },
+    from: w.from,
+    lang: o.lang,
   });
-  return sendDirectEmail({ to: o.to, subject: `You're invited to ${school} on EduOS`, text, html });
+  return sendDirectEmail({ to: o.to, subject: w.subject, text, html });
 }

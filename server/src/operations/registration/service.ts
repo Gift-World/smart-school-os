@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Tx } from '../../core/db/client.js';
 import { can, type TenantAuth } from '../../core/identity/context.js';
 import { HttpError } from '../../core/lib/http.js';
-import { defaultScaleFor, finalMark, gpa, gradeFor, standingFor, STANDING_LABEL, type GradeBand, type Standing } from './grading.js';
+import { defaultScaleFor, finalMark, gpa, gradeFor, passMarkOf, standingFor, STANDING_LABEL, type GradeBand, type Standing } from './grading.js';
 
 export const TERTIARY = ['university', 'tvet', 'college'];
 
@@ -13,6 +13,10 @@ export interface RegSettings {
   maxCredits: number;
   probationBelow: number;
   gradeScale: GradeBand[];
+  /** Highest final mark a passed supplementary earns; null = the pass mark. */
+  supCap: number | null;
+  /** Lowest passing final mark (derived from the grade scale). */
+  passMark: number;
 }
 
 export async function institutionType(tx: Tx, institutionId: string): Promise<string> {
@@ -30,11 +34,12 @@ export async function settingsFor(tx: Tx, institutionId: string, type: string): 
   const r = (
     await tx.query<any>(
       `select cat_weight::float8 as "catWeight", exam_weight::float8 as "examWeight", min_credits::float8 as "minCredits", max_credits::float8 as "maxCredits",
-         probation_below::float8 as "probationBelow", grade_scale as "gradeScale" from registration_settings where institution_id = $1`,
+         probation_below::float8 as "probationBelow", grade_scale as "gradeScale", sup_cap::float8 as "supCap" from registration_settings where institution_id = $1`,
       [institutionId],
     )
   ).rows[0];
-  return r ?? { catWeight: 30, examWeight: 70, minCredits: type === 'university' ? 12 : 10, maxCredits: type === 'university' ? 24 : 30, probationBelow: 2, gradeScale: defaultScaleFor(type) };
+  const s = r ?? { catWeight: 30, examWeight: 70, minCredits: type === 'university' ? 12 : 10, maxCredits: type === 'university' ? 24 : 30, probationBelow: 2, gradeScale: defaultScaleFor(type), supCap: null };
+  return { ...s, supCap: s.supCap ?? null, passMark: passMarkOf(s.gradeScale) };
 }
 
 export async function currentPeriod(tx: Tx) {
@@ -89,6 +94,8 @@ export interface UnitRow {
   points: number | null;
   published: boolean;
   pass: boolean | null;
+  /** Set when a published supplementary pass replaced the original grade. */
+  supplementary?: { mark: number; sitOn: string } | null;
 }
 
 /** All of a student's registrations (pending/approved), grouped by period with GPA, plus CGPA and standing. */
@@ -105,11 +112,27 @@ export async function academicRecord(tx: Tx, studentId: string, settings: RegSet
     )
   ).rows as UnitRow[];
   const passOf = new Map(settings.gradeScale.map((g) => [g.letter, g.pass]));
+  // Published supplementary passes replace the failed attempt's grade (with the capped mark).
+  const sups = new Map(
+    (
+      await tx.query<{ registrationId: string; mark: number; final: number; grade: string; points: number; sitOn: string }>(
+        `select e.registration_id as "registrationId", e.mark::float8 as mark, e.final_mark::float8 as final, e.grade, e.grade_points::float8 as points, ss.sits_on::text as "sitOn"
+         from supplementary_entries e join supplementary_sittings ss on ss.id = e.sitting_id
+         where e.student_id = $1 and ss.results_published and e.final_mark is not null and not e.absent order by ss.sits_on`,
+        [studentId],
+      )
+    ).rows.map((x) => [x.registrationId, x]),
+  );
   for (const u of rows) {
     if (opts.publishedOnly && !u.published) {
       u.final = null; u.grade = null; u.points = null; u.exam = null;
     }
     u.pass = u.grade ? (passOf.get(u.grade) ?? (u.points ?? 0) > 0) : null;
+    const sup = u.published && u.pass === false ? sups.get(u.registrationId) : undefined;
+    if (sup && passOf.get(sup.grade)) {
+      u.final = sup.final; u.grade = sup.grade; u.points = sup.points; u.pass = true;
+      u.supplementary = { mark: sup.mark, sitOn: sup.sitOn };
+    }
   }
   const periods: { periodId: string; name: string; yearName: string; startsOn: string; endsOn: string; units: UnitRow[]; gpa: number | null; credits: number; registeredCredits: number }[] = [];
   for (const u of rows) {

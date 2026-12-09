@@ -6,6 +6,7 @@ import { sha256, newToken } from './crypto.js';
 import { HttpError } from '../lib/http.js';
 import { emailLayout, emailProvider, sendDirectEmail } from '../messaging/outbox.js';
 import { maskEmail } from './security.js';
+import { EMAIL, type Lang } from '../messaging/lang.js';
 
 /**
  * One-time 6-digit codes and trusted devices.
@@ -80,20 +81,16 @@ export async function verifyCode(o: { id: string; code: string; purpose: CodePur
   return r.ok!;
 }
 
-const PURPOSE_COPY: Record<CodePurpose, { subject: string; heading: string; line: string }> = {
-  signup: { subject: 'Your EduOS verification code', heading: 'Confirm your email', line: 'Use this code to finish registering your school on EduOS.' },
-  invite: { subject: 'Your code to join on EduOS', heading: 'Join your school on EduOS', line: 'Use this code to accept your invitation.' },
-  device: { subject: 'Your EduOS sign-in code', heading: 'New sign-in', line: 'Someone (hopefully you) is signing in to EduOS on a new device. Enter this code to continue.' },
-};
-
-/** Sends the code by email. Returns how it went and, in test mode, the code to show on screen. */
-export async function deliverCode(o: { email: string; code: string; purpose: CodePurpose; school?: string | null }) {
-  const copy = PURPOSE_COPY[o.purpose];
+/** Sends the code by email (in the person's language). Returns how it went and, in test mode, the code to show on screen. */
+export async function deliverCode(o: { email: string; code: string; purpose: CodePurpose; school?: string | null; lang?: Lang }) {
+  const words = EMAIL.code[o.lang ?? 'en'];
+  const copy = words[o.purpose];
   const { text, html } = emailLayout({
-    preheader: `${o.code} is your EduOS code`,
+    preheader: words.preheader(o.code),
     heading: copy.heading,
-    paragraphs: [copy.line, `Your code: ${o.code}`, `It expires in ${CODE_TTL_MIN} minutes. If you didn't ask for it, you can ignore this email.`],
+    paragraphs: [copy.line, words.yourCode(o.code), words.expires(CODE_TTL_MIN)],
     from: o.school ?? undefined,
+    lang: o.lang,
   });
   const status = await sendDirectEmail({ to: o.email, subject: `${o.code} · ${copy.subject}`, text, html });
   // Never show the code when email is configured but failed: that would let anyone verify any address.
@@ -101,7 +98,7 @@ export async function deliverCode(o: { email: string; code: string; purpose: Cod
   return {
     sentTo: maskEmail(o.email),
     delivery: status,
-    ...(showCodesOnScreen() ? { devCode: o.code, devNote: 'Email is not connected yet, so the code is shown here for testing.' } : {}),
+    ...(showCodesOnScreen() ? { devCode: o.code, devNote: words.devNote } : {}),
   };
 }
 

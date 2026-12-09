@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { useAuth } from '../lib/auth';
+import { useT } from '../lib/i18n';
 import { useApi } from '../lib/hooks';
 import { Card, Skeleton } from './ui';
 import { Sparkles, ArrowUpRight, CheckCircle2 } from './icons';
@@ -29,6 +30,7 @@ function load(key: string): { open: boolean; messages: ChatMsg[] } {
 }
 
 export function Assistant() {
+  const t = useT();
   const { me, can } = useAuth();
   const key = me?.user && me.institution ? storageKey(me.user.id, me.institution.id) : null;
   const [state, setState] = useState<{ open: boolean; messages: ChatMsg[] }>(() => (key ? load(key) : { open: false, messages: [] }));
@@ -80,7 +82,7 @@ export function Assistant() {
         style={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--assistant-offset, 1rem))' }}
       >
         <Sparkles className="h-5 w-5 text-sky" weight="fill" />
-        <span className="text-sm font-semibold">{state.open ? 'Close' : 'Ask EduOS'}</span>
+        <span className="text-sm font-semibold">{state.open ? t('ai.close') : t('ai.ask')}</span>
       </button>
     </>
   );

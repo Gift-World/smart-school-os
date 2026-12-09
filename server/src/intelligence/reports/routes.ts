@@ -6,6 +6,7 @@ import { addDays, isWeekend, localDate } from '../../core/lib/time.js';
 import type { Permission, Module } from '../../core/authz/permissions.js';
 import { RUBRIC_PRESETS, levelForAverage, rescale, round2, type Rubric, type RubricLevel } from '../../operations/assessments/cbe.js';
 import { csvCell } from '../../operations/assessments/service.js';
+import { BAL_CTE } from '../../operations/finance/ledger.js';
 
 /**
  * Reports centre. Every report needs `reports.analytics` plus the permission that guards its
@@ -290,8 +291,12 @@ async function feesReport(auth: TenantAuth, f: Filters): Promise<Report> {
     all(
       `select coalesce((select sum(p.amount) from payments p join students s on s.id = p.student_id where p.status = 'confirmed' and (p.paid_at at time zone $3)::date between $1 and $2 and ($4::uuid is null or s.class_id = $4)), 0)::float8 as collected,
          coalesce((select count(*) from payments p join students s on s.id = p.student_id where p.status = 'confirmed' and (p.paid_at at time zone $3)::date between $1 and $2 and ($4::uuid is null or s.class_id = $4)), 0)::int as payments,
-         coalesce((select sum(i.amount) from invoices i join students s on s.id = i.student_id where i.status = 'open' and ($4::uuid is null or s.class_id = $4)), 0)::float8 as billed,
-         coalesce((select sum(p.amount) from payments p join students s on s.id = p.student_id where p.status = 'confirmed' and ($4::uuid is null or s.class_id = $4)), 0)::float8 as paid`,
+         b.billed, b.paid, b.outstanding
+       from (with ${BAL_CTE}
+         -- Same ledger as the statement: refunds of credit put money back on the balance.
+         select coalesce(sum(b.billed), 0)::float8 as billed, coalesce(sum(b.billed - b.balance), 0)::float8 as paid,
+           coalesce(sum(greatest(b.balance, 0)), 0)::float8 as outstanding
+         from bal b join students s on s.id = b.student_id where ($4::uuid is null or s.class_id = $4)) b`,
       [f.from, f.to, zone, clsParam],
     ),
     f.view === 'collections'
@@ -307,7 +312,8 @@ async function feesReport(auth: TenantAuth, f: Filters): Promise<Report> {
       : f.view === 'arrears'
         ? all(
             `select s.id, s.first_name || ' ' || s.last_name as name, s.admission_no as "admissionNo", c.name as "className",
-               coalesce((select sum(p.amount) from payments p where p.student_id = s.id and p.status = 'confirmed'), 0)::float8 as paid,
+               (coalesce((select sum(p.amount) from payments p where p.student_id = s.id and p.status = 'confirmed'), 0)
+                 - coalesce((select sum(r.amount) from finance_refunds r where r.student_id = s.id), 0))::float8 as paid,
                coalesce((select json_agg(json_build_object('amount', i.amount::float8, 'due', coalesce(i.due_date, i.issued_on + 30)::text) order by coalesce(i.due_date, i.issued_on + 30))
                          from invoices i where i.student_id = s.id and i.status = 'open'), '[]') as invoices
              from students s left join classes c on c.id = s.class_id
@@ -317,7 +323,8 @@ async function feesReport(auth: TenantAuth, f: Filters): Promise<Report> {
         : all(
             `with bal as (
                select s.id, s.class_id, coalesce((select sum(amount) from invoices i where i.student_id = s.id and i.status = 'open'), 0)::float8 as billed,
-                 coalesce((select sum(amount) from payments p where p.student_id = s.id and p.status = 'confirmed'), 0)::float8 as paid,
+                 (coalesce((select sum(amount) from payments p where p.student_id = s.id and p.status = 'confirmed'), 0)
+                   - coalesce((select sum(amount) from finance_refunds r where r.student_id = s.id), 0))::float8 as paid,
                  coalesce((select sum(amount) from payments p where p.student_id = s.id and p.status = 'confirmed' and (p.paid_at at time zone $3)::date between $1 and $2), 0)::float8 as "inRange"
                from students s where s.status = 'active')
              select c.id, c.name, count(b.id)::int as learners, sum(b.billed)::float8 as billed, sum(b.paid)::float8 as paid, sum(b."inRange")::float8 as "collectedInRange",
@@ -328,7 +335,7 @@ async function feesReport(auth: TenantAuth, f: Filters): Promise<Report> {
           ),
   ]);
   const t = tot[0];
-  const outstanding = Math.max(0, round2(t.billed - t.paid));
+  const outstanding = round2(t.outstanding);
   const summary: Report['summary'] = [
     { label: 'Collected in range', value: t.collected, format: 'money' },
     { label: 'Payments', value: t.payments, format: 'number' },

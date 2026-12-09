@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type Butto
 import { clsx } from 'clsx';
 import { AlertTriangle, CheckCircle2, Loader2, X, Inbox, RefreshCw } from './icons';
 import { initials } from '../lib/format';
+import { tr } from '../lib/i18n';
 
 /**
  * EduOS component kit. Tokens live in tailwind.config.js; named text styles
@@ -98,7 +99,7 @@ export function Card({ className, children, title, action, subtitle }: { classNa
     <section className={clsx('card', className)}>
       {(title || action) && (
         <header className="flex items-start justify-between gap-3 border-b border-surface-line px-5 py-4">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-base font-semibold">{title}</h2>
             {subtitle && <p className="caption-5 mt-1 text-ink-soft">{subtitle}</p>}
           </div>
@@ -205,11 +206,11 @@ export function ErrorState({ error, onRetry }: { error: Error; onRetry?: () => v
   return (
     <div className="card flex flex-col items-center px-6 py-12 text-center">
       <AlertTriangle className="mb-2 h-6 w-6 text-bad" />
-      <p className="title-4">We couldn’t load this</p>
+      <p className="title-4">{tr('common.couldNotLoad')}</p>
       <p className="body-6 mt-1 text-ink-soft">{error.message}</p>
       {onRetry && (
         <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
-          <RefreshCw className="h-4 w-4" /> Try again
+          <RefreshCw className="h-4 w-4" /> {tr('common.tryAgain')}
         </Button>
       )}
     </div>

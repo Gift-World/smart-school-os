@@ -1,7 +1,7 @@
 /**
  * Kenyan statutory payroll calculator. Every rate lives in a `StatutoryRates` object that
  * schools can edit per effective date (table payroll_rates); the defaults below are the
- * rules *as understood when EduOS was built* (late 2025) and must be checked against KRA,
+ * rules as checked in December 2026 (NSSF year 5 limits from February 2026) and must be checked against KRA,
  * NSSF and SHA notices before each run. Pure functions, no database access.
  */
 
@@ -35,8 +35,9 @@ export const DEFAULT_RATES: StatutoryRates = {
     ],
     personalRelief: 2_400,
   },
-  // NSSF Act 2013, year 4 (from February 2025): 6% + 6%, lower earnings limit 8,000, upper 72,000.
-  nssf: { tier1Limit: 8_000, tier2Limit: 72_000, employeeRate: 0.06, employerRate: 0.06 },
+  // NSSF Act 2013, year 5 (from February 2026): 6% + 6%, lower earnings limit 9,000, upper 108,000
+  // (maximum KES 6,480 a month each). Year 4 (Feb 2025 – Jan 2026) was 8,000 / 72,000: see NSSF_YEAR4.
+  nssf: { tier1Limit: 9_000, tier2Limit: 108_000, employeeRate: 0.06, employerRate: 0.06 },
   // Social Health Insurance Fund: 2.75% of gross pay, minimum KES 300.
   shif: { rate: 0.0275, minimum: 300 },
   // Affordable Housing Levy: 1.5% employee + 1.5% employer on gross pay.
@@ -47,7 +48,7 @@ export const DEFAULT_RATES: StatutoryRates = {
 };
 
 export const RATES_NOTICE =
-  'Statutory rates are configurable defaults as understood when EduOS was built. Verify current KRA (PAYE), NSSF, SHA (SHIF) and Housing Levy rates before approving a payroll.';
+  'Rates last checked December 2026 (NSSF year 5 limits 9,000 / 108,000 from February 2026). Confirm current KRA (PAYE), NSSF, SHA (SHIF) and Housing Levy notices before approving a payroll.';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -147,3 +148,6 @@ export function normaliseRates(raw: unknown): StatutoryRates {
     deductible: { ...DEFAULT_RATES.deductible, ...(x.deductible ?? {}) },
   };
 }
+
+/** NSSF year 4 limits (February 2025 – January 2026), kept so past payslips recalculate the same. */
+export const NSSF_YEAR4 = { tier1Limit: 8_000, tier2Limit: 72_000, employeeRate: 0.06, employerRate: 0.06 };

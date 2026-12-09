@@ -10,6 +10,9 @@ import { createInstitution } from '../tenancy/bootstrap.js';
 import { buildMe } from './me.js';
 import { startTwoFactorChallenge, completeLogin } from './security.js';
 import { issueCode, verifyCode, deliverCode, isTrustedDevice, trustDevice, deviceCheckEnabled } from './onboarding.js';
+import { asLang } from '../messaging/lang.js';
+
+const zLang = z.enum(['en', 'sw']);
 
 export const authRoutes = new Hono<Env>();
 
@@ -60,14 +63,14 @@ const ip = (c: any) => (c.req.header('x-forwarded-for') ?? 'local').split(',')[0
 
 /** Step 1 of registering a school: email the founder a 6-digit code. */
 authRoutes.post('/signup/send-code', async (c) => {
-  const input = await body(c, z.object({ email: zEmail }));
+  const input = await body(c, z.object({ email: zEmail, language: zLang.optional() }));
   throttle(`signup|${ip(c)}`);
   const r = await withSystem(async (tx) => {
     const exists = (await tx.query('select 1 from users where lower(email) = $1', [input.email])).rows.length;
     if (exists) throw new HttpError(409, 'An account with this email already exists. Sign in instead.', { email: ['Already registered'] });
     return issueCode(tx, { email: input.email, purpose: 'signup', ip: ip(c) });
   });
-  return c.json({ codeId: r.id, ...(await deliverCode({ email: input.email, code: r.code, purpose: 'signup' })) });
+  return c.json({ codeId: r.id, ...(await deliverCode({ email: input.email, code: r.code, purpose: 'signup', lang: input.language })) });
 });
 
 authRoutes.post('/register-institution', async (c) => {
@@ -122,13 +125,14 @@ authRoutes.post('/login', async (c) => {
   if (deviceCheckEnabled()) {
     const pending = await withSystem(async (tx) => {
       if (await isTrustedDevice(c, tx, user.id)) return null;
-      const u = (await tx.query<any>('select email from users where id = $1', [user.id])).rows[0];
+      // to_jsonb: the language column only exists once migration 0024 is applied.
+      const u = (await tx.query<any>(`select email, to_jsonb(u)->>'language' as language from users u where id = $1`, [user.id])).rows[0];
       const school = (await tx.query<any>(`select i.name from memberships m join institutions i on i.id = m.institution_id where m.user_id = $1 order by m.created_at limit 1`, [user.id])).rows[0]?.name ?? null;
       const code = await issueCode(tx, { email: u.email, purpose: 'device', userId: user.id, ip: ip(c) });
-      return { code, email: u.email, school };
+      return { code, email: u.email, school, lang: asLang(u.language) };
     });
     if (pending) {
-      const sent = await deliverCode({ email: pending.email, code: pending.code.code, purpose: 'device', school: pending.school });
+      const sent = await deliverCode({ email: pending.email, code: pending.code.code, purpose: 'device', school: pending.school, lang: pending.lang });
       return c.json({ verifyDevice: true, challenge: pending.code.id, ...sent });
     }
   }
@@ -222,8 +226,9 @@ authRoutes.post('/invitations/:token/send-code', async (c) => {
   const inv = await findInvite(c.req.param('token'));
   if (!inv || inv.accepted_at || new Date(inv.expires_at) < new Date()) throw new HttpError(410, 'This invitation is no longer valid');
   throttle(`invite|${ip(c)}`);
+  const lang = asLang(((await c.req.json().catch(() => ({}))) as { language?: unknown })?.language);
   const r = await withSystem((tx) => issueCode(tx, { email: inv.email, purpose: 'invite', context: { invitationId: inv.id }, ip: ip(c) }));
-  return c.json({ codeId: r.id, ...(await deliverCode({ email: inv.email, code: r.code, purpose: 'invite', school: inv.institution_name })) });
+  return c.json({ codeId: r.id, ...(await deliverCode({ email: inv.email, code: r.code, purpose: 'invite', school: inv.institution_name, lang })) });
 });
 
 authRoutes.post('/invitations/:token/accept', async (c) => {

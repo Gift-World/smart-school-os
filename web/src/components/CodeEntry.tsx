@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { Alert, Button } from './ui';
+import { useT } from '../lib/i18n';
 
 /** What the server returns when it sends a code (sign-up, invitation or new device). */
 export interface CodeSent {
@@ -21,7 +22,7 @@ export function CodeEntry({
   onResend,
   busy,
   error,
-  submitLabel = 'Continue',
+  submitLabel,
   children,
 }: {
   sent: CodeSent;
@@ -36,6 +37,7 @@ export function CodeEntry({
   const [wait, setWait] = useState(30);
   const [resending, setResending] = useState(false);
   const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const t = useT();
 
   useEffect(() => {
     refs.current[0]?.focus();
@@ -67,14 +69,14 @@ export function CodeEntry({
   return (
     <div className="space-y-4">
       <p className="body-6 text-ink-soft">
-        We sent a 6-digit code to <span className="font-semibold text-ink">{sent.sentTo}</span>. It expires in 10 minutes.
+        {t('code.sentA')} <span className="break-all font-semibold text-ink">{sent.sentTo}</span>. {t('code.sentB')}
       </p>
       {sent.devCode && (
-        <Alert tone="brand" title="Test mode">
-          {sent.devNote ?? 'Email is not connected yet.'} Your code is <span className="font-mono text-base font-bold tracking-widest">{sent.devCode}</span>
+        <Alert tone="brand" title={t('code.testMode')}>
+          {sent.devNote ?? t('code.notConnected')} {t('code.yourCode')} <span className="font-mono text-base font-bold tracking-widest">{sent.devCode}</span>
         </Alert>
       )}
-      <div className="flex justify-between gap-2" role="group" aria-label="6-digit code">
+      <div className="flex justify-between gap-2" role="group" aria-label={t('code.group')}>
         {digits.map((d, i) => (
           <input
             key={i}
@@ -83,7 +85,7 @@ export function CodeEntry({
             inputMode="numeric"
             autoComplete={i === 0 ? 'one-time-code' : 'off'}
             maxLength={6}
-            aria-label={`Digit ${i + 1}`}
+            aria-label={t('code.digit', { n: i + 1 })}
             onChange={(e) => setAt(i, e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Backspace' && !digits[i] && i > 0) refs.current[i - 1]?.focus();
@@ -100,13 +102,13 @@ export function CodeEntry({
       {error && <p className="caption-4 text-bad">{error}</p>}
       {children}
       <Button size="lg" className="w-full" disabled={code.length !== 6} loading={busy} onClick={() => onComplete(code)}>
-        {submitLabel}
+        {submitLabel ?? t('common.continue')}
       </Button>
       {onResend && (
         <p className="text-center text-sm text-ink-soft">
-          Didn’t get it?{' '}
+          {t('code.didntGet')}{' '}
           {wait > 0 ? (
-            <span>Resend in {wait}s</span>
+            <span>{t('code.resendIn', { n: wait })}</span>
           ) : (
             <button
               className="font-semibold text-brand hover:underline disabled:opacity-60"
@@ -122,7 +124,7 @@ export function CodeEntry({
                 }
               }}
             >
-              Resend code
+              {t('code.resend')}
             </button>
           )}
         </p>

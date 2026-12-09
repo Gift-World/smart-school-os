@@ -49,7 +49,7 @@ async function myHouseIds(tx: Tx, auth: TenantAuth): Promise<string[]> {
 async function houseScope(tx: Tx, auth: TenantAuth): Promise<{ all: boolean; ids: string[] }> {
   if (can(auth, 'boarding.manage')) return { all: true, ids: [] };
   const ids = await myHouseIds(tx, auth);
-  if (!ids.length) throw forbidden();
+  if (!ids.length) throw forbidden(can(auth, 'boarding.house') ? 'You are not named on a house yet. Ask the boarding master to make you its house parent or put you on today’s duty roster.' : undefined);
   return { all: false, ids };
 }
 
@@ -148,6 +148,14 @@ boardingRoutes.get('/boarding', async (c) => {
        where d.date between $1 and $2 and ($3::boolean or d.house_id = any($4::uuid[])) order by d.date, d.shift, st.full_name`,
       [today, addDays(today, 6), scope.all, ids],
     );
+    // Sick bay: boarders in these houses seen by the nurse in the last day (complaint and outcome; treatment notes stay with the nurse).
+    const sickBay = await rows(
+      tx,
+      `select v.id, v.student_id as "studentId", ${learnerName} as name, a.house_id as "houseId", v.visited_at as "visitedAt", v.complaint, v.outcome
+       from sickbay_visits v join boarding_allocations a on a.student_id = v.student_id join students s on s.id = v.student_id
+       where a.house_id = any($1::uuid[]) and v.visited_at >= now() - interval '24 hours' order by v.visited_at desc limit 30`,
+      [ids],
+    );
     const points = await rows(
       tx,
       `select p.id, p.house_id as "houseId", h.name as "houseName", p.points, p.reason, p.awarded_at as "awardedAt"
@@ -179,6 +187,7 @@ boardingRoutes.get('/boarding', async (c) => {
       totals,
       houses,
       missing,
+      sickBay,
       exeats,
       visitingDays,
       duties,
@@ -495,7 +504,9 @@ boardingRoutes.get('/boarding/gate', async (c) => {
   const data = await tenant(auth, async (tx) => {
     const leaving = await exeatList(tx, `e.status = 'approved' and e.depart_at < (($1::date + 1)::timestamp at time zone $2)`, [localDate(), tz()]);
     const out = await exeatList(tx, `e.status = 'out'`, []);
-    return { leaving, out, overdue: out.filter((e) => e.overdue).length };
+    // Day schools have no houses: the gate screen hides its boarding section.
+    const boarding = !!(await one(tx, `select 1 from boarding_houses limit 1`));
+    return { boarding, leaving, out, overdue: out.filter((e) => e.overdue).length };
   });
   return c.json(data);
 });

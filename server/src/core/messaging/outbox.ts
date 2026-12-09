@@ -1,5 +1,6 @@
 import type { Tx } from '../db/client.js';
 import nodemailer, { type Transporter } from 'nodemailer';
+import { EMAIL, type Lang } from './lang.js';
 
 /**
  * EduOS message outbox. Every SMS (and later email/WhatsApp) goes through queueMessage(),
@@ -70,9 +71,21 @@ function providerFor(channel: OutgoingMessage['channel']) {
   return 'simulated';
 }
 
+/**
+ * Demo schools never reach a real phone or inbox: their sample phone numbers and addresses may
+ * belong to real people, and anyone can open the demo. Their messages are always simulated.
+ */
+async function isDemoInstitution(tx: Tx, institutionId: string): Promise<boolean> {
+  const r = await tx.query<{ is_demo: boolean }>(`select is_demo from institutions where id = $1`, [institutionId]).catch(() => null);
+  // Unknown (column missing or row invisible): treat as demo only if we cannot tell, to stay safe.
+  if (!r) return true;
+  return r.rows[0]?.is_demo ?? false;
+}
+
 /** Records the message and (for real providers) sends it after the transaction commits. */
 export async function queueMessage(tx: Tx, m: OutgoingMessage): Promise<string> {
-  const provider = providerFor(m.channel);
+  let provider = providerFor(m.channel);
+  if (provider !== 'simulated' && (await isDemoInstitution(tx, m.institutionId))) provider = 'simulated';
   const row = (
     await tx.query<{ id: string }>(
       `insert into notifications (institution_id, channel, to_address, to_name, to_user_id, template, body, status, provider, entity, entity_id, created_by, sent_at)
@@ -173,7 +186,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ESC[ch]);
  * One calm, readable email layout: plain text plus simple table-based HTML that renders in
  * every client. Paragraphs are plain text; the optional button is a single clear action.
  */
-export function emailLayout(o: { preheader?: string; heading: string; paragraphs: string[]; button?: { label: string; url: string }; footnote?: string; from?: string; accent?: string }): { text: string; html: string } {
+export function emailLayout(o: { preheader?: string; heading: string; paragraphs: string[]; button?: { label: string; url: string }; footnote?: string; from?: string; accent?: string; lang?: Lang }): { text: string; html: string } {
+  const lang = o.lang ?? 'en';
   const from = o.from ?? 'EduOS';
   const accent = o.accent && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#2563eb';
   const text = [
@@ -187,7 +201,7 @@ export function emailLayout(o: { preheader?: string; heading: string; paragraphs
   const paras = o.paragraphs.map((p) => `<p style="margin:0 0 12px;font-size:15px;line-height:24px;color:#334155">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
   const button = o.button
     ? `<p style="margin:20px 0 8px"><a href="${esc(o.button.url)}" style="display:inline-block;background:${accent};color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 20px;border-radius:12px">${esc(o.button.label)}</a></p>` +
-      `<p style="margin:0 0 12px;font-size:12px;line-height:18px;color:#64748b;word-break:break-all">Or paste this link into your browser: ${esc(o.button.url)}</p>`
+      `<p style="margin:0 0 12px;font-size:12px;line-height:18px;color:#64748b;word-break:break-all">${EMAIL.pasteLink(lang)} ${esc(o.button.url)}</p>`
     : '';
   const html = `<!doctype html><html><body style="margin:0;background:#f8fafc;font-family:Manrope,Segoe UI,Helvetica,Arial,sans-serif;color:#101b2d">
 <span style="display:none;max-height:0;overflow:hidden">${esc(o.preheader ?? o.paragraphs[0] ?? '')}</span>
@@ -197,7 +211,7 @@ export function emailLayout(o: { preheader?: string; heading: string; paragraphs
 <h1 style="margin:0 0 12px;font-size:20px;line-height:28px;font-weight:600;color:#101b2d">${esc(o.heading)}</h1>${paras}${button}</td></tr>
 <tr><td style="padding:4px 28px 24px">${o.footnote ? `<p style="margin:0;font-size:12px;line-height:18px;color:#64748b">${esc(o.footnote)}</p>` : ''}</td></tr>
 </table>
-<p style="margin:16px 0 0;font-size:11px;color:#94a3b8">Sent with EduOS</p>
+<p style="margin:16px 0 0;font-size:11px;color:#94a3b8">${EMAIL.sentWith(lang)}</p>
 </td></tr></table></body></html>`;
   return { text, html };
 }
@@ -242,7 +256,9 @@ export function smsMoney(amount: number, currency = 'KES') {
  * is not in a failed state (already sent, or not visible in this tenant).
  */
 export async function retryMessage(tx: Tx, id: string): Promise<boolean> {
-  const provider = smsProvider();
+  let provider = smsProvider();
+  const inst = (await tx.query<{ institution_id: string }>(`select institution_id from notifications where id = $1`, [id])).rows[0];
+  if (provider !== 'simulated' && (!inst || (await isDemoInstitution(tx, inst.institution_id)))) provider = 'simulated';
   const r = await tx.query(
     `update notifications set status = $2, provider = $3, error = null, provider_ref = null,
        sent_at = case when $2 = 'simulated' then now() end

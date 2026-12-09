@@ -111,6 +111,7 @@ export async function profileFor(auth: TenantAuth) {
       ? all(
           `select s.id, coalesce((select sum(amount) from invoices i where i.student_id = s.id and i.status = 'open'), 0)::float8 as billed,
              coalesce((select sum(amount) from payments p where p.student_id = s.id and p.status = 'confirmed'), 0)::float8 as paid,
+             coalesce((select sum(amount) from finance_refunds r where r.student_id = s.id), 0)::float8 as refunded,
              (select min(due_date)::text from invoices i where i.student_id = s.id and i.status = 'open' and i.due_date >= $2) as "nextDue"
            from students s where s.id = any($1::uuid[])`,
           [learnerIds, today],
@@ -170,7 +171,7 @@ export async function profileFor(auth: TenantAuth) {
         needsSupport: subjectsOut.length > 1 ? subjectsOut[subjectsOut.length - 1].name : null,
         lastAssessedOn: lastAssessed.find((x: any) => x.id === sid)?.date ?? null,
       },
-      fees: f ? { billed: f.billed, paid: f.paid, balance: round2(f.billed - f.paid), nextDue: f.nextDue } : null,
+      fees: f ? { billed: f.billed, paid: f.paid, balance: round2(f.billed - f.paid + f.refunded), nextDue: f.nextDue } : null,
     };
   };
 

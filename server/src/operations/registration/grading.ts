@@ -64,3 +64,22 @@ export function standingFor(cgpa: number | null, failedOutstanding: number, prob
   if (failedOutstanding > 0) return 'supplementary';
   return 'good';
 }
+
+/** Lowest final mark that passes: the minimum of the lowest passing grade. */
+export function passMarkOf(scale: GradeBand[]): number {
+  const passing = scale.filter((b) => b.pass).map((b) => b.min);
+  return passing.length ? Math.min(...passing) : 50;
+}
+
+/**
+ * Supplementary result: a pass is capped (by default at the pass mark, so a supplementary
+ * earns the lowest passing grade); a fail keeps the mark as sat. The cap is never below the pass mark.
+ */
+export function supplementaryResult(mark: number | null, scale: GradeBand[], cap: number | null): { final: number; grade: GradeBand | null; pass: boolean } | null {
+  if (mark === null || mark === undefined) return null;
+  const passMark = passMarkOf(scale);
+  const ceiling = Math.max(passMark, cap ?? passMark);
+  const final = mark >= passMark ? Math.min(mark, ceiling) : mark;
+  const grade = gradeFor(final, scale);
+  return { final: r2(final), grade, pass: !!grade?.pass };
+}

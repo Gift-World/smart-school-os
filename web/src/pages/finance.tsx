@@ -8,6 +8,7 @@ import { useApi } from '../lib/hooks';
 import { api, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtDate, fmtMoney, fmtTime, schoolToday } from '../lib/format';
+import { useT, type Key } from '../lib/i18n';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Skeleton, Spinner, Stat, useToast, type Tone } from '../components/ui';
 
 // ═════════════ Shared bits
@@ -193,6 +194,7 @@ function MpesaFlow({ endpoint, extra, defaultAmount, defaultPhone, onPaid, onCan
   const [state, setState] = useState<StkState>({ phase: 'form' });
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const t = useT();
   const alive = useRef(true);
   useEffect(() => {
     // Set on every mount: React StrictMode mounts, unmounts and re-mounts in development.
@@ -212,17 +214,17 @@ function MpesaFlow({ endpoint, extra, defaultAmount, defaultPhone, onPaid, onCan
           onPaid?.(p);
           return;
         }
-        if (p.status === 'failed') return setState({ phase: 'failed', reason: p.failureReason ?? 'The payment was not completed' });
+        if (p.status === 'failed') return setState({ phase: 'failed', reason: p.failureReason ?? t('mp.notCompletedReason') });
       } catch {
         /* keep polling through brief network blips */
       }
-      if (Date.now() - state.started > 120_000) return setState({ phase: 'failed', reason: 'We did not hear back from M-Pesa in time. If money left the phone, the payment will still appear once M-Pesa confirms it.' });
+      if (Date.now() - state.started > 120_000) return setState({ phase: 'failed', reason: t('mp.timeout') });
       setTimeout(tick, 2000);
     };
-    const t = setTimeout(tick, 1500);
+    const timer = setTimeout(tick, 1500);
     return () => {
       stop = true;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [state]); // eslint-disable-line
 
@@ -247,11 +249,11 @@ function MpesaFlow({ endpoint, extra, defaultAmount, defaultPhone, onPaid, onCan
           <span className="relative flex h-16 w-16 items-center justify-center rounded-full bg-growth-soft text-growth"><Smartphone className="h-7 w-7" /></span>
         </div>
         <div>
-          <p className="heading-6">Check your phone</p>
-          <p className="body-6 mt-1 text-ink-soft">We sent a request for <span className="font-semibold text-ink">{fmtMoney(Number(amount))}</span> to {state.phone.replace(/^254/, '0')}. Enter the M-Pesa PIN to pay.</p>
-          {simulator && <p className="caption-5 mt-2 text-ink-faint">Demo mode: this completes by itself in a few seconds.</p>}
+          <p className="heading-6">{t('mp.check')}</p>
+          <p className="body-6 mt-1 text-ink-soft">{t('mp.sentA')} <span className="money font-semibold text-ink">{fmtMoney(Number(amount))}</span> {t('mp.sentB', { phone: state.phone.replace(/^254/, '0') })}</p>
+          {simulator && <p className="caption-5 mt-2 text-ink-faint">{t('mp.demo')}</p>}
         </div>
-        <p className="caption-5 text-ink-soft">Waiting for M-Pesa…</p>
+        <p className="caption-5 text-ink-soft">{t('mp.waiting')}</p>
       </div>
     );
   if (state.phase === 'paid')
@@ -259,13 +261,13 @@ function MpesaFlow({ endpoint, extra, defaultAmount, defaultPhone, onPaid, onCan
       <div className="space-y-4 py-2 text-center">
         <CheckCircle2 weight="fill" className="mx-auto h-14 w-14 text-growth" />
         <div>
-          <p className="heading-6">Paid. Thank you!</p>
-          <p className="body-6 mt-1 text-ink-soft">{fmtMoney(state.payment.amount)} received · M-Pesa {state.payment.reference}</p>
-          <p className="body-6 mt-1">Receipt <span className="font-semibold">{state.payment.receiptNo}</span>{state.payment.balance != null && <> · {state.payment.balance > 0 ? `balance ${fmtMoney(state.payment.balance)}` : 'fees fully paid'}</>}</p>
+          <p className="heading-6">{t('mp.paid')}</p>
+          <p className="body-6 mt-1 text-ink-soft">{t('mp.received', { amount: fmtMoney(state.payment.amount), ref: state.payment.reference })}</p>
+          <p className="body-6 mt-1">{t('mp.receiptNo')} <span className="font-semibold">{state.payment.receiptNo}</span>{state.payment.balance != null && <> · {state.payment.balance > 0 ? t('mp.balance', { amount: fmtMoney(state.payment.balance) }) : t('mp.fullyPaid')}</>}</p>
         </div>
-        <div className="flex justify-center gap-2">
-          <ReceiptButton paymentId={state.payment.id} />
-          {onCancel && <Button onClick={onCancel}>Done</Button>}
+        <div className="flex flex-wrap justify-center gap-2">
+          <ReceiptButton paymentId={state.payment.id} label={t('mp.receipt')} />
+          {onCancel && <Button onClick={onCancel}>{t('common.done')}</Button>}
         </div>
       </div>
     );
@@ -274,28 +276,28 @@ function MpesaFlow({ endpoint, extra, defaultAmount, defaultPhone, onPaid, onCan
       <div className="space-y-4 py-2 text-center">
         <AlertTriangle weight="fill" className="mx-auto h-12 w-12 text-bad" />
         <div>
-          <p className="heading-6">Payment not completed</p>
+          <p className="heading-6">{t('mp.notCompleted')}</p>
           <p className="body-6 mt-1 text-ink-soft">{state.reason}</p>
         </div>
-        <div className="flex justify-center gap-2">
-          {onCancel && <Button variant="secondary" onClick={onCancel}>Close</Button>}
-          <Button onClick={() => setState({ phase: 'form' })}>Try again</Button>
+        <div className="flex flex-wrap justify-center gap-2">
+          {onCancel && <Button variant="secondary" onClick={onCancel}>{t('common.close')}</Button>}
+          <Button onClick={() => setState({ phase: 'form' })}>{t('common.tryAgain')}</Button>
         </div>
       </div>
     );
   return (
     <div className="space-y-4">
       {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
-      <Field label="Amount (KES)" error={fieldError(err, 'amount')} hint={defaultAmount && defaultAmount > 0 ? `Balance is ${fmtMoney(defaultAmount)}. You can pay part of it.` : undefined}>
+      <Field label={t('mp.amount')} error={fieldError(err, 'amount')} hint={defaultAmount && defaultAmount > 0 ? t('mp.balanceHint', { amount: fmtMoney(defaultAmount) }) : undefined}>
         <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} placeholder="0" className="text-lg font-semibold" />
       </Field>
-      <Field label="M-Pesa phone number" error={fieldError(err, 'phone')} hint="The phone that will receive the PIN prompt">
+      <Field label={t('mp.phone')} error={fieldError(err, 'phone')} hint={t('mp.phoneHint')}>
         <Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" />
       </Field>
-      <div className="flex justify-end gap-2">
-        {onCancel && <Button variant="secondary" onClick={onCancel}>Cancel</Button>}
+      <div className="flex flex-wrap justify-end gap-2">
+        {onCancel && <Button variant="secondary" onClick={onCancel}>{t('common.cancel')}</Button>}
         <Button loading={busy} disabled={!amount || !phone} onClick={send} className="bg-growth hover:bg-growth/90">
-          <Smartphone className="h-4 w-4" /> Send M-Pesa request
+          <Smartphone className="h-4 w-4" /> {t('mp.send')}
         </Button>
       </div>
     </div>
@@ -1501,11 +1503,17 @@ export function ParentFeesPanel({ studentId, studentName }: { studentId: string;
   const [paying, setPaying] = useState(false);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const t = useT();
   // Finance not in the school's plan (402) or not available: stay out of the way.
   if (error && [402, 403, 404].includes((error as any).status)) return null;
   const first = studentName.split(' ')[0];
+  const word = (prefix: 'method' | 'pay', v: string, fallback: string) => {
+    const k = `${prefix}.${v}` as Key;
+    const s = t(k);
+    return s === k ? fallback : s;
+  };
   return (
-    <Card title="School fees" subtitle={d?.school}>
+    <Card title={t('fees.title')} subtitle={d?.school}>
       {error ? (
         <div className="p-4"><ErrorState error={error} onRetry={reload} /></div>
       ) : loading && !d ? (
@@ -1514,52 +1522,52 @@ export function ParentFeesPanel({ studentId, studentName }: { studentId: string;
         <div>
           <div className="px-5 py-4">
             {d.billed === 0 ? (
-              <p className="body-6 text-ink-soft">No fees have been invoiced for {first} yet.</p>
+              <p className="body-6 text-ink-soft">{t('fees.noneInvoiced', { name: first })}</p>
             ) : d.balance > 0 ? (
               <>
-                <p className="caption-5 text-ink-soft">{first}’s balance</p>
-                <p className="mt-1 text-3xl font-semibold money text-ink">{fmtMoney(d.balance)}</p>
+                <p className="caption-5 text-ink-soft">{t('fees.balanceOf', { name: first })}</p>
+                <p className="money mt-1 break-words text-3xl font-semibold text-ink">{fmtMoney(d.balance)}</p>
                 <div className="mt-3"><Progress value={d.billed ? (100 * d.paid) / d.billed : 0} tone="ok" /></div>
-                <p className="caption-5 mt-1 text-ink-soft">{fmtMoney(d.paid)} paid of {fmtMoney(d.billed)}</p>
+                <p className="caption-5 money mt-1 text-ink-soft">{t('fees.paidOf', { paid: fmtMoney(d.paid), billed: fmtMoney(d.billed) })}</p>
               </>
             ) : (
               <div className="flex items-center gap-3">
                 <CheckCircle2 weight="fill" className="h-10 w-10 shrink-0 text-growth" />
-                <div>
-                  <p className="font-semibold">All paid. Thank you!</p>
-                  <p className="caption-5 text-ink-soft">{d.balance < 0 ? `${fmtMoney(-d.balance)} credit carried forward` : `${fmtMoney(d.paid)} paid this term`}</p>
+                <div className="min-w-0">
+                  <p className="font-semibold">{t('fees.allPaid')}</p>
+                  <p className="caption-5 money text-ink-soft">{d.balance < 0 ? t('fees.credit', { amount: fmtMoney(-d.balance) }) : t('fees.paidTerm', { amount: fmtMoney(d.paid) })}</p>
                 </div>
               </div>
             )}
             {d.balance > 0 && (
               <Button size="lg" className="mt-4 w-full bg-growth hover:bg-growth/90" onClick={() => setPaying(true)}>
-                <Smartphone className="h-5 w-5" /> Pay with M-Pesa
+                <Smartphone className="h-5 w-5" /> {t('fees.payMpesa')}
               </Button>
             )}
-            {d.paybill && d.balance > 0 && <p className="caption-5 mt-2 text-center text-ink-soft">Or use Paybill {d.paybill}, account {d.learner.admissionNo}</p>}
+            {d.paybill && d.balance > 0 && <p className="caption-5 mt-2 text-center text-ink-soft">{t('fees.paybill', { pb: d.paybill, acc: d.learner.admissionNo })}</p>}
           </div>
           {d.payments.length > 0 && (
             <div className="border-t border-surface-line">
-              <p className="eyebrow px-5 pt-3 text-ink-soft">Recent payments</p>
+              <p className="eyebrow px-5 pt-3 text-ink-soft">{t('fees.recent')}</p>
               <ul className="divide-y divide-surface-line">
                 {(showAll ? d.payments : d.payments.slice(0, 3)).map((p: any) => (
                   <li key={p.id}>
                     <button onClick={() => ['confirmed', 'reversed'].includes(p.status) && setReceipt(p.id)} className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left">
                       <span className="min-w-0">
                         <span className={clsx('money block text-sm font-medium', p.status === 'reversed' && 'line-through opacity-60')}>{fmtMoney(p.amount)}</span>
-                        <span className="text-xs text-ink-soft">{fmtDate(p.paidAt ?? p.createdAt)} · {METHOD[p.method]}{p.receiptNo ? ` · ${p.receiptNo}` : ''}</span>
+                        <span className="text-xs text-ink-soft">{fmtDate(p.paidAt ?? p.createdAt)} · {word('method', p.method, METHOD[p.method])}{p.receiptNo ? ` · ${p.receiptNo}` : ''}</span>
                       </span>
-                      <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>
+                      <Badge tone={STATUS_TONE[p.status]}>{word('pay', p.status, STATUS_LABEL[p.status])}</Badge>
                     </button>
                   </li>
                 ))}
               </ul>
-              {d.payments.length > 3 && <button onClick={() => setShowAll(!showAll)} className="w-full border-t border-surface-line py-2.5 text-sm font-semibold text-brand">{showAll ? 'Show less' : `Show all ${d.payments.length}`}</button>}
+              {d.payments.length > 3 && <button onClick={() => setShowAll(!showAll)} className="w-full border-t border-surface-line py-2.5 text-sm font-semibold text-brand">{showAll ? t('fees.showLess') : t('fees.showAll', { n: d.payments.length })}</button>}
             </div>
           )}
         </div>
       )}
-      <Modal open={paying} onClose={() => { setPaying(false); reload(); }} title={`Pay fees for ${first}`}>
+      <Modal open={paying} onClose={() => { setPaying(false); reload(); }} title={t('fees.payFor', { name: first })}>
         {d && (
           <MpesaFlow
             endpoint={`/finance/my/children/${studentId}/mpesa`}

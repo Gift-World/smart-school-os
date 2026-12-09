@@ -18,7 +18,7 @@ export interface RoleRef {
 
 export interface Auth {
   sessionId: string;
-  user: { id: string; email: string; fullName: string; isPlatformAdmin: boolean };
+  user: { id: string; email: string; fullName: string; isPlatformAdmin: boolean; language: 'en' | 'sw' };
   institutionId: string | null;
   roles: RoleRef[];
   activeRole: RoleRef | null;
@@ -71,6 +71,7 @@ export const loadAuth: MiddlewareHandler<Env> = async (c, next) => {
       const s = (
         await systemRead<any>(
           `select s.id, s.institution_id, s.active_role_id, s.is_demo, u.id as user_id, u.email, u.full_name, u.is_platform_admin,
+             to_jsonb(u)->>'language' as language,
              i.country, i.timezone, i.currency, i.locale,
              coalesce((select json_agg(json_build_object('id', r.id, 'key', r.key, 'name', r.name, 'dashboard', r.dashboard, 'permissions', r.permissions))
                        from memberships m join roles r on r.id = m.role_id
@@ -94,7 +95,8 @@ export const loadAuth: MiddlewareHandler<Env> = async (c, next) => {
       return {
         sessionId: s.id,
         // A password-free demo session never gets platform-wide powers (it could see real schools).
-        user: { id: s.user_id, email: s.email, fullName: s.full_name, isPlatformAdmin: s.is_platform_admin && !s.is_demo },
+        // to_jsonb above: the language column only exists once migration 0024 is applied.
+        user: { id: s.user_id, email: s.email, fullName: s.full_name, isPlatformAdmin: s.is_platform_admin && !s.is_demo, language: s.language === 'sw' ? 'sw' : 'en' },
         demo: !!s.is_demo,
         institutionId: roles.length ? s.institution_id : null,
         roles: roles.map(strip),

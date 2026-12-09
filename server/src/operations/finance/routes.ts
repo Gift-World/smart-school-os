@@ -6,6 +6,7 @@ import { localDate, addDays } from '../../core/lib/time.js';
 import type { Permission } from '../../core/authz/permissions.js';
 import type { Tx } from '../../core/db/client.js';
 import { queueMessage, smsMoney } from '../../core/messaging/outbox.js';
+import { SMS, languagesOf, type Lang } from '../../core/messaging/lang.js';
 import { BAL_CTE, confirmPayment, formatDocNo, nextDocNo, paybillNumber, primaryGuardian, reserveNumbers, statement, studentBalance, tzName } from './ledger.js';
 import { handleC2bConfirmation, handleStkCallback, mpesaMode, normalizeMpesaPhone, sendStkPush, settleDueSimulation } from './mpesa.js';
 import { insertRows, round2 } from './util.js';
@@ -1049,10 +1050,16 @@ async function reminderTargets(tx: Tx, input: z.infer<typeof reminderSchema>) {
   ).rows;
 }
 
-function reminderText(t: any, school: { name: string; currency: string }, note?: string) {
-  const pb = paybillNumber();
-  const how = pb ? `Pay via M-Pesa Paybill ${pb}, account ${t.admission_no}.` : `Use admission number ${t.admission_no} as the account when paying.`;
-  return `Dear ${String(t.guardian_name).split(' ')[0]}, a friendly reminder that ${t.first_name} ${t.last_name}'s fee balance is ${smsMoney(t.balance, school.currency)}. ${how}${note ? ` ${note}` : ''} Thank you. ${school.name}`;
+function reminderText(t: any, school: { name: string; currency: string }, note?: string, lang: Lang = 'en') {
+  return SMS.feeReminder(lang, {
+    guardian: String(t.guardian_name).split(' ')[0],
+    learner: `${t.first_name} ${t.last_name}`,
+    balance: smsMoney(t.balance, school.currency),
+    admissionNo: t.admission_no,
+    paybill: paybillNumber() || null,
+    note,
+    school: school.name,
+  });
 }
 
 financeRoutes.post('/finance/reminders/preview', async (c) => {
@@ -1075,6 +1082,7 @@ financeRoutes.post('/finance/reminders', async (c) => {
     const targets = await reminderTargets(tx, input);
     const school = await schoolName(tx, auth.institutionId);
     let sent = 0, noConsent = 0, noPhone = 0;
+    const langs = await languagesOf(tx, targets.map((t) => t.user_id));
     for (const t of targets) {
       if (!t.sms_ok) {
         noConsent++;
@@ -1084,7 +1092,7 @@ financeRoutes.post('/finance/reminders', async (c) => {
         noPhone++;
         continue;
       }
-      await queueMessage(tx, { institutionId: auth.institutionId, to: t.phone, toName: t.guardian_name, toUserId: t.user_id, template: 'fees.reminder', body: reminderText(t, school, input.note), entity: 'student', entityId: t.id, createdBy: auth.user.id });
+      await queueMessage(tx, { institutionId: auth.institutionId, to: t.phone, toName: t.guardian_name, toUserId: t.user_id, template: 'fees.reminder', body: reminderText(t, school, input.note, langs.get(t.user_id)), entity: 'student', entityId: t.id, createdBy: auth.user.id });
       sent++;
     }
     await audit(tx, auth, 'fees.reminders_sent', 'finance', null, { sent, noConsent, noPhone, classId: input.classId ?? null, minBalance: input.minBalance });

@@ -5,7 +5,7 @@ import { hexToRgbTriplet, setDisplayLocale } from './format';
 export type Dashboard = 'principal' | 'teacher' | 'student' | 'parent' | 'staff';
 export interface Role { id: string; key: string; name: string; dashboard: Dashboard }
 export interface Me {
-  user: { id: string; email: string; fullName: string; isPlatformAdmin: boolean } | null;
+  user: { id: string; email: string; fullName: string; isPlatformAdmin: boolean; language?: 'en' | 'sw' } | null;
   institution: { id: string; name: string; type: string; curriculum: string; region: string | null; motto: string | null; logoUrl: string | null; primaryColor: string; country: string; currency: string; locale: string; timezone: string } | null;
   country?: { code: string; name: string; currency: string; locale: string; timezone: string; regionLabel: string; regions?: string[]; phone: { dial: string; example: string }; curricula: string[]; payments: { key: string; name: string; status: string }[]; dataProtection: string };
   subscription: { status: string; planName: string; planCode: string; trialEndsAt: string | null; modules: string[] } | null;

@@ -1,5 +1,6 @@
 import type { Tx } from '../../core/db/client.js';
 import { queueMessage, smsMoney } from '../../core/messaging/outbox.js';
+import { SMS, languageOf } from '../../core/messaging/lang.js';
 import { localDate, tz } from '../../core/lib/time.js';
 
 /**
@@ -187,14 +188,23 @@ export async function sendReceiptSms(tx: Tx, institutionId: string, paymentId: s
   const g = await primaryGuardian(tx, p.student_id);
   if (!g || !g.smsOk || !g.phone) return false;
   const { balance } = await studentBalance(tx, p.student_id);
-  const balText = balance > 0 ? `Balance: ${smsMoney(balance, p.currency)}.` : balance < 0 ? `Credit: ${smsMoney(-balance, p.currency)}.` : 'Fees fully paid.';
+  const lang = await languageOf(tx, g.userId);
   await queueMessage(tx, {
     institutionId,
     to: g.phone,
     toName: g.name,
     toUserId: g.userId,
     template: 'fees.receipt',
-    body: `Dear ${firstName(g.name)}, we have received ${smsMoney(p.amount, p.currency)} for ${p.first_name} ${p.last_name} (Adm ${p.admission_no}). Receipt ${p.receipt_no}. ${balText} Thank you. ${p.school}`,
+    body: SMS.receipt(lang, {
+      guardian: firstName(g.name),
+      amount: smsMoney(p.amount, p.currency),
+      learner: `${p.first_name} ${p.last_name}`,
+      admissionNo: p.admission_no,
+      receiptNo: p.receipt_no,
+      balance,
+      balanceText: smsMoney(Math.abs(balance), p.currency),
+      school: p.school,
+    }),
     entity: 'payment',
     entityId: paymentId,
     createdBy,

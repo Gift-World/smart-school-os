@@ -38,6 +38,7 @@ const MARK: Record<string, { label: string; tone: string; active: string }> = {
   sick_bay: { label: 'Sick bay', tone: 'text-warn', active: 'bg-amber-500 text-white border-amber-500' },
   exeat: { label: 'Away', tone: 'text-brand', active: 'bg-brand text-white border-brand' },
 };
+const SICK_OUTCOME: Record<string, string> = { back_to_class: 'Back to class', resting: 'Resting in sick bay', sent_home: 'Sent home', referred: 'Referred' };
 const when = (iso: string) => `${fmtDate(iso, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmtTime(iso)}`;
 
 function exeatBadge(e: any): ReactNode {
@@ -260,7 +261,7 @@ function ExeatRequestForm({ studentId, words, staff, onDone, onClose }: { studen
   );
 }
 
-function SignOutSheet({ exeat, onClose, onDone }: { exeat: any; onClose: () => void; onDone: () => void }) {
+export function SignOutSheet({ exeat, onClose, onDone }: { exeat: any; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const { data } = useApi<any>(`/boarding/exeats/${exeat.id}/collectors`);
   const [busy, setBusy] = useState<string | null>(null);
@@ -309,7 +310,7 @@ function SignOutSheet({ exeat, onClose, onDone }: { exeat: any; onClose: () => v
   );
 }
 
-function ExeatRow({ e, onChanged, canDecide }: { e: any; onChanged: () => void; canDecide: boolean }) {
+export function ExeatRow({ e, onChanged, canDecide }: { e: any; onChanged: () => void; canDecide: boolean }) {
   const toast = useToast();
   const [sheet, setSheet] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -481,6 +482,13 @@ function TonightTab({ data, words, onRoll }: { data: any; words: Words; onRoll: 
               <RollStatus label={evening ? 'Evening roll call' : 'Morning roll call'} roll={now} />
               {other && <RollStatus label="Morning roll call" roll={other} muted />}
               {h.rolls.prep && <RollStatus label="Prep" roll={h.rolls.prep} muted />}
+              {(data.sickBay ?? []).filter((v: any) => v.houseId === h.id).map((v: any) => (
+                <div key={v.id} className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2">
+                  <FirstAidKit weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+                  <span className="caption-4 min-w-0 flex-1"><span className="font-semibold">{v.name}</span> · sick bay {fmtTime(v.visitedAt)}: {v.complaint}</span>
+                  <span className="caption-5 shrink-0 font-semibold text-ink-soft">{SICK_OUTCOME[v.outcome] ?? v.outcome}</span>
+                </div>
+              ))}
             </div>
             <Button className="mt-4 w-full" size="lg" variant={now ? 'secondary' : 'primary'} onClick={() => onRoll(h.id)}>
               {evening ? <Moon weight="fill" className="h-5 w-5" /> : <SunHorizon weight="fill" className="h-5 w-5" />} {now ? 'Update roll call' : 'Take roll call'}

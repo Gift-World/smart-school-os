@@ -23,16 +23,16 @@ const ROLE_NAMES: Partial<Record<InstitutionType, RoleNames>> = {
   secondary: { ...SCHOOL_K12, owner: 'Owner / Board of Management' },
   tvet: {
     owner: 'Owner / Governing Council', principal: 'Principal', deputy: 'Deputy Principal (Academics)', teacher: 'Trainer', finance: 'Finance Officer',
-    registrar: 'Registrar', nurse: 'Institute Nurse', security: 'Security / Gate', student: 'Trainee', parent: 'Parent / Sponsor',
+    registrar: 'Registrar', nurse: 'Institute Nurse', security: 'Security / Gate', student: 'Trainee', parent: 'Parent / Sponsor', house_parent: 'Hostel Warden',
   },
   college: {
     owner: 'Owner / Governing Council', principal: 'Principal', deputy: 'Deputy Principal (Academics)', teacher: 'Lecturer', finance: 'Finance Officer',
-    nurse: 'College Nurse', student: 'Student', parent: 'Parent / Sponsor',
+    nurse: 'College Nurse', student: 'Student', parent: 'Parent / Sponsor', house_parent: 'Hostel Warden',
   },
   university: {
     owner: 'University Council / Owner', principal: 'Vice-Chancellor', deputy: 'Deputy Vice-Chancellor / Dean', teacher: 'Lecturer', finance: 'Finance Officer',
     hr: 'Human Resources', registrar: 'Academic Registrar', driver: 'University Driver', cook: 'Catering Staff', security: 'Campus Security',
-    nurse: 'Health Centre Nurse', librarian: 'University Librarian', student: 'Student', parent: 'Sponsor / Guardian',
+    nurse: 'Health Centre Nurse', librarian: 'University Librarian', student: 'Student', parent: 'Sponsor / Guardian', house_parent: 'Hall Warden',
   },
 };
 

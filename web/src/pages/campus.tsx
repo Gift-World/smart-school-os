@@ -6,6 +6,7 @@ import {
   ShieldWarning, Package, BookOpen, ArrowCounterClockwise, PencilSimple, Trash, Users, MagnifyingGlass, Clock, IdentificationCard, SteeringWheel,
 } from '@phosphor-icons/react';
 import { useApi } from '../lib/hooks';
+import { ExeatRow } from './boarding';
 import { api, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useTerms } from '../lib/terms';
@@ -988,8 +989,38 @@ export function GatePage() {
           </Card>
         </div>
       )}
+      <GateBoarders />
       {modal === 'visitor' && <VisitorForm onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); toast('Visitor signed in.'); }} />}
       {modal === 'pickup' && <PickupFlow onClose={() => { setModal(null); reload(); }} />}
+    </div>
+  );
+}
+
+/** Boarders on exeat: who may leave today (sign out to an authorised collector) and who is out (sign back in). Hidden for day schools. */
+function GateBoarders() {
+  const { data, error, reload } = useApi<any>('/boarding/gate');
+  if (error || !data?.boarding) return null;
+  return (
+    <div className="mt-5 grid gap-5 lg:grid-cols-2">
+      {data.overdue > 0 && (
+        <div className="lg:col-span-2">
+          <Alert tone="bad" title={`${data.overdue} boarder${data.overdue === 1 ? '' : 's'} not back on time`}>Tell the boarding master or house parent. Sign them in as soon as they arrive.</Alert>
+        </div>
+      )}
+      <Card title={`Boarders leaving today · ${data.leaving.length}`} subtitle="Approved exeats. Check the collector is on the pick-up list.">
+        {!data.leaving.length ? (
+          <EmptyState icon={<DoorOpen />} title="No boarders due to leave today" />
+        ) : (
+          <ul className="divide-y divide-surface-line">{data.leaving.map((e: any) => <ExeatRow key={e.id} e={e} canDecide={false} onChanged={reload} />)}</ul>
+        )}
+      </Card>
+      <Card title={`Boarders out · ${data.out.length}`} subtitle={data.overdue ? `${data.overdue} overdue` : 'Sign them back in when they return.'}>
+        {!data.out.length ? (
+          <EmptyState icon={<CheckCircle />} title="No boarders out" />
+        ) : (
+          <ul className="divide-y divide-surface-line">{data.out.map((e: any) => <ExeatRow key={e.id} e={e} canDecide={false} onChanged={reload} />)}</ul>
+        )}
+      </Card>
     </div>
   );
 }
