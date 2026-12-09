@@ -44,7 +44,7 @@ export function normalizeMpesaPhone(raw: string | null | undefined): string | nu
 const baseUrl = () => (process.env.MPESA_ENV === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke');
 
 /** YYYYMMDDHHmmss in Nairobi time, as Daraja expects. */
-function darajaTimestamp(d = new Date()) {
+export function darajaTimestamp(d = new Date()) {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
       .formatToParts(d)
@@ -195,7 +195,7 @@ async function sendRealStkPush(req: StkRequest): Promise<{ checkoutRequestId: st
   return { checkoutRequestId: data.CheckoutRequestID, customerMessage: data.CustomerMessage ?? 'Request sent' };
 }
 
-function simReceipt() {
+export function simReceipt() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789';
   return 'TL' + Array.from(randomBytes(8), (b) => chars[b % chars.length]).join('');
 }
@@ -215,10 +215,23 @@ const FRIENDLY_FAILURES: Record<number, string> = {
  */
 export async function handleStkCallback(token: string, payload: any): Promise<{ ResultCode: number; ResultDesc: string }> {
   if (!isValidCallbackToken(token)) throw new HttpError(403, 'Invalid callback token');
+  return processStkCallback(payload, null);
+}
+
+/**
+ * Applies an STK callback whose token was already checked. With `institutionId` (a school's own
+ * callback URL) only that school's payments can be touched.
+ */
+export async function processStkCallback(payload: any, institutionId: string | null): Promise<{ ResultCode: number; ResultDesc: string }> {
   const cb = payload?.Body?.stkCallback;
   if (!cb?.CheckoutRequestID) throw new HttpError(400, 'Not an STK callback');
   await withSystem(async (tx) => {
-    const p = (await tx.query<{ id: string; status: string; institution_id: string }>(`select id, status, institution_id from payments where checkout_request_id = $1 for update`, [cb.CheckoutRequestID])).rows[0];
+    const p = (
+      await tx.query<{ id: string; status: string; institution_id: string }>(
+        `select id, status, institution_id from payments where checkout_request_id = $1 and ($2::uuid is null or institution_id = $2) for update`,
+        [cb.CheckoutRequestID, institutionId],
+      )
+    ).rows[0];
     if (!p || p.status !== 'pending') return;
     const code = Number(cb.ResultCode);
     if (code === 0) {
@@ -255,20 +268,55 @@ export async function handleC2bConfirmation(token: string, institutionId: string
   return { ResultCode: 0, ResultDesc: 'Accepted' };
 }
 
-export async function recordPaybill(tx: Tx, institutionId: string, p: { reference: string; amount: number; accountRef: string; phone: string | null; payerName: string | null }) {
-  const dup = (await tx.query(`select 1 from payments where institution_id = $1 and upper(reference) = upper($2)`, [institutionId, p.reference])).rows.length;
-  if (dup) return { duplicate: true as const };
-  const acc = p.accountRef.replace(/\s/g, '');
-  const student = acc
-    ? (await tx.query<{ id: string }>(`select id from students where institution_id = $1 and upper(admission_no) = upper($2) and status = 'active'`, [institutionId, acc])).rows[0]
-    : undefined;
+export interface PaybillIn {
+  reference: string;
+  amount: number;
+  accountRef: string;
+  phone: string | null;
+  payerName: string | null;
+  /** The confirmation exactly as Safaricom sent it (kept for the trail). */
+  raw?: unknown;
+  transTime?: string | null;
+  /** When the money was received (defaults to now). */
+  paidAt?: string | null;
+  /** Learner found by the caller's matching rules; omitted = exact admission number only. */
+  match?: { studentId: string; rule: string; confidence: string } | null;
+}
+
+export async function recordPaybill(tx: Tx, institutionId: string, p: PaybillIn) {
+  const existing = (
+    await tx.query<{ id: string; amount: number }>(`select id, amount::float8 as amount from payments where institution_id = $1 and upper(reference) = upper($2) order by created_at limit 1`, [institutionId, p.reference])
+  ).rows[0];
+  if (existing) {
+    // Safaricom repeats confirmations: the same code and amount is simply acknowledged. A different
+    // amount under a recorded code is blocked and flagged for the bursar.
+    if (Math.abs(existing.amount - p.amount) > 0.001)
+      await tx.query(`insert into audit_log (institution_id, action, entity, entity_id, data) values ($1,'payment.duplicate_blocked','payment',$2,$3)`, [
+        institutionId, existing.id, JSON.stringify({ reference: p.reference, amount: p.amount, source: 'paybill' }),
+      ]);
+    return { duplicate: true as const, id: existing.id };
+  }
+  let match = p.match;
+  if (match === undefined) {
+    const acc = p.accountRef.replace(/\s/g, '');
+    const student = acc
+      ? (await tx.query<{ id: string }>(`select id from students where institution_id = $1 and upper(admission_no) = upper($2) and status = 'active'`, [institutionId, acc])).rows[0]
+      : undefined;
+    match = student ? { studentId: student.id, rule: 'admission', confidence: 'high' } : null;
+  }
   const id = (
     await tx.query<{ id: string }>(
-      `insert into payments (institution_id, student_id, method, channel, status, amount, reference, phone, payer_name, account_ref, paid_at)
-       values ($1,$2,'mpesa','paybill',$3,$4,$5,$6,$7,$8, now()) returning id`,
-      [institutionId, student?.id ?? null, student ? 'pending' : 'unmatched', p.amount, p.reference, normalizeMpesaPhone(p.phone) ?? p.phone, p.payerName, p.accountRef || null],
+      `insert into payments (institution_id, student_id, method, channel, status, amount, reference, phone, payer_name, account_ref, paid_at, raw, trans_time, match_rule, match_confidence, matched_at)
+       values ($1,$2,'mpesa','paybill',$3,$4,$5,$6,$7,$8, coalesce($9::timestamptz, now()), $10, $11, $12, $13, case when $2::uuid is null then null else now() end) returning id`,
+      [
+        institutionId, match?.studentId ?? null, match ? 'pending' : 'unmatched', p.amount, p.reference, normalizeMpesaPhone(p.phone) ?? p.phone, p.payerName, p.accountRef || null,
+        p.paidAt ?? null, p.raw === undefined ? null : JSON.stringify(p.raw), p.transTime ?? null, match?.rule ?? null, match?.confidence ?? null,
+      ],
     )
   ).rows[0].id;
-  if (student) await confirmPayment(tx, institutionId, id, { createdBy: null });
-  return { id, matched: !!student };
+  await tx.query(`insert into audit_log (institution_id, action, entity, entity_id, data) values ($1,'payment.received','payment',$2,$3)`, [
+    institutionId, id, JSON.stringify({ channel: 'paybill', reference: p.reference, amount: p.amount, accountRef: p.accountRef || null, matched: !!match, rule: match?.rule ?? null }),
+  ]);
+  if (match) await confirmPayment(tx, institutionId, id, { createdBy: null });
+  return { id, matched: !!match };
 }

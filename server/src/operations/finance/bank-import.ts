@@ -38,10 +38,12 @@ export interface BankRowOut {
   matchedBy: 'admission' | 'name' | 'chosen' | null;
   confidence: 'high' | 'medium' | null;
   reason: string | null;
+  /** Confirmed deposit slip this credit proves (the payment already exists; nothing new is posted). */
+  slipId?: string | null;
 }
 
 const PREFIX = /^(?:ADMNO|ADM|ACCNO|ACC|AC|A\/C|NO|REG|REGNO|STD|STUDENT)[\/\-.:]?/;
-const nameKey = (s: string) => s.toUpperCase().replace(/[^A-Z]+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' ');
+export const nameKey = (s: string) => s.toUpperCase().replace(/[^A-Z]+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' ');
 const admKey = (s: string) => s.toUpperCase().replace(/\s+/g, '');
 
 const MONTHS: Record<string, number> = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, SEPT: 9, OCT: 10, NOV: 11, DEC: 12 };
@@ -161,5 +163,49 @@ export function matchRows(rows: BankRowIn[], dir: Directory, recorded: Set<strin
       if (ids && ids.size > 1) return { ...base, status: 'unmatched', reason: 'Name fits several learners' };
     }
     return { ...base, status: 'unmatched', reason: 'No admission number or name found' };
+  });
+}
+
+// ───── Deposit slips: a statement credit can prove a slip the bursar already confirmed.
+export interface SlipCandidate {
+  id: string;
+  studentId: string;
+  slipNo: string | null;
+  /** Reference on the payment the slip became (normally the slip number). */
+  paymentReference: string | null;
+  amount: number;
+  date: string | null;
+}
+
+export const SLIP_SEEN_REASON = 'Recorded from a deposit slip';
+const dayDiff = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+
+/**
+ * Links statement credits to confirmed, not-yet-seen deposit slips. A credit links when its
+ * reference (or narration) carries the slip / payment reference, or else when exactly one slip
+ * has the same amount within 3 days of the credit (and the same learner, if the row matched one).
+ * A linked row becomes a duplicate ("already recorded") so the money is never posted twice.
+ */
+export function linkSlips(rows: BankRowOut[], slips: SlipCandidate[]): BankRowOut[] {
+  const free = new Map(slips.map((s) => [s.id, s]));
+  const refOf = (s: SlipCandidate) => [s.slipNo, s.paymentReference].filter((x): x is string => !!x).map((x) => x.toUpperCase());
+  const link = (r: BankRowOut, s: SlipCandidate): BankRowOut => {
+    free.delete(s.id);
+    return { ...r, status: 'duplicate', reason: SLIP_SEEN_REASON, slipId: s.id };
+  };
+  // Pass 1: references (strongest), pass 2: amount + date.
+  const out = rows.map((r) => {
+    if (r.status === 'ignored' || !(r.amount > 0) || r.reason === 'Repeated in this file') return r;
+    const ref = (r.reference ?? '').toUpperCase();
+    const text = `${ref} ${(r.description ?? '').toUpperCase()}`;
+    const hit = [...free.values()].find((s) => refOf(s).some((x) => x === ref || (x.length >= 6 && text.includes(x))));
+    return hit ? link(r, hit) : r;
+  });
+  return out.map((r) => {
+    if (r.slipId || (r.status !== 'matched' && r.status !== 'unmatched') || !r.date) return r;
+    const hits = [...free.values()].filter(
+      (s) => Math.abs(s.amount - r.amount) < 0.5 && s.date && dayDiff(s.date, r.date!) <= 3 && (!r.learner || r.learner.id === s.studentId),
+    );
+    return hits.length === 1 ? link(r, hits[0]) : r;
   });
 }

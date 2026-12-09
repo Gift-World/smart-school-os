@@ -15,6 +15,7 @@ import { dashboardRoutes } from './experience/dashboards/routes.js';
 import { networkRoutes } from './intelligence/network/routes.js';
 import { miscRoutes } from './core/platform/routes.js';
 import { financeRoutes } from './operations/finance/routes.js';
+import { slipRoutes } from './operations/finance/slips.js';
 import { assessmentRoutes } from './operations/assessments/routes.js';
 import { timetableRoutes } from './operations/timetable/routes.js';
 import { leaveRoutes } from './operations/people/leave.routes.js';
@@ -64,7 +65,7 @@ export function createApp() {
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/api/auth', authRoutes);
   app.route('/api/auth', securityRoutes);
-  const routes = [profileRoutes, inboxRoutes, academicRoutes, importRoutes, invitationRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, messagingRoutes, billingRoutes, roleRoutes, campusRoutes, calendarRoutes, reportRoutes, assistantRoutes, portalRoutes, homeworkRoutes, admissionRoutes, boardingRoutes, inventoryRoutes, payrollRoutes, registrationRoutes, dashboardRoutes, networkRoutes, miscRoutes];
+  const routes = [profileRoutes, inboxRoutes, academicRoutes, importRoutes, invitationRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, slipRoutes, messagingRoutes, billingRoutes, roleRoutes, campusRoutes, calendarRoutes, reportRoutes, assistantRoutes, portalRoutes, homeworkRoutes, admissionRoutes, boardingRoutes, inventoryRoutes, payrollRoutes, registrationRoutes, dashboardRoutes, networkRoutes, miscRoutes];
   for (const r of routes) app.route('/api', r);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

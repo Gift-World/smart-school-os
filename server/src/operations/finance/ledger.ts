@@ -156,8 +156,11 @@ export async function confirmPayment(
   if (!p) return { receiptNo: null };
   if (p.status === 'confirmed') return { receiptNo: p.receipt_no };
   if (opts.reference) {
-    const dup = (await tx.query<{ receipt_no: string | null }>(`select receipt_no from payments where institution_id = $1 and upper(reference) = upper($2) and id <> $3 and status <> 'reversed'`, [institutionId, opts.reference, paymentId])).rows[0];
+    const dup = (await tx.query<{ id: string; receipt_no: string | null }>(`select id, receipt_no from payments where institution_id = $1 and upper(reference) = upper($2) and id <> $3 and status <> 'reversed'`, [institutionId, opts.reference, paymentId])).rows[0];
     if (dup) {
+      await tx.query(`insert into audit_log (institution_id, actor_user_id, action, entity, entity_id, data) values ($1,$2,'payment.duplicate_blocked','payment',$3,$4)`, [
+        institutionId, opts.createdBy, dup.id, JSON.stringify({ reference: opts.reference, attemptId: paymentId, source: 'stk' }),
+      ]);
       await tx.query(`update payments set status = 'failed', failure_reason = $2 where id = $1`, [paymentId, `This M-Pesa transaction (${opts.reference}) is already recorded${dup.receipt_no ? ` as ${dup.receipt_no}` : ''}`]);
       return { receiptNo: null, duplicateOf: dup.receipt_no ?? undefined };
     }

@@ -10,9 +10,17 @@ import { SMS, languagesOf, type Lang } from '../../core/messaging/lang.js';
 import { BAL_CTE, confirmPayment, formatDocNo, nextDocNo, paybillNumber, primaryGuardian, reserveNumbers, statement, studentBalance, tzName } from './ledger.js';
 import { handleC2bConfirmation, handleStkCallback, mpesaMode, normalizeMpesaPhone, sendStkPush, settleDueSimulation } from './mpesa.js';
 import { insertRows, round2 } from './util.js';
-import { loadDirectory, matchRows } from './bank-import.js';
+import { linkSlips, loadDirectory, matchRows } from './bank-import.js';
+import { mpesaSchoolRoutes, schoolMpesaMode, schoolPaybill, sendSchoolStk } from './mpesa-school.js';
+import { logDuplicateAttempt, trailRoutes } from './trail.js';
+import { reconcileRoutes } from './reconcile.js';
+import { recordStatement, slipCandidates } from './slip-checks.js';
 
 export const financeRoutes = new Hono<Env>();
+// Per-school M-Pesa (settings, Safaricom callbacks), the payment trail and the daily M-Pesa check.
+financeRoutes.route('/', mpesaSchoolRoutes);
+financeRoutes.route('/', trailRoutes);
+financeRoutes.route('/', reconcileRoutes);
 
 // ───────────────────────── Guards
 /** Staff guard: finance module in the plan + one of the permissions. */
@@ -60,7 +68,7 @@ financeRoutes.get('/finance/options', async (c) => {
     ).rows;
     const levels = (await tx.query(`select l.id, l.name, l.stage, (select count(*) from students s join classes c on c.id = s.class_id where c.level_id = l.id and s.status = 'active')::int as learners from levels l order by l.sort_order`)).rows;
     const classes = (await tx.query(`select c.id, c.name, c.level_id as "levelId" from classes c join levels l on l.id = c.level_id order by l.sort_order, c.name`)).rows;
-    return { periods, levels, classes, currentPeriodId: (periods as any[]).find((p) => p.isCurrent)?.id ?? null, mpesa: mpesaMode(), paybill: paybillNumber(), canSms: can(auth, 'messages.send') };
+    return { periods, levels, classes, currentPeriodId: (periods as any[]).find((p) => p.isCurrent)?.id ?? null, mpesa: await schoolMpesaMode(tx, auth.institutionId), paybill: await schoolPaybill(tx, auth.institutionId), canSms: can(auth, 'messages.send') };
   });
   return c.json(data);
 });
@@ -402,7 +410,7 @@ async function learnerAccount(tx: Tx, studentId: string, opts: { staff: boolean 
 financeRoutes.get('/finance/learners/:id', async (c) => {
   const auth = staff(c, ...VIEW);
   const id = zUuid.parse(c.req.param('id'));
-  const r = await tenant(auth, async (tx) => ({ ...(await learnerAccount(tx, id, { staff: true })), school: (await schoolName(tx, auth.institutionId)).name, mpesa: mpesaMode(), paybill: paybillNumber() }));
+  const r = await tenant(auth, async (tx) => ({ ...(await learnerAccount(tx, id, { staff: true })), school: (await schoolName(tx, auth.institutionId)).name, mpesa: await schoolMpesaMode(tx, auth.institutionId), paybill: await schoolPaybill(tx, auth.institutionId) }));
   return c.json(r);
 });
 
@@ -414,7 +422,7 @@ financeRoutes.get('/finance/payments', async (c) => {
     z.object({
       q: z.string().trim().max(60).optional(),
       method: z.enum(['mpesa', 'bank', 'cash', 'cheque']).optional(),
-      status: z.enum(['pending', 'confirmed', 'failed', 'unmatched', 'reversed']).optional(),
+      status: z.enum(['pending', 'confirmed', 'failed', 'unmatched', 'reversed', 'not_ours']).optional(),
       classId: zUuid.optional(),
       from: zDate.optional(),
       to: zDate.optional(),
@@ -478,7 +486,7 @@ async function duplicateMessage(tx: Tx, reference: string) {
  * Records a confirmed manual payment (cash, bank, cheque, M-Pesa code): receipt number, guardian
  * SMS and audit entry. Shared by the Record payment form and the bank-statement import.
  */
-async function recordManualPayment(
+export async function recordManualPayment(
   tx: Tx,
   auth: TenantAuth,
   input: { studentId: string; amount: number; method: string; reference: string | null; paidOn?: string | null; payerName?: string | null; note?: string | null },
@@ -522,6 +530,7 @@ financeRoutes.post('/finance/payments', async (c) => {
     });
     return c.json(r, 201);
   } catch (e) {
+    if (reference && ((e instanceof HttpError && e.status === 409) || isUniqueViolation(e))) await logDuplicateAttempt(auth, reference, 'manual').catch(() => {}); // shown as a flag on the original
     if (isUniqueViolation(e)) throw new HttpError(409, `Reference ${reference} is already recorded. Nothing was saved twice.`, { reference: ['Already recorded'] });
     throw e;
   }
@@ -563,7 +572,8 @@ financeRoutes.post('/finance/bank-import', async (c) => {
           ? (await tx.query<{ r: string }>(`select upper(reference) as r from payments where upper(reference) = any($1::text[]) and status <> 'reversed'`, [refs])).rows.map((x) => x.r)
           : [],
       );
-      const rows = matchRows(input.rows, dir, recorded, localDate());
+      // Credits that prove an already-confirmed deposit slip are not posted again.
+      const rows = linkSlips(matchRows(input.rows, dir, recorded, localDate()), await slipCandidates(tx));
       const posted = new Map<number, { id: string; receiptNo: string | null }>();
       if (!input.dryRun) {
         let total = 0;
@@ -580,6 +590,7 @@ financeRoutes.post('/finance/bank-import', async (c) => {
           total += r.amount;
         }
         if (posted.size) await audit(tx, auth, 'payment.bank_import', 'institution', auth.institutionId, { rows: rows.length, posted: posted.size, total: round2(total) });
+        await recordStatement(tx, auth, rows);
       }
       const count = (s: string) => rows.filter((r) => r.status === s).length;
       return {
@@ -659,8 +670,8 @@ async function startStk(auth: TenantAuth, studentId: string, input: z.infer<type
     await audit(tx, auth, 'payment.stk_requested', 'payment', id, { amount: input.amount, phone: phone.replace(/\d{3}(\d{3})$/, '***$1') });
     return { id, accountRef: s.admission_no };
   });
-  const res = await sendStkPush({ paymentId: pay.id, phone, amount: input.amount, accountRef: pay.accountRef, description: 'School fees' });
-  return { id: pay.id, status: 'pending', phone, checkoutRequestId: res.checkoutRequestId, mode: mpesaMode(), message: `Check the phone ${phone.replace(/^254/, '0')} and enter the M-Pesa PIN to pay.` };
+  const res = await sendSchoolStk(auth.institutionId, { paymentId: pay.id, phone, amount: input.amount, accountRef: pay.accountRef, description: 'School fees' });
+  return { id: pay.id, status: 'pending', phone, checkoutRequestId: res.checkoutRequestId, mode: res.mode, message: `Check the phone ${phone.replace(/^254/, '0')} and enter the M-Pesa PIN to pay.` };
 }
 
 financeRoutes.post('/finance/mpesa/stk', async (c) => {
@@ -1141,13 +1152,13 @@ async function reminderTargets(tx: Tx, input: z.infer<typeof reminderSchema>) {
   ).rows;
 }
 
-function reminderText(t: any, school: { name: string; currency: string }, note?: string, lang: Lang = 'en') {
+function reminderText(t: any, school: { name: string; currency: string; paybill?: string | null }, note?: string, lang: Lang = 'en') {
   return SMS.feeReminder(lang, {
     guardian: String(t.guardian_name).split(' ')[0],
     learner: `${t.first_name} ${t.last_name}`,
     balance: smsMoney(t.balance, school.currency),
     admissionNo: t.admission_no,
-    paybill: paybillNumber() || null,
+    paybill: school.paybill ?? (paybillNumber() || null),
     note,
     school: school.name,
   });
@@ -1158,7 +1169,7 @@ financeRoutes.post('/finance/reminders/preview', async (c) => {
   const input = await body(c, reminderSchema);
   const r = await tenant(auth, async (tx) => {
     const t = await reminderTargets(tx, input);
-    const school = await schoolName(tx, auth.institutionId);
+    const school = { ...(await schoolName(tx, auth.institutionId)), paybill: await schoolPaybill(tx, auth.institutionId) };
     const ok = t.filter((x) => x.sms_ok && x.phone);
     return { learners: t.length, willSend: ok.length, noConsent: t.filter((x) => !x.sms_ok).length, noPhone: t.filter((x) => x.sms_ok && !x.phone).length, totalBalance: round2(t.reduce((a, b) => a + b.balance, 0)), sample: ok[0] ? reminderText(ok[0], school, input.note) : null };
   });
@@ -1171,7 +1182,7 @@ financeRoutes.post('/finance/reminders', async (c) => {
   const input = await body(c, reminderSchema);
   const r = await tenant(auth, async (tx) => {
     const targets = await reminderTargets(tx, input);
-    const school = await schoolName(tx, auth.institutionId);
+    const school = { ...(await schoolName(tx, auth.institutionId)), paybill: await schoolPaybill(tx, auth.institutionId) };
     let sent = 0, noConsent = 0, noPhone = 0;
     const langs = await languagesOf(tx, targets.map((t) => t.user_id));
     for (const t of targets) {
@@ -1221,7 +1232,7 @@ financeRoutes.get('/finance/my/children', async (c) => {
         await tx.query(`select id, method, amount::float8 as amount, receipt_no as "receiptNo", reference, paid_at as "paidAt" from payments where student_id = $1 and status = 'confirmed' order by paid_at desc limit 3`, [k.id])
       ).rows;
     const phone = await myPhone(tx, auth);
-    return { children: kids, phone: normalizeMpesaPhone(phone), mpesa: mpesaMode() };
+    return { children: kids, phone: normalizeMpesaPhone(phone), mpesa: await schoolMpesaMode(tx, auth.institutionId) };
   });
   return c.json(r);
 });
@@ -1232,7 +1243,7 @@ financeRoutes.get('/finance/my/children/:id', async (c) => {
   const r = await tenant(auth, async (tx) => {
     if (!(await isGuardianOf(tx, auth, id))) throw new HttpError(404, 'Learner not found');
     const acc = await learnerAccount(tx, id, { staff: false });
-    return { ...acc, guardian: undefined, phone: normalizeMpesaPhone(await myPhone(tx, auth)), school: (await schoolName(tx, auth.institutionId)).name, mpesa: mpesaMode(), paybill: paybillNumber() };
+    return { ...acc, guardian: undefined, phone: normalizeMpesaPhone(await myPhone(tx, auth)), school: (await schoolName(tx, auth.institutionId)).name, mpesa: await schoolMpesaMode(tx, auth.institutionId), paybill: await schoolPaybill(tx, auth.institutionId) };
   });
   return c.json(r);
 });

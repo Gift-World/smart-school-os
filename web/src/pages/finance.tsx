@@ -10,13 +10,16 @@ import { useApi } from '../lib/hooks';
 import { api, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtDate, fmtMoney, fmtTime, schoolToday } from '../lib/format';
-import { useT, type Key } from '../lib/i18n';
+import { tr, useT, type Key } from '../lib/i18n';
+import { ParentSlips, SlipAlerts, SlipsTab } from './finance-slips';
+import { ChecksTab, FlagChips, PaymentTrailModal, useAttentionFlags } from './finance/trail';
+import { MpesaSetupTab } from './finance/mpesa-setup';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Skeleton, Spinner, Stat, useToast, type Tone } from '../components/ui';
 
 // ═════════════ Shared bits
 const METHOD: Record<string, string> = { mpesa: 'M-Pesa', bank: 'Bank', cash: 'Cash', cheque: 'Cheque' };
 const STATUS_TONE: Record<string, Tone> = { confirmed: 'ok', pending: 'warn', failed: 'bad', unmatched: 'neutral', reversed: 'bad' };
-const STATUS_LABEL: Record<string, string> = { confirmed: 'Paid', pending: 'Waiting', failed: 'Failed', unmatched: 'Unmatched', reversed: 'Reversed' };
+const STATUS_LABEL: Record<string, string> = { confirmed: 'Paid', pending: 'Waiting', failed: 'Failed', unmatched: 'Unmatched', reversed: 'Reversed', not_ours: 'Not ours' };
 const REVERSAL_REASONS: { key: string; label: string; hint: string }[] = [
   { key: 'bounced_cheque', label: 'Bounced cheque', hint: 'The bank returned the cheque unpaid.' },
   { key: 'wrong_learner', label: 'Paid to the wrong learner', hint: 'Moves the money to the right learner in one step.' },
@@ -631,19 +634,22 @@ function AdjustmentsTab() {
 // ═════════════ Finance page
 const TABS = [
   { key: 'overview', label: 'Overview' },
+  { key: 'checks', label: 'Check payments' },
   { key: 'learners', label: 'Learners & balances' },
   { key: 'payments', label: 'Payments' },
   { key: 'structures', label: 'Fee structures' },
   { key: 'expenses', label: 'Expenses' },
   { key: 'unmatched', label: 'Unmatched' },
   { key: 'adjustments', label: 'Reversals & refunds' },
+  { key: 'slips', label: 'Slips to confirm' },
+  { key: 'mpesa', label: 'M-Pesa setup' },
 ] as const;
 
 export function FinancePage() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const canView = can('finance.view');
-  const visible = TABS.filter((t) => canView || !['overview', 'expenses'].includes(t.key));
+  const visible = TABS.filter((t) => (canView || !['overview', 'expenses'].includes(t.key)) && (t.key !== 'mpesa' || can('finance.manage')));
   const tab = visible.find((t) => t.key === params.get('tab'))?.key ?? visible[0].key;
   const opts = useApi<any>('/finance/options');
   const [modal, setModal] = useState<null | 'pay' | 'mpesa' | 'remind' | 'bank'>(null);
@@ -672,6 +678,7 @@ export function FinancePage() {
           <span>M-Pesa is in demo mode: payment requests complete automatically after a few seconds and no money moves. Add Daraja keys to go live.</span>
         </div>
       )}
+      <SlipAlerts key={`slip-alerts-${version}`} />
       <div className="mb-5 flex gap-1 overflow-x-auto border-b border-surface-line" role="tablist">
         {visible.map((t) => (
           <button
@@ -681,7 +688,7 @@ export function FinancePage() {
             onClick={() => setParams({ tab: t.key }, { replace: true })}
             className={clsx('-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition', tab === t.key ? 'border-brand text-brand' : 'border-transparent text-ink-soft hover:text-ink')}
           >
-            {t.label}
+            {t.key === 'slips' ? tr('slip.tab') : t.key === 'checks' ? tr('trail.tab') : t.key === 'mpesa' ? tr('mpesa.tab') : t.label}
           </button>
         ))}
       </div>
@@ -693,6 +700,9 @@ export function FinancePage() {
         {tab === 'expenses' && <ExpensesTab />}
         {tab === 'unmatched' && <UnmatchedTab />}
         {tab === 'adjustments' && <AdjustmentsTab />}
+        {tab === 'slips' && <SlipsTab />}
+        {tab === 'checks' && <ChecksTab />}
+        {tab === 'mpesa' && <MpesaSetupTab />}
       </div>
       <RecordPaymentModal open={modal === 'pay'} onClose={() => setModal(null)} onDone={bump} />
       <MpesaModal open={modal === 'mpesa'} onClose={() => setModal(null)} onDone={bump} simulator={simulator} />
@@ -754,6 +764,7 @@ const BANK_WHY: Record<string, Key> = {
   'Several admission numbers': 'bank.why.several',
   'Name fits several learners': 'bank.why.several',
   'No admission number or name found': 'bank.why.none',
+  'Recorded from a deposit slip': 'slip.bankWhy',
 };
 
 function BankImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
@@ -1123,12 +1134,18 @@ function PaymentsTab() {
   const [method, setMethod] = useState('');
   const [status, setStatus] = useState('');
   const [receipt, setReceipt] = useState<string | null>(null);
+  const [trail, setTrail] = useState<string | null>(null);
+  const tt = useT();
+  const attention = useAttentionFlags();
   useEffect(() => {
     const t = setTimeout(() => setDebounced(q.trim()), 250);
     return () => clearTimeout(t);
   }, [q]);
-  const qs = new URLSearchParams({ ...(method ? { method } : {}), ...(status ? { status } : {}), ...(debounced ? { q: debounced } : {}) });
-  const { data, error, loading, reload } = useApi<any[]>(`/finance/payments?${qs}`);
+  const qs = new URLSearchParams({ ...(method ? { method } : {}), ...(status && status !== 'attention' ? { status } : {}), ...(debounced ? { q: debounced } : {}) });
+  const api0 = useApi<any[]>(`/finance/payments?${qs}`);
+  const { error, loading } = api0;
+  const reload = () => { api0.reload(); attention.reload(); };
+  const data = status === 'attention' ? (api0.data ?? []).filter((p) => attention.flags[p.id]) : api0.data;
   const total = (data ?? []).filter((p) => p.status === 'confirmed').reduce((a, p) => a + p.amount, 0);
   return (
     <Card>
@@ -1148,6 +1165,7 @@ function PaymentsTab() {
           <option value="failed">Failed</option>
           <option value="unmatched">Unmatched</option>
           <option value="reversed">Reversed</option>
+          <option value="attention">{tt('trail.attentionFilter')}</option>
         </Select>
         {data && <p className="ml-auto text-xs text-ink-soft">{data.length} shown · {fmtMoney(total)} received</p>}
       </div>
@@ -1165,13 +1183,13 @@ function PaymentsTab() {
             </thead>
             <tbody className="divide-y divide-surface-line">
               {data.map((p) => (
-                <tr key={p.id} className="cursor-pointer hover:bg-surface-sunken/50" onClick={() => setReceipt(p.id)}>
+                <tr key={p.id} className="cursor-pointer hover:bg-surface-sunken/50" onClick={() => setTrail(p.id)}>
                   <td className="td text-sm">{fmtDate(p.paidAt ?? p.createdAt)}<p className="text-xs text-ink-soft">{fmtTime(p.paidAt ?? p.createdAt)}</p></td>
                   <td className="td">{p.studentName ? <><p className="font-medium">{p.studentName}</p><p className="text-xs text-ink-soft">{p.className}</p></> : <span className="text-sm text-ink-soft">{p.payerName ?? 'Unknown payer'}</span>}</td>
                   <td className="td text-sm">{METHOD[p.method]}{p.channel === 'stk' && <span className="text-xs text-ink-soft"> · request</span>}{p.channel === 'paybill' && <span className="text-xs text-ink-soft"> · Paybill</span>}</td>
                   <td className="td font-mono text-xs">{p.receiptNo && <p className="font-semibold">{p.receiptNo}</p>}<p className="text-ink-soft">{p.reference ?? '—'}</p></td>
                   <td className={clsx('td money text-right font-semibold', p.status === 'reversed' && 'text-ink-faint line-through')}>{fmtMoney(p.amount)}</td>
-                  <td className="td"><Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>{p.failureReason && <p className="mt-1 max-w-[180px] text-xs text-ink-soft">{p.failureReason}</p>}</td>
+                  <td className="td"><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{STATUS_LABEL[p.status] ?? p.status}</Badge>{p.failureReason && <p className="mt-1 max-w-[180px] text-xs text-ink-soft">{p.failureReason}</p>}<FlagChips flags={attention.flags[p.id]} className="mt-1 max-w-[220px]" /></td>
                 </tr>
               ))}
             </tbody>
@@ -1179,6 +1197,7 @@ function PaymentsTab() {
         </div>
       )}
       <ReceiptModal id={receipt} onClose={() => setReceipt(null)} onChanged={reload} />
+      <PaymentTrailModal id={trail} onClose={() => setTrail(null)} onOpenReceipt={(id) => { setTrail(null); setReceipt(id); }} onChanged={reload} />
     </Card>
   );
 }
@@ -1760,6 +1779,7 @@ export function ParentFeesPanel({ studentId, studentName }: { studentId: string;
             )}
             {d.paybill && d.balance > 0 && <p className="caption-5 mt-2 text-center text-ink-soft">{t('fees.paybill', { pb: d.paybill, acc: d.learner.admissionNo })}</p>}
           </div>
+          <ParentSlips studentId={studentId} name={first} onChanged={reload} />
           {d.payments.length > 0 && (
             <div className="border-t border-surface-line">
               <p className="eyebrow px-5 pt-3 text-ink-soft">{t('fees.recent')}</p>
