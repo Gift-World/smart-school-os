@@ -429,14 +429,17 @@ financeRoutes.get('/finance/payments', async (c) => {
     }),
   );
   const rows = await tenant(auth, async (tx) => {
-    const params: unknown[] = [tzName()];
+    const params: unknown[] = [];
     const where: string[] = [];
     const add = (sql: string, v: unknown) => (params.push(v), where.push(sql.replaceAll('$?', `$${params.length}`)));
+    // The time zone is bound only when a date filter uses it: an unused parameter makes Postgres refuse the query.
+    let zone = '';
+    const tz = () => (zone ||= `$${params.push(tzName())}`);
     if (q.method) add('p.method = $?', q.method);
     if (q.status) add('p.status = $?', q.status);
     if (q.classId) add('s.class_id = $?', q.classId);
-    if (q.from) add(`(coalesce(p.paid_at, p.created_at) at time zone $1)::date >= $?`, q.from);
-    if (q.to) add(`(coalesce(p.paid_at, p.created_at) at time zone $1)::date <= $?`, q.to);
+    if (q.from) add(`(coalesce(p.paid_at, p.created_at) at time zone ${tz()})::date >= $?`, q.from);
+    if (q.to) add(`(coalesce(p.paid_at, p.created_at) at time zone ${tz()})::date <= $?`, q.to);
     if (q.q) add(`(lower(coalesce(${learnerName}, '')) like $? or lower(coalesce(s.admission_no, '')) like $? or lower(coalesce(p.reference, '')) like $? or lower(coalesce(p.receipt_no, '')) like $? or lower(coalesce(p.payer_name, '')) like $?)`, `%${q.q.toLowerCase()}%`);
     return (
       await tx.query(

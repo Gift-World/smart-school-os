@@ -129,7 +129,7 @@ test('test connection and register payment alerts call Daraja with the school ke
   const fail = await b.post('/api/finance/mpesa/settings/test');
   assert.equal(fail.status, 200);
   assert.equal(fail.body.ok, false);
-  assert.match(fail.body.message, /Invalid Credentials/);
+  assert.match(fail.body.message, /did not accept the consumer key or secret/);
   oauthOk = true;
   const ok = await b.post('/api/finance/mpesa/settings/test');
   assert.equal(ok.body.ok, true);

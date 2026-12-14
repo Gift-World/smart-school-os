@@ -162,7 +162,7 @@ export function Stat({ label, value, sub, tone, icon }: { label: string; value: 
         <span className="body-5 text-ink-soft">{label}</span>
         {icon && <span className="rounded-lg bg-brand-soft p-2 text-brand [&>svg]:h-4 [&>svg]:w-4">{icon}</span>}
       </div>
-      <div className={clsx('money mt-2 text-[clamp(1.375rem,2.2vw,1.875rem)] font-semibold tracking-tight', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
+      <div className={clsx('money mt-2 text-[clamp(1rem,4.3vw,1.375rem)] font-semibold tracking-tight sm:text-[clamp(1.375rem,2.2vw,1.875rem)]', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
       {sub && <div className="caption-5 mt-1 text-ink-soft">{sub}</div>}
     </div>
   );

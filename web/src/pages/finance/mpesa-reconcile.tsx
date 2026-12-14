@@ -126,7 +126,7 @@ export function MpesaReconcileModal({ open, onClose, onDone }: { open: boolean; 
               ].map(([label, v], i) => (
                 <div key={i} className={clsx('rounded-2xl p-3', i === 2 && v !== 0 ? 'bg-red-50' : 'bg-surface-sunken/70')}>
                   <p className="caption-5 text-ink-soft">{label}</p>
-                  <p className={clsx('money text-base font-bold', i === 2 && v !== 0 && 'text-red-700')}>{fmtMoney(Number(v))}</p>
+                  <p className={clsx('money whitespace-nowrap text-[13px] font-bold sm:text-base', i === 2 && v !== 0 && 'text-red-700')}>{fmtMoney(Number(v))}</p>
                 </div>
               ))}
             </div>

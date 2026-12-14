@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Receipt, Printer, Trash, PencilSimple, Bank, Money, HandCoins, ArrowCounterClockwise, UploadSimple } from '@phosphor-icons/react';
+import { CaretDown, Receipt, Printer, Trash, PencilSimple, Bank, Money, HandCoins, ArrowCounterClockwise, UploadSimple } from '@phosphor-icons/react';
 import { parseTable } from '../components/BulkImport';
 import { xlsxToTsv } from '../lib/xlsx';
 import { Wallet, Search, Plus, Smartphone, CheckCircle2, AlertTriangle, ArrowLeft, Megaphone, Users, Clock, ChevronRight, Info, TrendUp } from '../components/icons';
@@ -17,28 +17,33 @@ import { MpesaSetupTab } from './finance/mpesa-setup';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Skeleton, Spinner, Stat, useToast, type Tone } from '../components/ui';
 
 // ═════════════ Shared bits
-const METHOD: Record<string, string> = { mpesa: 'M-Pesa', bank: 'Bank', cash: 'Cash', cheque: 'Cheque' };
+// Label maps hold translation keys; the words are looked up at render time (tr), never at module load.
+const METHOD_KEY: Record<string, Key> = { mpesa: 'method.mpesa', bank: 'method.bank', cash: 'method.cash', cheque: 'method.cheque' };
+const METHOD = (m: string): string | undefined => (METHOD_KEY[m] ? tr(METHOD_KEY[m]) : undefined);
+const METHODS = Object.keys(METHOD_KEY);
 const STATUS_TONE: Record<string, Tone> = { confirmed: 'ok', pending: 'warn', failed: 'bad', unmatched: 'neutral', reversed: 'bad' };
-const STATUS_LABEL: Record<string, string> = { confirmed: 'Paid', pending: 'Waiting', failed: 'Failed', unmatched: 'Unmatched', reversed: 'Reversed', not_ours: 'Not ours' };
-const REVERSAL_REASONS: { key: string; label: string; hint: string }[] = [
-  { key: 'bounced_cheque', label: 'Bounced cheque', hint: 'The bank returned the cheque unpaid.' },
-  { key: 'wrong_learner', label: 'Paid to the wrong learner', hint: 'Moves the money to the right learner in one step.' },
-  { key: 'duplicate', label: 'Duplicate payment', hint: 'The same money was recorded twice (e.g. a repeated M-Pesa code).' },
-  { key: 'data_entry', label: 'Recording error', hint: 'Wrong amount, date or method. Record it again correctly afterwards.' },
-  { key: 'other', label: 'Other', hint: 'Explain in the note.' },
+const STATUS_KEY: Record<string, Key> = { confirmed: 'pay.confirmed', pending: 'pay.pending', failed: 'pay.failed', unmatched: 'pay.unmatched', reversed: 'pay.reversed', not_ours: 'fees.status.notOurs' };
+const STATUS_LABEL = (s: string): string | undefined => (STATUS_KEY[s] ? tr(STATUS_KEY[s]) : undefined);
+const REVERSAL_REASONS: { key: string; label: Key; hint: Key }[] = [
+  { key: 'bounced_cheque', label: 'fees.rev.bounced', hint: 'fees.rev.bouncedHint' },
+  { key: 'wrong_learner', label: 'fees.rev.wrongLearner', hint: 'fees.rev.wrongLearnerHint' },
+  { key: 'duplicate', label: 'fees.rev.duplicate', hint: 'fees.rev.duplicateHint' },
+  { key: 'data_entry', label: 'fees.rev.dataEntry', hint: 'fees.rev.dataEntryHint' },
+  { key: 'other', label: 'fees.rev.other', hint: 'fees.rev.otherHint' },
 ];
 
 function BalanceBadge({ balance, billed }: { balance: number; billed?: number }) {
-  if (billed === 0) return <Badge>No invoice</Badge>;
-  if (balance > 0) return <Badge tone="warn">Owes {fmtMoney(balance)}</Badge>;
-  if (balance < 0) return <Badge tone="brand">Credit {fmtMoney(-balance)}</Badge>;
-  return <Badge tone="ok">Fully paid</Badge>;
+  const t = useT();
+  if (billed === 0) return <Badge>{t('fees.badge.noInvoice')}</Badge>;
+  if (balance > 0) return <Badge tone="warn">{t('fees.badge.owes', { amount: fmtMoney(balance) })}</Badge>;
+  if (balance < 0) return <Badge tone="brand">{t('fees.badge.credit', { amount: fmtMoney(-balance) })}</Badge>;
+  return <Badge tone="ok">{t('fees.badge.fullyPaid')}</Badge>;
 }
 
 /** DELETE helper (the shared api client has no delete verb). */
 async function apiDelete(path: string) {
   const res = await fetch(`/api${path}`, { method: 'DELETE', credentials: 'same-origin', headers: { 'content-type': 'application/json' } });
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Could not delete');
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? tr('fees.couldNotDelete'));
 }
 
 function errMsg(e: unknown): string | null {
@@ -51,9 +56,10 @@ function errMsg(e: unknown): string | null {
 function LearnerPicker({ value, onChange, error }: { value: any | null; onChange: (l: any | null) => void; error?: string }) {
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
+  const t = useT();
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(q.trim()), 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setDebounced(q.trim()), 250);
+    return () => clearTimeout(timer);
   }, [q]);
   const { data, loading } = useApi<any[]>(debounced.length >= 2 && !value ? `/finance/learners?q=${encodeURIComponent(debounced)}` : null);
   if (value)
@@ -61,32 +67,32 @@ function LearnerPicker({ value, onChange, error }: { value: any | null; onChange
       <div className="flex items-center justify-between gap-3 rounded-xl border border-surface-line bg-surface-sunken px-3 py-2">
         <div className="min-w-0">
           <p className="truncate font-medium">{value.name}</p>
-          <p className="text-xs text-ink-soft">Adm {value.admissionNo} · {value.className ?? 'No class'} · <span className={value.balance > 0 ? 'text-warn' : 'text-ok'}>{value.balance > 0 ? `owes ${fmtMoney(value.balance)}` : 'no balance'}</span></p>
+          <p className="text-xs text-ink-soft">{t('fees.lp.adm', { no: value.admissionNo })} · {value.className ?? t('fees.lp.noClass')} · <span className={value.balance > 0 ? 'text-warn' : 'text-ok'}>{value.balance > 0 ? t('fees.lp.owes', { amount: fmtMoney(value.balance) }) : t('fees.lp.noBalance')}</span></p>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => onChange(null)}>Change</Button>
+        <Button size="sm" variant="ghost" onClick={() => onChange(null)}>{t('fees.lp.change')}</Button>
       </div>
     );
   return (
     <div>
       <div className="relative">
         <Search className="absolute left-3 top-3 h-4 w-4 text-ink-faint" />
-        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name or admission number" className="pl-9" error={error} />
+        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('fees.lp.placeholder')} className="pl-9" error={error} />
       </div>
       {error && <p className="caption-4 mt-1 text-bad">{error}</p>}
       {debounced.length >= 2 && (
         <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-surface-line">
           {loading && !data ? (
-            <p className="p-3 text-sm text-ink-soft">Searching…</p>
+            <p className="p-3 text-sm text-ink-soft">{t('fees.lp.searching')}</p>
           ) : !data?.length ? (
-            <p className="p-3 text-sm text-ink-soft">No learner matches “{debounced}”.</p>
+            <p className="p-3 text-sm text-ink-soft">{t('fees.lp.noMatch', { q: debounced })}</p>
           ) : (
             data.slice(0, 12).map((l) => (
               <button key={l.id} type="button" onClick={() => onChange(l)} className="flex w-full items-center justify-between gap-3 border-b border-surface-line px-3 py-2 text-left last:border-0 hover:bg-surface-sunken">
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">{l.name}</span>
-                  <span className="text-xs text-ink-soft">Adm {l.admissionNo} · {l.className ?? '—'}</span>
+                  <span className="text-xs text-ink-soft">{t('fees.lp.adm', { no: l.admissionNo })} · {l.className ?? '—'}</span>
                 </span>
-                <span className={clsx('text-xs font-semibold money', l.balance > 0 ? 'text-warn' : 'text-ok')}>{l.balance > 0 ? fmtMoney(l.balance) : 'Paid'}</span>
+                <span className={clsx('text-xs font-semibold money', l.balance > 0 ? 'text-warn' : 'text-ok')}>{l.balance > 0 ? fmtMoney(l.balance) : t('fees.lp.paid')}</span>
               </button>
             ))
           )}
@@ -104,6 +110,7 @@ function RecordPaymentModal({ open, onClose, learner, onDone }: { open: boolean;
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<any | null>(null);
   const toast = useToast();
+  const t = useT();
   useEffect(() => {
     if (!open) return;
     setStudent(learner ?? null);
@@ -115,15 +122,15 @@ function RecordPaymentModal({ open, onClose, learner, onDone }: { open: boolean;
     if (student && !learner && open) setF((x) => ({ ...x, amount: student.balance > 0 ? String(Math.round(student.balance)) : x.amount }));
   }, [student]); // eslint-disable-line
   const fe = (k: string) => fieldError(err, k);
-  const refLabel = { mpesa: 'M-Pesa code', bank: 'Bank slip / transaction ref', cheque: 'Cheque number', cash: 'Reference (optional)' }[f.method]!;
+  const refLabel = t(({ mpesa: 'fees.rp.refMpesa', bank: 'fees.rp.refBank', cheque: 'fees.rp.refCheque', cash: 'fees.referenceOptional' } as Record<string, Key>)[f.method]!);
   const submit = async () => {
-    if (!student) return setErr(Object.assign(new Error('Choose a learner'), { fields: { studentId: ['Choose a learner'] } }));
+    if (!student) return setErr(Object.assign(new Error(t('fees.rp.chooseLearner')), { fields: { studentId: [t('fees.rp.chooseLearner')] } }));
     setBusy(true);
     setErr(null);
     try {
       const r = await api.post<any>('/finance/payments', { studentId: student.id, amount: Number(f.amount), method: f.method, reference: f.reference || undefined, paidOn: f.paidOn || undefined, payerName: f.payerName || undefined, note: f.note || undefined });
       setDone({ ...r, amount: Number(f.amount), name: student.name });
-      toast(`Receipt ${r.receiptNo} issued`);
+      toast(t('fees.rp.receiptIssued', { no: r.receiptNo }));
       onDone?.(r);
     } catch (e) {
       setErr(e);
@@ -132,57 +139,57 @@ function RecordPaymentModal({ open, onClose, learner, onDone }: { open: boolean;
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title={done ? 'Payment recorded' : 'Record a payment'}>
+    <Modal open={open} onClose={onClose} title={done ? t('fees.rp.titleDone') : t('fees.rp.title')}>
       {done ? (
         <div className="space-y-4 text-center">
           <CheckCircle2 weight="fill" className="mx-auto h-12 w-12 text-growth" />
           <div>
-            <p className="heading-6">{fmtMoney(done.amount)} received</p>
-            <p className="body-6 mt-1 text-ink-soft">for {done.name} · Receipt <span className="font-semibold text-ink">{done.receiptNo}</span></p>
-            <p className="body-6 mt-1">{done.balance > 0 ? <>Balance now <span className="font-semibold text-warn">{fmtMoney(done.balance)}</span></> : done.balance < 0 ? <>Credit of {fmtMoney(-done.balance)}</> : <span className="font-semibold text-ok">Fees fully paid</span>}</p>
+            <p className="heading-6">{t('fees.rp.received', { amount: fmtMoney(done.amount) })}</p>
+            <p className="body-6 mt-1 text-ink-soft">{t('fees.rp.for', { name: done.name })} <span className="font-semibold text-ink">{done.receiptNo}</span></p>
+            <p className="body-6 mt-1">{done.balance > 0 ? <>{t('fees.rp.balanceNow')} <span className="font-semibold text-warn">{fmtMoney(done.balance)}</span></> : done.balance < 0 ? <>{t('fees.rp.creditOf', { amount: fmtMoney(-done.balance) })}</> : <span className="font-semibold text-ok">{t('fees.rp.fullyPaid')}</span>}</p>
           </div>
           <div className="flex justify-center gap-2">
             <ReceiptButton paymentId={done.id} />
-            <Button onClick={onClose}>Done</Button>
+            <Button onClick={onClose}>{t('common.done')}</Button>
           </div>
         </div>
       ) : (
         <div className="space-y-4">
           {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
-          <Field label="Learner" error={undefined}>
+          <Field label={t('fees.learner')} error={undefined}>
             {learner ? <LearnerPicker value={student} onChange={() => {}} /> : <LearnerPicker value={student} onChange={setStudent} error={fe('studentId')} />}
           </Field>
           <div>
-            <span className="label">How was it paid?</span>
+            <span className="label">{t('fees.rp.how')}</span>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(['mpesa', 'bank', 'cash', 'cheque'] as const).map((m) => (
                 <button key={m} type="button" onClick={() => setF({ ...f, method: m })} className={clsx('rounded-xl border px-2 py-2 text-sm font-semibold transition', f.method === m ? 'border-brand bg-brand-soft text-brand' : 'border-surface-line hover:bg-surface-sunken')}>
-                  {METHOD[m]}
+                  {METHOD(m)}
                 </button>
               ))}
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Amount (KES)" error={fe('amount')} hint={student?.balance > 0 ? `Balance is ${fmtMoney(student.balance)}` : undefined}>
+            <Field label={t('fees.amountKes')} error={fe('amount')} hint={student?.balance > 0 ? t('fees.rp.balanceIs', { amount: fmtMoney(student.balance) }) : undefined}>
               <Input inputMode="numeric" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" />
             </Field>
             <Field label={refLabel} error={fe('reference')}>
               <Input value={f.reference} onChange={(e) => setF({ ...f, reference: f.method === 'mpesa' ? e.target.value.toUpperCase() : e.target.value })} placeholder={f.method === 'mpesa' ? 'TLK4H2J9QX' : ''} />
             </Field>
-            <Field label="Date received" error={fe('paidOn')}>
+            <Field label={t('fees.rp.dateReceived')} error={fe('paidOn')}>
               <Input type="date" max={schoolToday()} value={f.paidOn} onChange={(e) => setF({ ...f, paidOn: e.target.value })} />
             </Field>
-            <Field label="Paid by (optional)">
+            <Field label={t('fees.rp.paidBy')}>
               <Input value={f.payerName} onChange={(e) => setF({ ...f, payerName: e.target.value })} />
             </Field>
           </div>
-          <Field label="Note (optional)">
+          <Field label={t('fees.noteOptional')}>
             <Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
           </Field>
-          <p className="caption-5 text-ink-soft">A receipt is issued straight away and the guardian gets an SMS confirmation if they agreed to SMS.</p>
+          <p className="caption-5 text-ink-soft">{t('fees.rp.smsHint')}</p>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button loading={busy} onClick={submit} disabled={!f.amount}>Save payment</Button>
+            <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button loading={busy} onClick={submit} disabled={!f.amount}>{t('fees.rp.save')}</Button>
           </div>
         </div>
       )}
@@ -312,6 +319,7 @@ function MpesaFlow({ endpoint, extra, defaultAmount, defaultPhone, onPaid, onCan
 function MpesaModal({ open, onClose, learner, onDone, simulator }: { open: boolean; onClose: () => void; learner?: any | null; onDone?: () => void; simulator?: boolean }) {
   const [student, setStudent] = useState<any | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
+  const t = useT();
   useEffect(() => {
     if (open) setStudent(learner ?? null);
   }, [open, learner?.id]); // eslint-disable-line
@@ -323,10 +331,10 @@ function MpesaModal({ open, onClose, learner, onDone, simulator }: { open: boole
     return () => void (off = true);
   }, [student]);
   return (
-    <Modal open={open} onClose={onClose} title="Request an M-Pesa payment">
+    <Modal open={open} onClose={onClose} title={t('fees.mm.title')}>
       <div className="space-y-4">
-        {!learner && <Field label="Learner"><LearnerPicker value={student} onChange={setStudent} /></Field>}
-        {learner && <p className="text-sm text-ink-soft">For <span className="font-medium text-ink">{learner.name}</span></p>}
+        {!learner && <Field label={t('fees.learner')}><LearnerPicker value={student} onChange={setStudent} /></Field>}
+        {learner && <p className="text-sm text-ink-soft">{t('fees.mm.for')} <span className="font-medium text-ink">{learner.name}</span></p>}
         {student && (
           <MpesaFlow
             key={`${student.id}-${phone ?? ''}`}
@@ -345,11 +353,12 @@ function MpesaModal({ open, onClose, learner, onDone, simulator }: { open: boole
 }
 
 // ═════════════ Receipt
-function ReceiptButton({ paymentId, label = 'Receipt' }: { paymentId: string; label?: string }) {
+function ReceiptButton({ paymentId, label }: { paymentId: string; label?: string }) {
   const [open, setOpen] = useState(false);
+  const t = useT();
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}><Receipt className="h-4 w-4" /> {label}</Button>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}><Receipt className="h-4 w-4" /> {label ?? t('mp.receipt')}</Button>
       <ReceiptModal id={open ? paymentId : null} onClose={() => setOpen(false)} />
     </>
   );
@@ -359,8 +368,9 @@ function ReceiptModal({ id, onClose, onChanged }: { id: string | null; onClose: 
   const { data, error, loading, reload } = useApi<any>(id ? `/finance/payments/${id}` : null);
   const [reversing, setReversing] = useState(false);
   const reversed = data?.status === 'reversed';
+  const t = useT();
   return (
-    <Modal open={!!id} onClose={onClose} title="Receipt">
+    <Modal open={!!id} onClose={onClose} title={t('mp.receipt')}>
       {error ? (
         <ErrorState error={error} />
       ) : loading || !data ? (
@@ -369,46 +379,46 @@ function ReceiptModal({ id, onClose, onChanged }: { id: string | null; onClose: 
         <div className="print-area space-y-4">
           <div className="text-center">
             <p className="title-2 font-semibold">{data.school}</p>
-            <p className="eyebrow mt-1 text-ink-soft">Official receipt</p>
+            <p className="eyebrow mt-1 text-ink-soft">{t('fees.rc.official')}</p>
           </div>
           <div className="relative overflow-hidden rounded-2xl border border-surface-line p-4">
             {reversed && (
               <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <span className="-rotate-12 select-none rounded-xl border-4 border-bad/40 px-4 py-1 text-4xl font-bold tracking-[0.2em] text-bad/30 sm:text-5xl">REVERSED</span>
+                <span className="-rotate-12 select-none rounded-xl border-4 border-bad/40 px-4 py-1 text-4xl font-bold tracking-[0.2em] text-bad/30 sm:text-5xl">{t('fees.rc.stamp')}</span>
               </div>
             )}
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm text-ink-soft">Receipt no.</span>
+              <span className="text-sm text-ink-soft">{t('fees.rc.no')}</span>
               <span className="font-mono font-semibold">{data.receiptNo ?? '—'}</span>
             </div>
             <p className={clsx('money my-3 text-center text-3xl font-semibold', reversed && 'text-ink-faint line-through')}>{fmtMoney(data.amount)}</p>
             <dl className="grid grid-cols-2 gap-y-2 text-sm">
-              <dt className="text-ink-soft">Learner</dt><dd className="text-right font-medium">{data.studentName ?? '—'}</dd>
-              <dt className="text-ink-soft">Admission no.</dt><dd className="text-right">{data.admissionNo ?? '—'}</dd>
-              <dt className="text-ink-soft">Class</dt><dd className="text-right">{data.className ?? '—'}</dd>
-              <dt className="text-ink-soft">Method</dt><dd className="text-right">{data.methodLabel}</dd>
-              <dt className="text-ink-soft">Reference</dt><dd className="text-right font-mono">{data.reference ?? '—'}</dd>
-              <dt className="text-ink-soft">Date</dt><dd className="text-right">{data.paidAt ? `${fmtDate(data.paidAt, { day: 'numeric', month: 'short', year: 'numeric' })} ${fmtTime(data.paidAt)}` : '—'}</dd>
-              {data.recordedBy && <><dt className="text-ink-soft">Received by</dt><dd className="text-right">{data.recordedBy}</dd></>}
-              <dt className="text-ink-soft">Status</dt><dd className="text-right"><Badge tone={STATUS_TONE[data.status]}>{STATUS_LABEL[data.status]}</Badge></dd>
-              {data.balance != null && <><dt className="text-ink-soft">Balance now</dt><dd className="money text-right font-semibold">{data.balance > 0 ? fmtMoney(data.balance) : data.balance < 0 ? `Credit ${fmtMoney(-data.balance)}` : 'Fully paid'}</dd></>}
+              <dt className="text-ink-soft">{t('fees.learner')}</dt><dd className="text-right font-medium">{data.studentName ?? '—'}</dd>
+              <dt className="text-ink-soft">{t('fees.rc.admNo')}</dt><dd className="text-right">{data.admissionNo ?? '—'}</dd>
+              <dt className="text-ink-soft">{t('fees.class')}</dt><dd className="text-right">{data.className ?? '—'}</dd>
+              <dt className="text-ink-soft">{t('fees.method')}</dt><dd className="text-right">{data.methodLabel}</dd>
+              <dt className="text-ink-soft">{t('fees.reference')}</dt><dd className="text-right font-mono">{data.reference ?? '—'}</dd>
+              <dt className="text-ink-soft">{t('fees.date')}</dt><dd className="text-right">{data.paidAt ? `${fmtDate(data.paidAt, { day: 'numeric', month: 'short', year: 'numeric' })} ${fmtTime(data.paidAt)}` : '—'}</dd>
+              {data.recordedBy && <><dt className="text-ink-soft">{t('fees.rc.receivedBy')}</dt><dd className="text-right">{data.recordedBy}</dd></>}
+              <dt className="text-ink-soft">{t('fees.status')}</dt><dd className="text-right"><Badge tone={STATUS_TONE[data.status]}>{STATUS_LABEL(data.status)}</Badge></dd>
+              {data.balance != null && <><dt className="text-ink-soft">{t('fees.rp.balanceNow')}</dt><dd className="money text-right font-semibold">{data.balance > 0 ? fmtMoney(data.balance) : data.balance < 0 ? t('fees.badge.credit', { amount: fmtMoney(-data.balance) }) : t('fees.badge.fullyPaid')}</dd></>}
             </dl>
           </div>
           {data.reversal && (
             <div className={clsx('rounded-2xl px-4 py-3 text-sm', data.reversal.status === 'pending' ? 'bg-amber-50 text-amber-900' : 'bg-red-50 text-red-900')}>
               <p className="font-semibold">
-                {data.reversal.status === 'pending' ? 'Reversal waiting for approval' : `Reversed${data.reversal.reversalNo ? ` · ${data.reversal.reversalNo}` : ''}`}
-                {data.reversal.decidedAt && data.reversal.status === 'approved' && <span className="font-normal"> on {fmtDate(data.reversal.decidedAt, { day: 'numeric', month: 'short', year: 'numeric' })}</span>}
+                {data.reversal.status === 'pending' ? t('fees.rc.pendingRev') : `${t('pay.reversed')}${data.reversal.reversalNo ? ` · ${data.reversal.reversalNo}` : ''}`}
+                {data.reversal.decidedAt && data.reversal.status === 'approved' && <span className="font-normal"> {t('fees.rc.on', { date: fmtDate(data.reversal.decidedAt, { day: 'numeric', month: 'short', year: 'numeric' }) })}</span>}
               </p>
               <p className="mt-0.5">{data.reversal.reasonLabel}{data.reversal.reason ? `: ${data.reversal.reason}` : ''}</p>
-              {data.reversal.requestedBy && <p className="caption-5 mt-1 opacity-80">Requested by {data.reversal.requestedBy}{data.reversal.decidedBy && data.reversal.status === 'approved' && data.reversal.decidedBy !== data.reversal.requestedBy ? ` · approved by ${data.reversal.decidedBy}` : ''}</p>}
-              {data.reversal.newReceiptNo && <p className="caption-5 mt-1">Re-recorded for {data.reversal.reassignToName} as {data.reversal.newReceiptNo}.</p>}
+              {data.reversal.requestedBy && <p className="caption-5 mt-1 opacity-80">{t('fees.rc.requestedBy', { name: data.reversal.requestedBy })}{data.reversal.decidedBy && data.reversal.status === 'approved' && data.reversal.decidedBy !== data.reversal.requestedBy ? ` · ${t('fees.rc.approvedBy', { name: data.reversal.decidedBy })}` : ''}</p>}
+              {data.reversal.newReceiptNo && <p className="caption-5 mt-1">{t('fees.rc.reRecorded', { name: data.reversal.reassignToName, no: data.reversal.newReceiptNo })}</p>}
             </div>
           )}
           <div className="flex flex-wrap justify-end gap-2 print:hidden">
-            {data.canReverse && <Button variant="ghost" className="mr-auto text-bad" onClick={() => setReversing(true)}><ArrowCounterClockwise className="h-4 w-4" /> Reverse payment</Button>}
-            <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
-            <Button onClick={onClose}>Close</Button>
+            {data.canReverse && <Button variant="ghost" className="mr-auto text-bad" onClick={() => setReversing(true)}><ArrowCounterClockwise className="h-4 w-4" /> {t('fees.rc.reverse')}</Button>}
+            <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> {t('fees.print')}</Button>
+            <Button onClick={onClose}>{t('common.close')}</Button>
           </div>
           <ReverseModal payment={reversing ? data : null} onClose={() => setReversing(false)} onDone={() => { setReversing(false); reload(); onChanged?.(); }} />
         </div>
@@ -425,6 +435,7 @@ function ReverseModal({ payment, onClose, onDone }: { payment: any | null; onClo
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const toast = useToast();
+  const t = useT();
   useEffect(() => {
     setReasonCode(payment?.method === 'cheque' ? 'bounced_cheque' : payment?.method === 'mpesa' ? 'duplicate' : 'data_entry');
     setReason('');
@@ -436,7 +447,7 @@ function ReverseModal({ payment, onClose, onDone }: { payment: any | null; onClo
     setErr(null);
     try {
       const r = await api.post<any>(`/finance/payments/${payment.id}/reverse`, { reasonCode, reason, reassignToStudentId: reasonCode === 'wrong_learner' ? student?.id : undefined });
-      toast(r.message ?? 'Payment reversed');
+      toast(r.message ?? t('fees.rv.toast'));
       onDone();
     } catch (e) {
       setErr(e);
@@ -444,9 +455,10 @@ function ReverseModal({ payment, onClose, onDone }: { payment: any | null; onClo
       setBusy(false);
     }
   };
-  const hint = REVERSAL_REASONS.find((r) => r.key === reasonCode)?.hint;
+  const hintKey = REVERSAL_REASONS.find((r) => r.key === reasonCode)?.hint;
+  const hint = hintKey ? t(hintKey) : undefined;
   return (
-    <Modal open={!!payment} onClose={onClose} title="Reverse this payment">
+    <Modal open={!!payment} onClose={onClose} title={t('fees.rv.title')}>
       {payment && (
         <div className="space-y-4">
           {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
@@ -457,28 +469,28 @@ function ReverseModal({ payment, onClose, onDone }: { payment: any | null; onClo
               <p className="caption-5 truncate text-ink-soft">{payment.receiptNo} · {payment.studentName}</p>
             </div>
           </div>
-          <p className="body-6 text-ink-soft">Nothing is deleted. The receipt is marked reversed and a reversal entry is added to the statement, so the balance goes back up by this amount.</p>
-          <Field label="What happened?">
+          <p className="body-6 text-ink-soft">{t('fees.rv.explain')}</p>
+          <Field label={t('fees.rv.what')}>
             <div className="grid gap-2 sm:grid-cols-2">
               {REVERSAL_REASONS.map((r) => (
                 <button key={r.key} type="button" onClick={() => setReasonCode(r.key)}
                   className={clsx('rounded-xl border px-3 py-2 text-left text-sm transition', reasonCode === r.key ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-surface-line hover:border-ink/20')}>
-                  {r.label}
+                  {t(r.label)}
                 </button>
               ))}
             </div>
           </Field>
           {hint && <p className="caption-5 -mt-2 text-ink-soft">{hint}</p>}
           {reasonCode === 'wrong_learner' && (
-            <Field label="Move the money to" error={fieldError(err, 'reassignToStudentId')}><LearnerPicker value={student} onChange={setStudent} /></Field>
+            <Field label={t('fees.rv.moveTo')} error={fieldError(err, 'reassignToStudentId')}><LearnerPicker value={student} onChange={setStudent} /></Field>
           )}
-          <Field label="Note for the audit trail" error={fieldError(err, 'reason')}>
-            <textarea className="input min-h-[80px] text-sm" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder={reasonCode === 'bounced_cheque' ? 'e.g. Returned by Equity Bank on 3 Dec, insufficient funds' : 'What happened and who confirmed it'} />
+          <Field label={t('fees.rv.note')} error={fieldError(err, 'reason')}>
+            <textarea className="input min-h-[80px] text-sm" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder={reasonCode === 'bounced_cheque' ? t('fees.rv.phCheque') : t('fees.rv.ph')} />
           </Field>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
             <Button variant="danger" loading={busy} disabled={reason.trim().length < 3 || (reasonCode === 'wrong_learner' && !student)} onClick={submit}>
-              {reasonCode === 'wrong_learner' ? 'Reverse and reassign' : 'Reverse payment'}
+              {reasonCode === 'wrong_learner' ? t('fees.rv.reassign') : t('fees.rc.reverse')}
             </Button>
           </div>
         </div>
@@ -492,6 +504,7 @@ function RefundModal({ open, learner, credit, onClose, onDone }: { open: boolean
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const toast = useToast();
+  const t = useT();
   useEffect(() => {
     if (open) {
       setForm({ amount: String(credit), method: 'mpesa', reference: '', paidTo: '', reason: '' });
@@ -504,7 +517,7 @@ function RefundModal({ open, learner, credit, onClose, onDone }: { open: boolean
     setErr(null);
     try {
       const r = await api.post<any>(`/finance/learners/${learner.id}/refunds`, { ...form, amount: Number(form.amount) });
-      toast(`Refund ${r.refundNo} recorded`);
+      toast(t('fees.rf.toast', { no: r.refundNo }));
       onDone();
       onClose();
     } catch (e) {
@@ -514,22 +527,22 @@ function RefundModal({ open, learner, credit, onClose, onDone }: { open: boolean
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Refund credit balance">
+    <Modal open={open} onClose={onClose} title={t('fees.rf.title')}>
       <div className="space-y-4">
         {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
-        <p className="body-6 text-ink-soft">{learner?.name} has <span className="money font-semibold text-ink">{fmtMoney(credit)}</span> in credit. A refund is money going out: it is recorded on the statement and the credit goes down.</p>
+        <p className="body-6 text-ink-soft">{learner?.name} {t('fees.rf.has')} <span className="money font-semibold text-ink">{fmtMoney(credit)}</span> {t('fees.rf.inCredit')}</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Amount" error={fieldError(err, 'amount')}><Input inputMode="decimal" value={form.amount} onChange={set('amount')} /></Field>
-          <Field label="Paid out by">
-            <Select value={form.method} onChange={set('method')}>{Object.entries(METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          <Field label={t('fees.amount')} error={fieldError(err, 'amount')}><Input inputMode="decimal" value={form.amount} onChange={set('amount')} /></Field>
+          <Field label={t('fees.rf.paidOutBy')}>
+            <Select value={form.method} onChange={set('method')}>{METHODS.map((k) => <option key={k} value={k}>{METHOD(k)}</option>)}</Select>
           </Field>
-          <Field label={form.method === 'cash' ? 'Reference (optional)' : 'Reference'} error={fieldError(err, 'reference')}><Input value={form.reference} onChange={set('reference')} placeholder={form.method === 'mpesa' ? 'M-Pesa code' : form.method === 'cheque' ? 'Cheque number' : 'Slip or voucher no.'} /></Field>
-          <Field label="Paid to (optional)"><Input value={form.paidTo} onChange={set('paidTo')} placeholder={learner?.guardianName ?? 'Parent or guardian'} /></Field>
+          <Field label={form.method === 'cash' ? t('fees.referenceOptional') : t('fees.reference')} error={fieldError(err, 'reference')}><Input value={form.reference} onChange={set('reference')} placeholder={form.method === 'mpesa' ? t('fees.rp.refMpesa') : form.method === 'cheque' ? t('fees.rp.refCheque') : t('fees.rf.phSlip')} /></Field>
+          <Field label={t('fees.rf.paidTo')}><Input value={form.paidTo} onChange={set('paidTo')} placeholder={learner?.guardianName ?? t('fees.rf.phGuardian')} /></Field>
         </div>
-        <Field label="Reason" error={fieldError(err, 'reason')}><Input value={form.reason} onChange={set('reason')} placeholder="e.g. Learner transferred out at end of term" /></Field>
+        <Field label={t('fees.reason')} error={fieldError(err, 'reason')}><Input value={form.reason} onChange={set('reason')} placeholder={t('fees.rf.phReason')} /></Field>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={busy} disabled={!(Number(form.amount) > 0) || form.reason.trim().length < 3} onClick={submit}>Record refund</Button>
+          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button loading={busy} disabled={!(Number(form.amount) > 0) || form.reason.trim().length < 3} onClick={submit}>{t('fees.rf.record')}</Button>
         </div>
       </div>
     </Modal>
@@ -541,6 +554,7 @@ function AdjustmentsTab() {
   const [receipt, setReceipt] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const toast = useToast();
+  const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Spinner />;
   const pending = data.reversals.filter((r: any) => r.status === 'pending');
@@ -549,7 +563,7 @@ function AdjustmentsTab() {
     setBusy(id + action);
     try {
       await api.post(`/finance/reversals/${id}/${action}`, {});
-      toast(action === 'approve' ? 'Reversal approved. Balances updated.' : 'Reversal declined. The payment stands.');
+      toast(action === 'approve' ? t('fees.adj.approved') : t('fees.adj.declined'));
       reload();
     } catch (e) {
       toast((e as Error).message, 'bad');
@@ -560,7 +574,7 @@ function AdjustmentsTab() {
   const toggle = async (v: boolean) => {
     try {
       await api.put('/finance/settings', { reversalNeedsApproval: v });
-      toast(v ? 'A second finance manager must now approve reversals' : 'Reversals apply straight away');
+      toast(v ? t('fees.adj.needOn') : t('fees.adj.needOff'));
       reload();
     } catch (e) {
       toast((e as Error).message, 'bad');
@@ -572,52 +586,52 @@ function AdjustmentsTab() {
         <p className="text-sm font-medium"><span className="money">{fmtMoney(r.amount)}</span> · {r.studentName}</p>
         <p className="caption-5 truncate text-ink-soft">{r.receiptNo} · {r.reasonLabel}: {r.reason}</p>
         <p className="caption-5 text-ink-faint">
-          {r.requestedBy ?? 'Someone'} · {fmtDate(r.requestedAt)}
-          {r.reassignToName && ` · to ${r.reassignToName}`}
+          {r.requestedBy ?? t('fees.adj.someone')} · {fmtDate(r.requestedAt)}
+          {r.reassignToName && ` · ${t('fees.adj.to', { name: r.reassignToName })}`}
           {r.status === 'approved' && r.reversalNo && ` · ${r.reversalNo}`}
-          {r.status === 'rejected' && r.decidedBy && ` · declined by ${r.decidedBy}`}
+          {r.status === 'rejected' && r.decidedBy && ` · ${t('fees.adj.declinedBy', { name: r.decidedBy })}`}
         </p>
       </button>
       <div className="flex shrink-0 items-center gap-2">
         {r.status === 'pending' ? (
           r.canDecide ? (
             <>
-              <Button size="sm" variant="secondary" loading={busy === r.id + 'reject'} onClick={() => decide(r.id, 'reject')}>Decline</Button>
-              <Button size="sm" loading={busy === r.id + 'approve'} onClick={() => decide(r.id, 'approve')}>Approve</Button>
+              <Button size="sm" variant="secondary" loading={busy === r.id + 'reject'} onClick={() => decide(r.id, 'reject')}>{t('fees.adj.decline')}</Button>
+              <Button size="sm" loading={busy === r.id + 'approve'} onClick={() => decide(r.id, 'approve')}>{t('fees.adj.approve')}</Button>
             </>
           ) : r.isMine ? (
-            <Button size="sm" variant="ghost" loading={busy === r.id + 'reject'} onClick={() => decide(r.id, 'reject')}>Withdraw</Button>
-          ) : <Badge tone="warn">Waiting</Badge>
-        ) : <Badge tone={r.status === 'approved' ? 'bad' : 'neutral'}>{r.status === 'approved' ? 'Reversed' : 'Declined'}</Badge>}
+            <Button size="sm" variant="ghost" loading={busy === r.id + 'reject'} onClick={() => decide(r.id, 'reject')}>{t('fees.adj.withdraw')}</Button>
+          ) : <Badge tone="warn">{t('pay.pending')}</Badge>
+        ) : <Badge tone={r.status === 'approved' ? 'bad' : 'neutral'}>{r.status === 'approved' ? t('pay.reversed') : t('fees.adj.declinedBadge')}</Badge>}
       </div>
     </li>
   );
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       <div className="space-y-5 lg:col-span-2">
-        <Card title="Waiting for approval" subtitle={data.settings.reversalNeedsApproval ? 'A second finance manager approves every reversal' : 'Second approval is off: reversals apply straight away'}>
-          {pending.length === 0 ? <EmptyState icon={<CheckCircle2 />} title="Nothing waiting" description="Reversals that need a second approver appear here." /> : <ul className="divide-y divide-surface-line">{pending.map(row)}</ul>}
+        <Card title={t('fees.adj.waitingTitle')} subtitle={data.settings.reversalNeedsApproval ? t('fees.adj.subOn') : t('fees.adj.subOff')}>
+          {pending.length === 0 ? <EmptyState icon={<CheckCircle2 />} title={t('fees.adj.nothingWaiting')} description={t('fees.adj.nothingWaitingDesc')} /> : <ul className="divide-y divide-surface-line">{pending.map(row)}</ul>}
         </Card>
-        <Card title="Reversal history" subtitle="Every reversal keeps the original receipt, marked reversed">
-          {history.length === 0 ? <EmptyState icon={<ArrowCounterClockwise />} title="No reversals yet" description="Open any receipt to reverse a bounced cheque, a duplicate or a payment to the wrong learner." /> : <ul className="divide-y divide-surface-line">{history.map(row)}</ul>}
+        <Card title={t('fees.adj.history')} subtitle={t('fees.adj.historySub')}>
+          {history.length === 0 ? <EmptyState icon={<ArrowCounterClockwise />} title={t('fees.adj.none')} description={t('fees.adj.noneDesc')} /> : <ul className="divide-y divide-surface-line">{history.map(row)}</ul>}
         </Card>
       </div>
       <div className="space-y-5">
         {data.canManage && (
-          <Card title="Second approver">
+          <Card title={t('fees.adj.second')}>
             <label className="flex cursor-pointer items-start gap-3 p-4 sm:p-5">
               <input type="checkbox" className="mt-1 h-4 w-4 accent-brand" checked={data.settings.reversalNeedsApproval} onChange={(e) => toggle(e.target.checked)} />
-              <span className="body-6 text-ink-soft"><span className="block font-semibold text-ink">Require a second finance manager</span>The person who asks for a reversal can't approve it. Recommended when more than one person handles money.</span>
+              <span className="body-6 text-ink-soft"><span className="block font-semibold text-ink">{t('fees.adj.require')}</span>{t('fees.adj.requireHint')}</span>
             </label>
           </Card>
         )}
-        <Card title="Refunds paid out" subtitle="Credit balances returned to families">
-          {data.refunds.length === 0 ? <EmptyState icon={<HandCoins />} title="No refunds" description="Refund a learner's credit from their statement." /> : (
+        <Card title={t('fees.adj.refunds')} subtitle={t('fees.adj.refundsSub')}>
+          {data.refunds.length === 0 ? <EmptyState icon={<HandCoins />} title={t('fees.adj.noRefunds')} description={t('fees.adj.noRefundsDesc')} /> : (
             <ul className="divide-y divide-surface-line">
               {data.refunds.map((f: any) => (
                 <li key={f.id}>
                   <Link to={`/app/finance/learners/${f.studentId}`} className="flex min-w-0 items-center gap-3 px-4 py-3 hover:bg-surface-sunken/60 sm:px-5">
-                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{f.studentName}</span><span className="caption-5 block truncate text-ink-soft">{f.refundNo} · {METHOD[f.method]}{f.reference ? ` · ${f.reference}` : ''}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{f.studentName}</span><span className="caption-5 block truncate text-ink-soft">{f.refundNo} · {METHOD(f.method)}{f.reference ? ` · ${f.reference}` : ''}</span></span>
                     <span className="money shrink-0 text-sm font-semibold">{fmtMoney(f.amount)}</span>
                   </Link>
                 </li>
@@ -632,18 +646,21 @@ function AdjustmentsTab() {
 }
 
 // ═════════════ Finance page
+// The first five are the everyday ones; the rest sit under "More" so a phone shows one short row.
 const TABS = [
-  { key: 'overview', label: 'Overview' },
-  { key: 'checks', label: 'Check payments' },
-  { key: 'learners', label: 'Learners & balances' },
-  { key: 'payments', label: 'Payments' },
-  { key: 'structures', label: 'Fee structures' },
-  { key: 'expenses', label: 'Expenses' },
-  { key: 'unmatched', label: 'Unmatched' },
-  { key: 'adjustments', label: 'Reversals & refunds' },
-  { key: 'slips', label: 'Slips to confirm' },
-  { key: 'mpesa', label: 'M-Pesa setup' },
-] as const;
+  { key: 'overview', label: 'fees.tab.overview' },
+  { key: 'checks', label: 'trail.tab' },
+  { key: 'slips', label: 'slip.tab' },
+  { key: 'learners', label: 'fees.tab.learners' },
+  { key: 'payments', label: 'fees.tab.payments' },
+  { key: 'unmatched', label: 'fees.tab.unmatched' },
+  { key: 'structures', label: 'fees.tab.structures' },
+  { key: 'expenses', label: 'fees.tab.expenses' },
+  { key: 'adjustments', label: 'fees.tab.adjustments' },
+  { key: 'mpesa', label: 'mpesa.tab' },
+] as const satisfies readonly { key: string; label: Key }[];
+const MAIN_TABS = 5;
+const PHONE_TABS = 2;
 
 export function FinancePage() {
   const { can } = useAuth();
@@ -660,38 +677,26 @@ export function FinancePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Finance"
-        title="Fees & payments"
-        description="Invoices, M-Pesa and cash collections, balances and expenses in one place."
+        eyebrow={t('fees.eyebrow')}
+        title={t('fees.pageTitle')}
+        description={t('fees.description')}
         actions={
           <>
-            {can('finance.manage', 'finance.collect') && opts.data?.canSms && <Button variant="secondary" onClick={() => setModal('remind')}><Megaphone className="h-4 w-4" /> Fee reminders</Button>}
-            {can('finance.collect') && <Button variant="secondary" onClick={() => setModal('mpesa')}><Smartphone className="h-4 w-4" /> Request M-Pesa</Button>}
+            {can('finance.manage', 'finance.collect') && opts.data?.canSms && <Button variant="secondary" onClick={() => setModal('remind')}><Megaphone className="h-4 w-4" /> {t('fees.reminders')}</Button>}
+            {can('finance.collect') && <Button variant="secondary" onClick={() => setModal('mpesa')}><Smartphone className="h-4 w-4" /> {t('fees.requestMpesa')}</Button>}
             {can('finance.collect') && <Button variant="secondary" onClick={() => setModal('bank')}><Bank className="h-4 w-4" /> {t('bank.button')}</Button>}
-            {can('finance.collect') && <Button onClick={() => setModal('pay')}><Plus className="h-4 w-4" /> Record payment</Button>}
+            {can('finance.collect') && <Button onClick={() => setModal('pay')}><Plus className="h-4 w-4" /> {t('fees.recordPayment')}</Button>}
           </>
         }
       />
       {simulator && (
         <div className="mb-4 flex items-start gap-2 rounded-xl bg-sky-soft px-4 py-2.5 text-sm text-ink">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-          <span>M-Pesa is in demo mode: payment requests complete automatically after a few seconds and no money moves. Add Daraja keys to go live.</span>
+          <span>{t('fees.demoBanner')}</span>
         </div>
       )}
       <SlipAlerts key={`slip-alerts-${version}`} />
-      <div className="mb-5 flex gap-1 overflow-x-auto border-b border-surface-line" role="tablist">
-        {visible.map((t) => (
-          <button
-            key={t.key}
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => setParams({ tab: t.key }, { replace: true })}
-            className={clsx('-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition', tab === t.key ? 'border-brand text-brand' : 'border-transparent text-ink-soft hover:text-ink')}
-          >
-            {t.key === 'slips' ? tr('slip.tab') : t.key === 'checks' ? tr('trail.tab') : t.key === 'mpesa' ? tr('mpesa.tab') : t.label}
-          </button>
-        ))}
-      </div>
+      <FinanceTabs tabs={visible} tab={tab} onPick={(k) => setParams({ tab: k }, { replace: true })} />
       <div key={version}>
         {tab === 'overview' && <OverviewTab onRemind={() => setModal('remind')} />}
         {tab === 'learners' && <LearnersTab classes={opts.data?.classes ?? []} simulator={simulator} />}
@@ -708,6 +713,77 @@ export function FinancePage() {
       <MpesaModal open={modal === 'mpesa'} onClose={() => setModal(null)} onDone={bump} simulator={simulator} />
       <RemindersModal open={modal === 'remind'} onClose={() => setModal(null)} classes={opts.data?.classes ?? []} />
       <BankImportModal open={modal === 'bank'} onClose={() => setModal(null)} onDone={bump} />
+    </div>
+  );
+}
+
+function FinanceTabs({ tabs, tab, onPick }: { tabs: readonly (typeof TABS)[number][]; tab: string; onPick: (key: string) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  // Phones show the first two tabs (slips waiting are also announced above the tabs); wider screens show MAIN_TABS. Everything else is under "More".
+  const main = tabs.slice(0, MAIN_TABS);
+  const phoneOnlyMore = tabs.slice(PHONE_TABS, MAIN_TABS);
+  const more = tabs.slice(MAIN_TABS);
+  const inMore = more.find((x) => x.key === tab);
+  const inPhoneMore = phoneOnlyMore.find((x) => x.key === tab) ?? inMore;
+  const base = '-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition';
+  const on = 'border-brand text-brand';
+  const off = 'border-transparent text-ink-soft hover:text-ink';
+  const item = (x: (typeof TABS)[number], extra?: string) => (
+    <button
+      key={x.key}
+      role="menuitem"
+      onClick={() => {
+        onPick(x.key);
+        setOpen(false);
+      }}
+      className={clsx('block w-full rounded-lg px-3 py-2.5 text-left text-sm hover:bg-surface-sunken', tab === x.key ? 'font-semibold text-brand' : 'text-ink', extra)}
+    >
+      {t(x.label)}
+    </button>
+  );
+  return (
+    <div className="relative mb-5 flex items-end gap-1 border-b border-surface-line">
+      <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
+        {main.map((x, i) => (
+          <button key={x.key} role="tab" aria-selected={tab === x.key} onClick={() => onPick(x.key)} className={clsx(base, tab === x.key ? on : off, i >= PHONE_TABS && 'hidden sm:block')}>
+            {t(x.label)}
+          </button>
+        ))}
+      </div>
+      {(more.length > 0 || phoneOnlyMore.length > 0) && (
+        <div ref={ref} className={clsx('relative shrink-0', more.length === 0 && 'sm:hidden')}>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+            className={clsx(base, 'flex items-center gap-1', inPhoneMore ? on : off, inMore ? 'sm:border-brand sm:text-brand' : 'sm:border-transparent sm:text-ink-soft')}
+          >
+            <span className="sm:hidden">{inPhoneMore ? t(inPhoneMore.label) : t('fees.tab.more')}</span>
+            <span className="hidden sm:inline">{inMore ? t(inMore.label) : t('fees.tab.more')}</span>
+            <CaretDown className="h-3.5 w-3.5" weight="bold" />
+          </button>
+          {open && (
+            <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-56 animate-rise rounded-2xl border border-surface-line bg-white p-1 shadow-pop">
+              {phoneOnlyMore.map((x) => item(x, 'sm:hidden'))}
+              {more.map((x) => item(x))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -890,7 +966,7 @@ function BankImportModal({ open, onClose, onDone }: { open: boolean; onClose: ()
                     {pick ? <Badge tone="ok">{t('bank.matched')}</Badge> : chip(r)}
                     {learner && (r.status === 'matched' || pick) ? (
                       <span className="text-xs">
-                        <span className="font-semibold">{learner.name}</span> · Adm {learner.admissionNo}
+                        <span className="font-semibold">{learner.name}</span> · {t('fees.lp.adm', { no: learner.admissionNo })}
                         {!pick && r.matchedBy === 'name' && <span className="text-ink-soft"> · {t('bank.byName')}</span>}
                         {!pick && r.confidence === 'medium' && <span className="text-warn"> · {t('bank.check2')}</span>}
                       </span>
@@ -925,51 +1001,52 @@ function BankImportModal({ open, onClose, onDone }: { open: boolean; onClose: ()
 // ───── Overview
 function OverviewTab({ onRemind }: { onRemind: () => void }) {
   const { data: d, error, loading, reload } = useApi<any>('/finance/summary');
+  const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading || !d) return <Spinner />;
   if (!d.billed && !d.collected)
     return (
       <Card>
-        <EmptyState icon={<Wallet />} title="No invoices yet" description="Set up a fee structure for each level, then invoice every learner in one click." action={<Link to="?tab=structures"><Button>Set up fee structures</Button></Link>} />
+        <EmptyState icon={<Wallet />} title={t('fees.ov.empty')} description={t('fees.ov.emptyDesc')} action={<Link to="?tab=structures"><Button>{t('fees.ov.setUp')}</Button></Link>} />
       </Card>
     );
   const methodTotal = d.byMethod.reduce((a: number, b: any) => a + b.amount, 0);
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Billed" value={fmtMoney(d.billed)} sub={d.term ? `${d.learnersBilled} learners · ${d.term}` : `${d.learnersBilled} learners`} icon={<Receipt />} />
-        <Stat label="Collected" value={fmtMoney(d.collected)} sub={`${d.learnersCleared} fully paid`} tone="ok" icon={<HandCoins />} />
-        <Stat label="Outstanding" value={fmtMoney(d.outstanding)} sub={`${d.learnersOwing} learners owe`} tone={d.outstanding ? 'warn' : undefined} icon={<Clock />} />
-        <Stat label="Collection rate" value={d.collectionRate == null ? '—' : `${d.collectionRate}%`} sub={<Progress value={d.collectionRate ?? 0} tone={d.collectionRate >= 80 ? 'ok' : d.collectionRate >= 50 ? 'warn' : 'bad'} />} icon={<TrendUp />} />
+        <Stat label={t('fees.billed')} value={fmtMoney(d.billed)} sub={d.term ? t('fees.ov.learnersTerm', { n: d.learnersBilled, term: d.term }) : t('fees.ov.learners', { n: d.learnersBilled })} icon={<Receipt />} />
+        <Stat label={t('fees.collected')} value={fmtMoney(d.collected)} sub={t('fees.ov.fullyPaid', { n: d.learnersCleared })} tone="ok" icon={<HandCoins />} />
+        <Stat label={t('fees.outstanding')} value={fmtMoney(d.outstanding)} sub={t('fees.ov.owe', { n: d.learnersOwing })} tone={d.outstanding ? 'warn' : undefined} icon={<Clock />} />
+        <Stat label={t('fees.ov.rate')} value={d.collectionRate == null ? '—' : `${d.collectionRate}%`} sub={<Progress value={d.collectionRate ?? 0} tone={d.collectionRate >= 80 ? 'ok' : d.collectionRate >= 50 ? 'warn' : 'bad'} />} icon={<TrendUp />} />
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MiniStat label="Collected today" value={fmtMoney(d.collectedToday)} sub={`${d.paymentsToday} payment${d.paymentsToday === 1 ? '' : 's'}`} />
-        <MiniStat label="This week" value={fmtMoney(d.collectedThisWeek)} />
-        <MiniStat label="Expenses" value={fmtMoney(d.expenses.total)} sub={`${fmtMoney(d.expenses.last30)} in the last 30 days`} />
-        <MiniStat label="Net (collected − expenses)" value={fmtMoney(d.net)} tone={d.net < 0 ? 'bad' : 'ok'} />
+        <MiniStat label={t('fees.ov.today')} value={fmtMoney(d.collectedToday)} sub={t('fees.ov.payments', { count: d.paymentsToday })} />
+        <MiniStat label={t('fees.ov.week')} value={fmtMoney(d.collectedThisWeek)} />
+        <MiniStat label={t('fees.expenses')} value={fmtMoney(d.expenses.total)} sub={t('fees.ov.last30', { amount: fmtMoney(d.expenses.last30) })} />
+        <MiniStat label={t('fees.ov.net')} value={fmtMoney(d.net)} tone={d.net < 0 ? 'bad' : 'ok'} />
       </div>
       {(d.pendingReversals > 0 || d.reversed > 0) && (
         <Link to="?tab=adjustments" className="flex min-w-0 items-center gap-3 rounded-2xl border border-surface-line bg-white px-4 py-3 hover:bg-surface-sunken/60">
           <AlertTriangle className="h-5 w-5 shrink-0 text-warn" />
           <span className="min-w-0 flex-1 text-sm">
-            {d.pendingReversals > 0 ? <><span className="font-semibold">{d.pendingReversals} reversal{d.pendingReversals === 1 ? '' : 's'} waiting for approval.</span> </> : null}
-            <span className="text-ink-soft">{d.reversed} payment{d.reversed === 1 ? '' : 's'} reversed (<span className="money">{fmtMoney(d.reversedAmount)}</span>), not counted as collected.</span>
+            {d.pendingReversals > 0 ? <><span className="font-semibold">{t('fees.ov.pendingRev', { count: d.pendingReversals })}</span> </> : null}
+            <span className="text-ink-soft">{t('fees.ov.reversed', { count: d.reversed })} (<span className="money">{fmtMoney(d.reversedAmount)}</span>), {t('fees.ov.notCounted')}</span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-ink-faint" />
         </Link>
       )}
       {d.unmatched > 0 && (
         <Link to="?tab=unmatched" className="block">
-          <Alert tone="warn" title={`${d.unmatched} Paybill payment${d.unmatched === 1 ? '' : 's'} need a learner`}>
-            {fmtMoney(d.unmatchedAmount)} arrived with an account number that matches no admission number. Assign {d.unmatched === 1 ? 'it' : 'them'} so balances stay right.
+          <Alert tone="warn" title={t('fees.ov.unmatchedTitle', { count: d.unmatched })}>
+            {t('fees.ov.unmatchedBody', { count: d.unmatched, amount: fmtMoney(d.unmatchedAmount) })}
           </Alert>
         </Link>
       )}
       <div className="grid gap-5 lg:grid-cols-3">
-        <Card title="Collections, last 30 days" className="lg:col-span-2">
+        <Card title={t('fees.ov.trend')} className="lg:col-span-2">
           <div className="h-64 px-2 py-4">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={d.trend.map((t: any) => ({ ...t, label: fmtDate(t.date) }))} margin={{ left: 4, right: 12 }}>
+              <AreaChart data={d.trend.map((x: any) => ({ ...x, label: fmtDate(x.date) }))} margin={{ left: 4, right: 12 }}>
                 <defs>
                   <linearGradient id="fin" x1="0" x2="0" y1="0" y2="1">
                     <stop offset="0%" stopColor="#16A34A" stopOpacity={0.25} />
@@ -979,18 +1056,18 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
                 <CartesianGrid stroke="#eef2f7" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#94a3b8' }} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={18} />
                 <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} />
-                <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 12 }} formatter={(v: any, _n: any, p: any) => [`${fmtMoney(Number(v))} · ${p.payload.count} payments`, 'Collected']} />
+                <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 12 }} formatter={(v: any, _n: any, p: any) => [t('fees.ov.tip', { amount: fmtMoney(Number(v)), n: p.payload.count }), t('fees.collected')]} />
                 <Area type="monotone" dataKey="amount" stroke="#16A34A" strokeWidth={2} fill="url(#fin)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </Card>
-        <Card title="How parents pay">
+        <Card title={t('fees.ov.how')}>
           <div className="space-y-3 p-5">
-            {d.byMethod.length === 0 && <p className="text-sm text-ink-soft">No payments yet.</p>}
+            {d.byMethod.length === 0 && <p className="text-sm text-ink-soft">{t('fees.ov.noPayments')}</p>}
             {d.byMethod.map((m: any) => (
               <div key={m.method}>
-                <div className="mb-1 flex min-w-0 justify-between gap-2 text-sm"><span className="min-w-0 truncate font-medium">{METHOD[m.method]}</span><span className="money shrink-0 text-right text-ink-soft">{fmtMoney(m.amount)} · {m.count}</span></div>
+                <div className="mb-1 flex min-w-0 justify-between gap-2 text-sm"><span className="min-w-0 truncate font-medium">{METHOD(m.method)}</span><span className="money shrink-0 text-right text-ink-soft">{fmtMoney(m.amount)} · {m.count}</span></div>
                 <Progress value={methodTotal ? (100 * m.amount) / methodTotal : 0} tone={m.method === 'mpesa' ? 'ok' : 'brand'} />
               </div>
             ))}
@@ -998,14 +1075,14 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
         </Card>
       </div>
       <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
-        <Card title="By class">
+        <Card title={t('fees.ov.byClass')}>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[460px]">
-              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Class</th><th className="th text-right">Collected</th><th className="th text-right">Outstanding</th><th className="th w-32">Rate</th></tr></thead>
+              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">{t('fees.class')}</th><th className="th text-right">{t('fees.collected')}</th><th className="th text-right">{t('fees.outstanding')}</th><th className="th w-32">{t('fees.rate')}</th></tr></thead>
               <tbody className="divide-y divide-surface-line">
                 {d.byClass.map((c: any) => (
                   <tr key={c.id}>
-                    <td className="td"><Link to={`?tab=learners&classId=${c.id}`} className="font-medium hover:text-brand">{c.name}</Link><p className="text-xs text-ink-soft">{c.owing} of {c.learners} owe</p></td>
+                    <td className="td"><Link to={`?tab=learners&classId=${c.id}`} className="font-medium hover:text-brand">{c.name}</Link><p className="text-xs text-ink-soft">{t('fees.ov.ofOwe', { owing: c.owing, learners: c.learners })}</p></td>
                     <td className="td text-right money">{fmtMoney(c.collected)}</td>
                     <td className="td text-right money text-warn">{fmtMoney(c.outstanding)}</td>
                     <td className="td"><div className="flex items-center gap-2"><Progress value={c.rate ?? 0} tone={(c.rate ?? 0) >= 80 ? 'ok' : 'warn'} /><span className="w-9 text-right text-xs money">{c.rate ?? '—'}%</span></div></td>
@@ -1015,9 +1092,9 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
             </table>
           </div>
         </Card>
-        <Card title="Largest balances" action={<Button size="sm" variant="secondary" onClick={onRemind}><Megaphone className="h-3.5 w-3.5" /> Remind</Button>}>
+        <Card title={t('fees.ov.largest')} action={<Button size="sm" variant="secondary" onClick={onRemind}><Megaphone className="h-3.5 w-3.5" /> {t('fees.ov.remind')}</Button>}>
           {d.arrears.length === 0 ? (
-            <EmptyState icon={<CheckCircle2 />} title="Nobody owes fees" description="Every invoiced learner has paid in full." />
+            <EmptyState icon={<CheckCircle2 />} title={t('fees.ov.nobody')} description={t('fees.ov.nobodyDesc')} />
           ) : (
             <ul className="divide-y divide-surface-line">
               {d.arrears.map((a: any) => (
@@ -1025,7 +1102,7 @@ function OverviewTab({ onRemind }: { onRemind: () => void }) {
                   <Link to={`/app/finance/learners/${a.id}`} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-surface-sunken/60">
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{a.name}</span>
-                      <span className="text-xs text-ink-soft">{a.className} · {a.lastPaymentAt ? `last paid ${fmtDate(a.lastPaymentAt)}` : 'no payment yet'}</span>
+                      <span className="text-xs text-ink-soft">{a.className} · {a.lastPaymentAt ? t('fees.ov.lastPaid', { date: fmtDate(a.lastPaymentAt) }) : t('fees.ov.noPaymentYet')}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2"><span className="font-semibold money text-warn">{fmtMoney(a.balance)}</span><ChevronRight className="h-4 w-4 text-ink-faint" /></span>
                   </Link>
@@ -1059,9 +1136,10 @@ function LearnersTab({ classes, simulator }: { classes: any[]; simulator: boolea
   const [filter, setFilter] = useState('all');
   const [pay, setPay] = useState<any | null>(null);
   const [stk, setStk] = useState<any | null>(null);
+  const t = useT();
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(q.trim()), 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setDebounced(q.trim()), 250);
+    return () => clearTimeout(timer);
   }, [q]);
   const qs = new URLSearchParams({ filter, sort: filter === 'owing' ? 'balance' : 'name', ...(classId ? { classId } : {}), ...(debounced ? { q: debounced } : {}) });
   const { data, error, loading, reload } = useApi<any[]>(`/finance/learners?${qs}`);
@@ -1071,37 +1149,37 @@ function LearnersTab({ classes, simulator }: { classes: any[]; simulator: boolea
       <div className="flex flex-wrap items-center gap-2 border-b border-surface-line p-3">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Search className="absolute left-3 top-3 h-4 w-4 text-ink-faint" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or admission no." className="pl-9" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('fees.ln.search')} className="pl-9" />
         </div>
         <Select value={classId} onChange={(e) => setClassId(e.target.value)} className="w-auto">
-          <option value="">All classes</option>
+          <option value="">{t('fees.allClasses')}</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </Select>
         <Select value={filter} onChange={(e) => setFilter(e.target.value)} className="w-auto">
-          <option value="all">Everyone</option>
-          <option value="owing">Owing</option>
-          <option value="cleared">Fully paid</option>
-          <option value="credit">In credit</option>
-          <option value="unbilled">Not invoiced</option>
+          <option value="all">{t('fees.ln.everyone')}</option>
+          <option value="owing">{t('fees.ln.owing')}</option>
+          <option value="cleared">{t('fees.ln.cleared')}</option>
+          <option value="credit">{t('fees.ln.credit')}</option>
+          <option value="unbilled">{t('fees.ln.unbilled')}</option>
         </Select>
-        {data && <p className="ml-auto text-xs text-ink-soft">{data.length} learners · owing <span className="font-semibold text-warn">{fmtMoney(totals.owing)}</span></p>}
+        {data && <p className="ml-auto text-xs text-ink-soft">{t('fees.ln.count', { n: data.length })} <span className="font-semibold text-warn">{fmtMoney(totals.owing)}</span></p>}
       </div>
       {error ? (
         <div className="p-4"><ErrorState error={error} onRetry={reload} /></div>
       ) : loading && !data ? (
         <div className="p-4"><Skeleton className="h-64" /></div>
       ) : !data?.length ? (
-        <EmptyState icon={<Users />} title="No learners match" description="Try another class, filter or search." />
+        <EmptyState icon={<Users />} title={t('fees.ln.none')} description={t('fees.ln.noneDesc')} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px]">
             <thead className="border-b border-surface-line bg-surface-sunken/60">
-              <tr><th className="th">Learner</th><th className="th">Class</th><th className="th text-right">Billed</th><th className="th text-right">Paid</th><th className="th text-right">Balance</th><th className="th">Last payment</th><th className="th" /></tr>
+              <tr><th className="th">{t('fees.learner')}</th><th className="th">{t('fees.class')}</th><th className="th text-right">{t('fees.billed')}</th><th className="th text-right">{t('fees.paid')}</th><th className="th text-right">{t('fees.balance')}</th><th className="th">{t('fees.ln.lastPayment')}</th><th className="th" /></tr>
             </thead>
             <tbody className="divide-y divide-surface-line">
               {data.map((r) => (
                 <tr key={r.id} className="hover:bg-surface-sunken/50">
-                  <td className="td"><Link to={`/app/finance/learners/${r.id}`} className="font-medium hover:text-brand">{r.name}</Link><p className="text-xs text-ink-soft">Adm {r.admissionNo}</p></td>
+                  <td className="td"><Link to={`/app/finance/learners/${r.id}`} className="font-medium hover:text-brand">{r.name}</Link><p className="text-xs text-ink-soft">{t('fees.lp.adm', { no: r.admissionNo })}</p></td>
                   <td className="td text-sm">{r.className ?? '—'}</td>
                   <td className="td text-right money">{fmtMoney(r.billed)}</td>
                   <td className="td text-right money">{fmtMoney(r.paid)}</td>
@@ -1110,8 +1188,8 @@ function LearnersTab({ classes, simulator }: { classes: any[]; simulator: boolea
                   <td className="td">
                     {can('finance.collect') && (
                       <div className="flex justify-end gap-1">
-                        <Button size="sm" variant="ghost" onClick={() => setStk({ ...r, mpesaPhone: undefined })} title="Request M-Pesa payment"><Smartphone className="h-4 w-4" /></Button>
-                        <Button size="sm" variant="secondary" onClick={() => setPay(r)}>Pay</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setStk({ ...r, mpesaPhone: undefined })} title={t('fees.ln.requestMpesa')}><Smartphone className="h-4 w-4" /></Button>
+                        <Button size="sm" variant="secondary" onClick={() => setPay(r)}>{t('fees.ln.pay')}</Button>
                       </div>
                     )}
                   </td>
@@ -1152,44 +1230,44 @@ function PaymentsTab() {
       <div className="flex flex-wrap items-center gap-2 border-b border-surface-line p-3">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Search className="absolute left-3 top-3 h-4 w-4 text-ink-faint" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Learner, receipt or M-Pesa code" className="pl-9" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tt('fees.pm.search')} className="pl-9" />
         </div>
         <Select value={method} onChange={(e) => setMethod(e.target.value)} className="w-auto">
-          <option value="">All methods</option>
-          {Object.entries(METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          <option value="">{tt('fees.pm.allMethods')}</option>
+          {METHODS.map((k) => <option key={k} value={k}>{METHOD(k)}</option>)}
         </Select>
         <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-auto">
-          <option value="">Any status</option>
-          <option value="confirmed">Paid</option>
-          <option value="pending">Waiting (M-Pesa)</option>
-          <option value="failed">Failed</option>
-          <option value="unmatched">Unmatched</option>
-          <option value="reversed">Reversed</option>
+          <option value="">{tt('fees.pm.anyStatus')}</option>
+          <option value="confirmed">{tt('pay.confirmed')}</option>
+          <option value="pending">{tt('fees.pm.waitingMpesa')}</option>
+          <option value="failed">{tt('pay.failed')}</option>
+          <option value="unmatched">{tt('pay.unmatched')}</option>
+          <option value="reversed">{tt('pay.reversed')}</option>
           <option value="attention">{tt('trail.attentionFilter')}</option>
         </Select>
-        {data && <p className="ml-auto text-xs text-ink-soft">{data.length} shown · {fmtMoney(total)} received</p>}
+        {data && <p className="ml-auto text-xs text-ink-soft">{tt('fees.pm.shown', { n: data.length, amount: fmtMoney(total) })}</p>}
       </div>
       {error ? (
         <div className="p-4"><ErrorState error={error} onRetry={reload} /></div>
       ) : loading && !data ? (
         <div className="p-4"><Skeleton className="h-64" /></div>
       ) : !data?.length ? (
-        <EmptyState icon={<Money />} title="No payments found" description="Payments you record or receive by M-Pesa appear here." />
+        <EmptyState icon={<Money />} title={tt('fees.pm.none')} description={tt('fees.pm.noneDesc')} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px]">
             <thead className="border-b border-surface-line bg-surface-sunken/60">
-              <tr><th className="th">Date</th><th className="th">Learner</th><th className="th">Method</th><th className="th">Reference</th><th className="th text-right">Amount</th><th className="th">Status</th></tr>
+              <tr><th className="th">{tt('fees.date')}</th><th className="th">{tt('fees.learner')}</th><th className="th">{tt('fees.method')}</th><th className="th">{tt('fees.reference')}</th><th className="th text-right">{tt('fees.amount')}</th><th className="th">{tt('fees.status')}</th></tr>
             </thead>
             <tbody className="divide-y divide-surface-line">
               {data.map((p) => (
                 <tr key={p.id} className="cursor-pointer hover:bg-surface-sunken/50" onClick={() => setTrail(p.id)}>
                   <td className="td text-sm">{fmtDate(p.paidAt ?? p.createdAt)}<p className="text-xs text-ink-soft">{fmtTime(p.paidAt ?? p.createdAt)}</p></td>
-                  <td className="td">{p.studentName ? <><p className="font-medium">{p.studentName}</p><p className="text-xs text-ink-soft">{p.className}</p></> : <span className="text-sm text-ink-soft">{p.payerName ?? 'Unknown payer'}</span>}</td>
-                  <td className="td text-sm">{METHOD[p.method]}{p.channel === 'stk' && <span className="text-xs text-ink-soft"> · request</span>}{p.channel === 'paybill' && <span className="text-xs text-ink-soft"> · Paybill</span>}</td>
+                  <td className="td">{p.studentName ? <><p className="font-medium">{p.studentName}</p><p className="text-xs text-ink-soft">{p.className}</p></> : <span className="text-sm text-ink-soft">{p.payerName ?? tt('fees.pm.unknownPayer')}</span>}</td>
+                  <td className="td text-sm">{METHOD(p.method)}{p.channel === 'stk' && <span className="text-xs text-ink-soft"> · {tt('fees.pm.request')}</span>}{p.channel === 'paybill' && <span className="text-xs text-ink-soft"> · Paybill</span>}</td>
                   <td className="td font-mono text-xs">{p.receiptNo && <p className="font-semibold">{p.receiptNo}</p>}<p className="text-ink-soft">{p.reference ?? '—'}</p></td>
                   <td className={clsx('td money text-right font-semibold', p.status === 'reversed' && 'text-ink-faint line-through')}>{fmtMoney(p.amount)}</td>
-                  <td className="td"><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{STATUS_LABEL[p.status] ?? p.status}</Badge>{p.failureReason && <p className="mt-1 max-w-[180px] text-xs text-ink-soft">{p.failureReason}</p>}<FlagChips flags={attention.flags[p.id]} className="mt-1 max-w-[220px]" /></td>
+                  <td className="td"><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{STATUS_LABEL(p.status) ?? p.status}</Badge>{p.failureReason && <p className="mt-1 max-w-[180px] text-xs text-ink-soft">{p.failureReason}</p>}<FlagChips flags={attention.flags[p.id]} className="mt-1 max-w-[220px]" /></td>
                 </tr>
               ))}
             </tbody>
@@ -1209,11 +1287,12 @@ function StructuresTab({ opts }: { opts: any }) {
   const { data, error, loading, reload } = useApi<any[]>('/finance/structures');
   const [editing, setEditing] = useState<any | null | 'new'>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const t = useT();
   const invoice = async (s: any) => {
     setBusy(s.id);
     try {
       const r = await api.post<any>(`/finance/structures/${s.id}/invoice`, {});
-      toast(r.created ? `${r.created} invoice${r.created === 1 ? '' : 's'} issued for ${s.name}` : 'Everyone in this level already has an invoice');
+      toast(r.created ? t('fees.st.issued', { count: r.created, name: s.name }) : t('fees.st.allHave'));
       reload();
     } catch (e) {
       toast((e as Error).message, 'bad');
@@ -1222,10 +1301,10 @@ function StructuresTab({ opts }: { opts: any }) {
     }
   };
   const remove = async (s: any) => {
-    if (!confirm(`Delete “${s.name}”?`)) return;
+    if (!confirm(t('fees.st.confirmDelete', { name: s.name }))) return;
     try {
       await apiDelete(`/finance/structures/${s.id}`);
-      toast('Fee structure deleted');
+      toast(t('fees.st.deleted'));
       reload();
     } catch (e) {
       toast((e as Error).message, 'bad');
@@ -1236,27 +1315,27 @@ function StructuresTab({ opts }: { opts: any }) {
   return (
     <div className="space-y-4">
       {can('finance.manage') && (
-        <div className="flex justify-end"><Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" /> New fee structure</Button></div>
+        <div className="flex justify-end"><Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" /> {t('fees.st.new')}</Button></div>
       )}
       {!data?.length ? (
-        <Card><EmptyState icon={<Receipt />} title="No fee structures yet" description="Create one per level for the term (tuition, lunch, transport, activities), then invoice every learner in one click." action={can('finance.manage') && <Button onClick={() => setEditing('new')}>Create the first one</Button>} /></Card>
+        <Card><EmptyState icon={<Receipt />} title={t('fees.st.none')} description={t('fees.st.noneDesc')} action={can('finance.manage') && <Button onClick={() => setEditing('new')}>{t('fees.st.createFirst')}</Button>} /></Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.map((s) => {
             const left = Math.max(s.eligible - s.invoiced, 0);
             return (
-              <Card key={s.id} title={s.levelName ?? 'Whole school'} subtitle={`${s.periodName} ${s.yearName}${s.dueDate ? ` · due ${fmtDate(s.dueDate)}` : ''}`} action={s.isCurrentPeriod ? <Badge tone="brand">This term</Badge> : null}>
+              <Card key={s.id} title={s.levelName ?? t('fees.st.wholeSchool')} subtitle={`${s.periodName} ${s.yearName}${s.dueDate ? ` · ${t('fees.st.due', { date: fmtDate(s.dueDate) })}` : ''}`} action={s.isCurrentPeriod ? <Badge tone="brand">{t('fees.st.thisTerm')}</Badge> : null}>
                 <ul className="space-y-1.5 px-5 py-4 text-sm">
                   {s.items.map((i: any) => <li key={i.id} className="flex justify-between"><span className="text-ink-soft">{i.name}</span><span className="money">{fmtMoney(i.amount)}</span></li>)}
-                  <li className="flex justify-between border-t border-surface-line pt-2 font-semibold"><span>Total per learner</span><span className="money">{fmtMoney(s.total)}</span></li>
+                  <li className="flex justify-between border-t border-surface-line pt-2 font-semibold"><span>{t('fees.st.totalPer')}</span><span className="money">{fmtMoney(s.total)}</span></li>
                 </ul>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-line px-5 py-3">
-                  <span className="text-xs text-ink-soft">{s.invoiced} of {s.eligible} learners invoiced</span>
+                  <span className="text-xs text-ink-soft">{t('fees.st.invoicedOf', { invoiced: s.invoiced, eligible: s.eligible })}</span>
                   {can('finance.manage') && (
                     <div className="flex gap-1">
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(s)} title="Edit"><PencilSimple className="h-4 w-4" /></Button>
-                      {s.invoiced === 0 && <Button size="sm" variant="ghost" onClick={() => remove(s)} title="Delete"><Trash className="h-4 w-4" /></Button>}
-                      <Button size="sm" loading={busy === s.id} disabled={left === 0} onClick={() => invoice(s)}>{left ? `Invoice ${left}` : 'All invoiced'}</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(s)} title={t('fees.edit')}><PencilSimple className="h-4 w-4" /></Button>
+                      {s.invoiced === 0 && <Button size="sm" variant="ghost" onClick={() => remove(s)} title={t('fees.delete')}><Trash className="h-4 w-4" /></Button>}
+                      <Button size="sm" loading={busy === s.id} disabled={left === 0} onClick={() => invoice(s)}>{left ? t('fees.st.invoiceN', { n: left }) : t('fees.st.allInvoiced')}</Button>
                     </div>
                   )}
                 </div>
@@ -1276,6 +1355,7 @@ function StructureModal({ open, structure, opts, onClose, onSaved }: { open: boo
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const t = useT();
   useEffect(() => {
     if (!open) return;
     setErr(null);
@@ -1289,7 +1369,7 @@ function StructureModal({ open, structure, opts, onClose, onSaved }: { open: boo
     try {
       if (structure) await api.put(`/finance/structures/${structure.id}`, payload);
       else await api.post('/finance/structures', payload);
-      toast(structure ? 'Fee structure updated' : 'Fee structure created');
+      toast(structure ? t('fees.st.updated') : t('fees.st.created'));
       onClose();
       onSaved();
     } catch (e) {
@@ -1299,50 +1379,50 @@ function StructureModal({ open, structure, opts, onClose, onSaved }: { open: boo
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title={structure ? 'Edit fee structure' : 'New fee structure'} wide>
+    <Modal open={open} onClose={onClose} title={structure ? t('fees.st.edit') : t('fees.st.new')} wide>
       <div className="space-y-4">
         {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
-        {structure?.invoiced > 0 && <Alert tone="brand">Changes apply to invoices issued from now on. The {structure.invoiced} invoices already issued keep their amounts.</Alert>}
+        {structure?.invoiced > 0 && <Alert tone="brand">{t('fees.st.changesNote', { n: structure.invoiced })}</Alert>}
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Term" error={fieldError(err, 'academicPeriodId')}>
+          <Field label={t('fees.term')} error={fieldError(err, 'academicPeriodId')}>
             <Select value={f.academicPeriodId} onChange={(e) => setF({ ...f, academicPeriodId: e.target.value })}>
-              <option value="">Choose…</option>
-              {opts?.periods.map((p: any) => <option key={p.id} value={p.id}>{p.name} {p.yearName}{p.isCurrent ? ' (current)' : ''}</option>)}
+              <option value="">{t('fees.choose')}</option>
+              {opts?.periods.map((p: any) => <option key={p.id} value={p.id}>{p.name} {p.yearName}{p.isCurrent ? ` ${t('fees.st.current')}` : ''}</option>)}
             </Select>
           </Field>
-          <Field label="Applies to" error={fieldError(err, 'levelId')}>
+          <Field label={t('fees.st.appliesTo')} error={fieldError(err, 'levelId')}>
             <Select value={f.levelId} onChange={(e) => setF({ ...f, levelId: e.target.value })}>
-              <option value="">Whole school</option>
+              <option value="">{t('fees.st.wholeSchool')}</option>
               {opts?.levels.map((l: any) => <option key={l.id} value={l.id}>{l.name} ({l.learners})</option>)}
             </Select>
           </Field>
-          <Field label="Due date" error={fieldError(err, 'dueDate')}>
+          <Field label={t('fees.dueDate')} error={fieldError(err, 'dueDate')}>
             <Input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
           </Field>
         </div>
-        <Field label="Name (optional)" hint="Left empty, we use the level and term, e.g. “Grade 4 · Term 3 2026”">
+        <Field label={t('fees.st.nameOpt')} hint={t('fees.st.nameHint')}>
           <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </Field>
         <div>
-          <span className="label">Fee items</span>
+          <span className="label">{t('fees.st.items')}</span>
           <div className="space-y-2">
             {f.items.map((it, i) => (
               <div key={i} className="flex gap-2">
-                <Input value={it.name} onChange={(e) => setF({ ...f, items: f.items.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)) })} placeholder="e.g. Transport" />
+                <Input value={it.name} onChange={(e) => setF({ ...f, items: f.items.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)) })} placeholder={t('fees.st.itemPh')} />
                 <Input inputMode="numeric" value={it.amount} onChange={(e) => setF({ ...f, items: f.items.map((x, k) => (k === i ? { ...x, amount: e.target.value.replace(/[^\d.]/g, '') } : x)) })} placeholder="KES" className="w-36" />
-                <Button variant="ghost" onClick={() => setF({ ...f, items: f.items.filter((_, k) => k !== i) })} aria-label="Remove item"><Trash className="h-4 w-4" /></Button>
+                <Button variant="ghost" onClick={() => setF({ ...f, items: f.items.filter((_, k) => k !== i) })} aria-label={t('fees.st.removeItem')}><Trash className="h-4 w-4" /></Button>
               </div>
             ))}
           </div>
           {fieldError(err, 'items') && <p className="caption-4 mt-1 text-bad">{fieldError(err, 'items')}</p>}
           <div className="mt-2 flex items-center justify-between">
-            <Button size="sm" variant="secondary" onClick={() => setF({ ...f, items: [...f.items, { name: '', amount: '' }] })}><Plus className="h-3.5 w-3.5" /> Add item</Button>
-            <p className="text-sm">Total <span className="font-semibold money">{fmtMoney(total)}</span></p>
+            <Button size="sm" variant="secondary" onClick={() => setF({ ...f, items: [...f.items, { name: '', amount: '' }] })}><Plus className="h-3.5 w-3.5" /> {t('fees.st.addItem')}</Button>
+            <p className="text-sm">{t('fees.total')} <span className="font-semibold money">{fmtMoney(total)}</span></p>
           </div>
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={busy} onClick={save}>Save</Button>
+          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button loading={busy} onClick={save}>{t('fees.save')}</Button>
         </div>
       </div>
     </Modal>
@@ -1355,11 +1435,12 @@ function ExpensesTab() {
   const toast = useToast();
   const { data, error, loading, reload } = useApi<any>('/finance/expenses');
   const [adding, setAdding] = useState(false);
+  const t = useT();
   const del = async (e: any) => {
-    if (!confirm(`Delete the ${fmtMoney(e.amount)} expense to ${e.payee}?`)) return;
+    if (!confirm(t('fees.ex.confirmDelete', { amount: fmtMoney(e.amount), payee: e.payee }))) return;
     try {
       await apiDelete(`/finance/expenses/${e.id}`);
-      toast('Expense deleted');
+      toast(t('fees.ex.deleted'));
       reload();
     } catch (x) {
       toast((x as Error).message, 'bad');
@@ -1369,21 +1450,21 @@ function ExpensesTab() {
   if (loading && !data) return <Skeleton className="h-64" />;
   return (
     <div className="grid gap-5 lg:grid-cols-3">
-      <Card title="Expenses" subtitle={`${fmtMoney(data.total)} in total`} className="lg:col-span-2" action={can('finance.manage') && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" /> Add expense</Button>}>
+      <Card title={t('fees.expenses')} subtitle={t('fees.ex.total', { amount: fmtMoney(data.total) })} className="lg:col-span-2" action={can('finance.manage') && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" /> {t('fees.ex.add')}</Button>}>
         {!data.rows.length ? (
-          <EmptyState icon={<Bank />} title="No expenses recorded" description="Record what the school spends to see net collections." />
+          <EmptyState icon={<Bank />} title={t('fees.ex.none')} description={t('fees.ex.noneDesc')} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[600px]">
-              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Date</th><th className="th">Payee</th><th className="th">Category</th><th className="th text-right">Amount</th><th className="th" /></tr></thead>
+              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">{t('fees.date')}</th><th className="th">{t('fees.ex.payee')}</th><th className="th">{t('fees.category')}</th><th className="th text-right">{t('fees.amount')}</th><th className="th" /></tr></thead>
               <tbody className="divide-y divide-surface-line">
                 {data.rows.map((e: any) => (
                   <tr key={e.id}>
                     <td className="td text-sm">{fmtDate(e.spentOn)}</td>
-                    <td className="td"><p className="font-medium">{e.payee}</p><p className="text-xs text-ink-soft">{METHOD[e.method]}{e.reference ? ` · ${e.reference}` : ''}{e.note ? ` · ${e.note}` : ''}</p></td>
+                    <td className="td"><p className="font-medium">{e.payee}</p><p className="text-xs text-ink-soft">{METHOD(e.method)}{e.reference ? ` · ${e.reference}` : ''}{e.note ? ` · ${e.note}` : ''}</p></td>
                     <td className="td text-sm">{e.category}</td>
                     <td className="td text-right font-semibold money">{fmtMoney(e.amount)}</td>
-                    <td className="td text-right">{can('finance.manage') && <Button size="sm" variant="ghost" onClick={() => del(e)} aria-label="Delete"><Trash className="h-4 w-4" /></Button>}</td>
+                    <td className="td text-right">{can('finance.manage') && <Button size="sm" variant="ghost" onClick={() => del(e)} aria-label={t('fees.delete')}><Trash className="h-4 w-4" /></Button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1391,9 +1472,9 @@ function ExpensesTab() {
           </div>
         )}
       </Card>
-      <Card title="By category">
+      <Card title={t('fees.ex.byCategory')}>
         <div className="space-y-3 p-5">
-          {data.byCategory.length === 0 && <p className="text-sm text-ink-soft">Nothing yet.</p>}
+          {data.byCategory.length === 0 && <p className="text-sm text-ink-soft">{t('fees.ex.nothing')}</p>}
           {data.byCategory.map((c: any) => (
             <div key={c.category}>
               <div className="mb-1 flex justify-between text-sm"><span>{c.category}</span><span className="money text-ink-soft">{fmtMoney(c.amount)}</span></div>
@@ -1413,6 +1494,7 @@ function ExpenseModal({ open, categories, onClose, onSaved }: { open: boolean; c
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const t = useT();
   useEffect(() => {
     if (open) {
       setF(blank);
@@ -1424,7 +1506,7 @@ function ExpenseModal({ open, categories, onClose, onSaved }: { open: boolean; c
     setErr(null);
     try {
       await api.post('/finance/expenses', { ...f, amount: Number(f.amount), reference: f.reference || undefined, note: f.note || undefined });
-      toast('Expense recorded');
+      toast(t('fees.ex.recorded'));
       onClose();
       onSaved();
     } catch (e) {
@@ -1435,21 +1517,21 @@ function ExpenseModal({ open, categories, onClose, onSaved }: { open: boolean; c
   };
   const fe = (k: string) => fieldError(err, k);
   return (
-    <Modal open={open} onClose={onClose} title="Record an expense">
+    <Modal open={open} onClose={onClose} title={t('fees.ex.title')}>
       <div className="space-y-4">
         {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Category" error={fe('category')}><Select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{categories.map((c) => <option key={c}>{c}</option>)}</Select></Field>
-          <Field label="Paid to" error={fe('payee')}><Input value={f.payee} onChange={(e) => setF({ ...f, payee: e.target.value })} placeholder="e.g. Kenya Power" /></Field>
-          <Field label="Amount (KES)" error={fe('amount')}><Input inputMode="numeric" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, '') })} /></Field>
-          <Field label="Date" error={fe('spentOn')}><Input type="date" max={schoolToday()} value={f.spentOn} onChange={(e) => setF({ ...f, spentOn: e.target.value })} /></Field>
-          <Field label="Paid by"><Select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>{Object.entries(METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-          <Field label="Reference (optional)"><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
+          <Field label={t('fees.category')} error={fe('category')}><Select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{categories.map((c) => <option key={c}>{c}</option>)}</Select></Field>
+          <Field label={t('fees.ex.paidTo')} error={fe('payee')}><Input value={f.payee} onChange={(e) => setF({ ...f, payee: e.target.value })} placeholder={t('fees.ex.payeePh')} /></Field>
+          <Field label={t('fees.amountKes')} error={fe('amount')}><Input inputMode="numeric" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, '') })} /></Field>
+          <Field label={t('fees.date')} error={fe('spentOn')}><Input type="date" max={schoolToday()} value={f.spentOn} onChange={(e) => setF({ ...f, spentOn: e.target.value })} /></Field>
+          <Field label={t('fees.ex.paidBy')}><Select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>{METHODS.map((k) => <option key={k} value={k}>{METHOD(k)}</option>)}</Select></Field>
+          <Field label={t('fees.referenceOptional')}><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
         </div>
-        <Field label="Note (optional)"><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+        <Field label={t('fees.noteOptional')}><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={busy} onClick={save} disabled={!f.amount || !f.payee}>Save expense</Button>
+          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button loading={busy} onClick={save} disabled={!f.amount || !f.payee}>{t('fees.ex.save')}</Button>
         </div>
       </div>
     </Modal>
@@ -1461,22 +1543,23 @@ function UnmatchedTab() {
   const { can } = useAuth();
   const { data, error, loading, reload } = useApi<any[]>('/finance/unmatched');
   const [assigning, setAssigning] = useState<any | null>(null);
+  const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Skeleton className="h-48" />;
   return (
-    <Card title="Paybill payments that need a learner" subtitle="The account number the parent typed did not match any admission number.">
+    <Card title={t('fees.um.title')} subtitle={t('fees.um.sub')}>
       {!data?.length ? (
-        <EmptyState icon={<CheckCircle2 />} title="All caught up" description="Every Paybill payment has been matched to a learner." />
+        <EmptyState icon={<CheckCircle2 />} title={t('fees.um.done')} description={t('fees.um.doneDesc')} />
       ) : (
         <ul className="divide-y divide-surface-line">
           {data.map((p) => (
             <li key={p.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="font-semibold money">{fmtMoney(p.amount)} <span className="font-normal text-ink-soft">from {p.payerName ?? 'unknown'}</span></p>
-                <p className="text-xs text-ink-soft">Account typed: <span className="font-mono font-semibold text-ink">“{p.accountRef ?? ''}”</span> · {p.reference} · {p.phone} · {fmtDate(p.paidAt)} {fmtTime(p.paidAt)}</p>
-                {p.suggestions.length > 0 && <p className="mt-1 text-xs text-ink-soft">Maybe: {p.suggestions.map((s: any) => `${s.name} (${s.className})`).join(', ')}</p>}
+                <p className="font-semibold money">{fmtMoney(p.amount)} <span className="font-normal text-ink-soft">{t('fees.um.from', { name: p.payerName ?? t('fees.um.unknown') })}</span></p>
+                <p className="text-xs text-ink-soft">{t('fees.um.typed')} <span className="font-mono font-semibold text-ink">“{p.accountRef ?? ''}”</span> · {p.reference} · {p.phone} · {fmtDate(p.paidAt)} {fmtTime(p.paidAt)}</p>
+                {p.suggestions.length > 0 && <p className="mt-1 text-xs text-ink-soft">{t('fees.um.maybe', { list: p.suggestions.map((s: any) => `${s.name} (${s.className})`).join(', ') })}</p>}
               </div>
-              {can('finance.collect') && <Button size="sm" onClick={() => setAssigning(p)}>Assign to learner</Button>}
+              {can('finance.collect') && <Button size="sm" onClick={() => setAssigning(p)}>{t('fees.um.assign')}</Button>}
             </li>
           ))}
         </ul>
@@ -1491,6 +1574,7 @@ function AssignModal({ payment, onClose, onDone }: { payment: any | null; onClos
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const toast = useToast();
+  const t = useT();
   useEffect(() => {
     setStudent(null);
     setErr(null);
@@ -1500,7 +1584,7 @@ function AssignModal({ payment, onClose, onDone }: { payment: any | null; onClos
     setBusy(true);
     try {
       const r = await api.post<any>(`/finance/unmatched/${payment.id}/assign`, { studentId: student.id });
-      toast(`Assigned to ${student.name} · receipt ${r.receiptNo}`);
+      toast(t('fees.as.toast', { name: student.name, no: r.receiptNo }));
       onClose();
       onDone();
     } catch (e) {
@@ -1510,26 +1594,26 @@ function AssignModal({ payment, onClose, onDone }: { payment: any | null; onClos
     }
   };
   return (
-    <Modal open={!!payment} onClose={onClose} title="Assign Paybill payment">
+    <Modal open={!!payment} onClose={onClose} title={t('fees.as.title')}>
       {payment && (
         <div className="space-y-4">
           {err && <Alert tone="bad">{err}</Alert>}
-          <p className="text-sm text-ink-soft">{fmtMoney(payment.amount)} from {payment.payerName} with account “{payment.accountRef}”.</p>
+          <p className="text-sm text-ink-soft">{t('fees.as.body', { amount: fmtMoney(payment.amount), name: payment.payerName, acc: payment.accountRef })}</p>
           {payment.suggestions.length > 0 && !student && (
             <div className="space-y-2">
-              <span className="label">Suggested</span>
+              <span className="label">{t('fees.as.suggested')}</span>
               {payment.suggestions.map((s: any) => (
                 <button key={s.id} onClick={() => setStudent({ ...s, balance: 0 })} className="flex w-full items-center justify-between rounded-xl border border-surface-line px-3 py-2 text-left hover:bg-surface-sunken">
-                  <span><span className="block text-sm font-medium">{s.name}</span><span className="text-xs text-ink-soft">Adm {s.admissionNo} · {s.className}</span></span>
+                  <span><span className="block text-sm font-medium">{s.name}</span><span className="text-xs text-ink-soft">{t('fees.lp.adm', { no: s.admissionNo })} · {s.className}</span></span>
                   <span className="text-xs text-ink-soft">{s.reason}</span>
                 </button>
               ))}
             </div>
           )}
-          <Field label={student ? 'Learner' : 'Or search'}><LearnerPicker value={student} onChange={setStudent} /></Field>
+          <Field label={student ? t('fees.learner') : t('fees.as.search')}><LearnerPicker value={student} onChange={setStudent} /></Field>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button loading={busy} disabled={!student} onClick={assign}>Assign and issue receipt</Button>
+            <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button loading={busy} disabled={!student} onClick={assign}>{t('fees.as.submit')}</Button>
           </div>
         </div>
       )}
@@ -1544,6 +1628,7 @@ function RemindersModal({ open, onClose, classes }: { open: boolean; onClose: ()
   const [result, setResult] = useState<any | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const t = useT();
   useEffect(() => {
     if (open) {
       setResult(null);
@@ -1553,8 +1638,8 @@ function RemindersModal({ open, onClose, classes }: { open: boolean; onClose: ()
   const payload = { classId: f.classId || undefined, minBalance: Number(f.minBalance) || 1, note: f.note || undefined };
   useEffect(() => {
     if (!open) return;
-    const t = setTimeout(() => api.post<any>('/finance/reminders/preview', payload).then(setPreview).catch(() => setPreview(null)), 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => api.post<any>('/finance/reminders/preview', payload).then(setPreview).catch(() => setPreview(null)), 250);
+    return () => clearTimeout(timer);
   }, [open, f.classId, f.minBalance, f.note]); // eslint-disable-line
   const send = async () => {
     setBusy(true);
@@ -1568,31 +1653,31 @@ function RemindersModal({ open, onClose, classes }: { open: boolean; onClose: ()
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Send fee reminders">
+    <Modal open={open} onClose={onClose} title={t('fees.rm.title')}>
       {result ? (
         <div className="space-y-4 text-center">
           <CheckCircle2 weight="fill" className="mx-auto h-12 w-12 text-growth" />
-          <p className="heading-6">{result.sent} reminder{result.sent === 1 ? '' : 's'} sent</p>
-          {result.skipped > 0 && <p className="body-6 text-ink-soft">{result.skipped} skipped: {result.noConsent} guardian{result.noConsent === 1 ? '' : 's'} did not agree to SMS{result.noPhone ? `, ${result.noPhone} without a phone number` : ''}.</p>}
-          <Button onClick={onClose}>Done</Button>
+          <p className="heading-6">{t('fees.rm.sent', { count: result.sent })}</p>
+          {result.skipped > 0 && <p className="body-6 text-ink-soft">{t('fees.rm.skipped', { skipped: result.skipped, count: result.noConsent })}{result.noPhone ? `, ${t('fees.rm.noPhone', { n: result.noPhone })}` : ''}.</p>}
+          <Button onClick={onClose}>{t('common.done')}</Button>
         </div>
       ) : (
         <div className="space-y-4">
           {err && <Alert tone="bad">{err}</Alert>}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Class"><Select value={f.classId} onChange={(e) => setF({ ...f, classId: e.target.value })}><option value="">All classes</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-            <Field label="Balance of at least (KES)"><Input inputMode="numeric" value={f.minBalance} onChange={(e) => setF({ ...f, minBalance: e.target.value.replace(/\D/g, '') })} /></Field>
+            <Field label={t('fees.class')}><Select value={f.classId} onChange={(e) => setF({ ...f, classId: e.target.value })}><option value="">{t('fees.allClasses')}</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+            <Field label={t('fees.rm.minBalance')}><Input inputMode="numeric" value={f.minBalance} onChange={(e) => setF({ ...f, minBalance: e.target.value.replace(/\D/g, '') })} /></Field>
           </div>
-          <Field label="Extra line (optional)" hint="Up to 160 characters, e.g. a deadline"><Input maxLength={160} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+          <Field label={t('fees.rm.extra')} hint={t('fees.rm.extraHint')}><Input maxLength={160} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
           {preview && (
             <div className="rounded-xl bg-surface-sunken p-4 text-sm">
-              <p><span className="font-semibold">{preview.willSend}</span> of {preview.learners} guardians will get an SMS ({fmtMoney(preview.totalBalance)} outstanding).{preview.noConsent > 0 && ` ${preview.noConsent} skipped: no SMS consent.`}</p>
+              <p><span className="font-semibold">{preview.willSend}</span> {t('fees.rm.preview', { learners: preview.learners, amount: fmtMoney(preview.totalBalance) })}{preview.noConsent > 0 && ` ${t('fees.rm.noConsent', { n: preview.noConsent })}`}</p>
               {preview.sample && <p className="mt-2 rounded-lg bg-white p-3 text-xs text-ink-soft">{preview.sample}</p>}
             </div>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button loading={busy} disabled={!preview?.willSend} onClick={send}><Megaphone className="h-4 w-4" /> Send {preview?.willSend ?? ''} SMS</Button>
+            <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button loading={busy} disabled={!preview?.willSend} onClick={send}><Megaphone className="h-4 w-4" /> {t('fees.rm.send', { n: preview?.willSend ?? '' })}</Button>
           </div>
         </div>
       )}
@@ -1607,45 +1692,46 @@ export function LearnerStatementPage() {
   const { data: d, error, loading, reload } = useApi<any>(`/finance/learners/${id}`);
   const [modal, setModal] = useState<null | 'pay' | 'mpesa' | 'invoice' | 'refund'>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
+  const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !d) return <Spinner />;
-  const l = { ...d.learner, balance: d.balance, mpesaPhone: d.guardian?.mpesaPhone ?? null };
+  const l ={ ...d.learner, balance: d.balance, mpesaPhone: d.guardian?.mpesaPhone ?? null };
   return (
     <div className="print-area">
-      <Link to="/app/finance?tab=learners" className="mb-3 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink print:hidden"><ArrowLeft className="h-4 w-4" /> Fees & payments</Link>
+      <Link to="/app/finance?tab=learners" className="mb-3 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink print:hidden"><ArrowLeft className="h-4 w-4" /> {t('fees.pageTitle')}</Link>
       <PageHeader
         eyebrow={d.school}
         title={d.learner.name}
-        description={`Adm ${d.learner.admissionNo} · ${d.learner.className ?? 'No class'}${d.guardian ? ` · ${d.guardian.name}, ${d.guardian.phone}` : ''}`}
+        description={`${t('fees.lp.adm', { no: d.learner.admissionNo })} · ${d.learner.className ?? t('fees.lp.noClass')}${d.guardian ? ` · ${d.guardian.name}, ${d.guardian.phone}` : ''}`}
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
-            <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print statement</Button>
-            {can('finance.manage') && d.balance < 0 && <Button variant="secondary" onClick={() => setModal('refund')}><HandCoins className="h-4 w-4" /> Refund credit</Button>}
-            {can('finance.manage') && <Button variant="secondary" onClick={() => setModal('invoice')}><Plus className="h-4 w-4" /> Extra charge</Button>}
-            {can('finance.collect') && <Button variant="secondary" onClick={() => setModal('mpesa')}><Smartphone className="h-4 w-4" /> Request M-Pesa</Button>}
-            {can('finance.collect') && <Button onClick={() => setModal('pay')}><Plus className="h-4 w-4" /> Record payment</Button>}
+            <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> {t('fees.sm.print')}</Button>
+            {can('finance.manage') && d.balance < 0 && <Button variant="secondary" onClick={() => setModal('refund')}><HandCoins className="h-4 w-4" /> {t('fees.sm.refund')}</Button>}
+            {can('finance.manage') && <Button variant="secondary" onClick={() => setModal('invoice')}><Plus className="h-4 w-4" /> {t('fees.sm.extra')}</Button>}
+            {can('finance.collect') && <Button variant="secondary" onClick={() => setModal('mpesa')}><Smartphone className="h-4 w-4" /> {t('fees.requestMpesa')}</Button>}
+            {can('finance.collect') && <Button onClick={() => setModal('pay')}><Plus className="h-4 w-4" /> {t('fees.recordPayment')}</Button>}
           </div>
         }
       />
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3">
-        <MiniStat label="Billed" value={fmtMoney(d.billed)} />
-        <MiniStat label="Paid" value={fmtMoney(d.paid)} tone="ok" />
-        <MiniStat label={d.balance < 0 ? 'Credit' : 'Balance'} value={fmtMoney(Math.abs(d.balance))} tone={d.balance > 0 ? 'bad' : 'ok'} />
+        <MiniStat label={t('fees.billed')} value={fmtMoney(d.billed)} />
+        <MiniStat label={t('fees.paid')} value={fmtMoney(d.paid)} tone="ok" />
+        <MiniStat label={d.balance < 0 ? t('fees.sm.credit') : t('fees.balance')} value={fmtMoney(Math.abs(d.balance))} tone={d.balance > 0 ? 'bad' : 'ok'} />
       </div>
       <div className="grid gap-5 lg:grid-cols-3">
-        <Card title="Statement" className="lg:col-span-2">
+        <Card title={t('fees.sm.statement')} className="lg:col-span-2">
           {!d.statement.length ? (
-            <EmptyState icon={<Receipt />} title="Nothing on this account yet" description="Invoices and payments will appear here." />
+            <EmptyState icon={<Receipt />} title={t('fees.sm.empty')} description={t('fees.sm.emptyDesc')} />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px]">
-                <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Date</th><th className="th">Details</th><th className="th text-right">Charged</th><th className="th text-right">Paid</th><th className="th text-right">Balance</th></tr></thead>
+                <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">{t('fees.date')}</th><th className="th">{t('fees.sm.details')}</th><th className="th text-right">{t('fees.sm.charged')}</th><th className="th text-right">{t('fees.paid')}</th><th className="th text-right">{t('fees.balance')}</th></tr></thead>
                 <tbody className="divide-y divide-surface-line">
                   {d.statement.map((r: any) => (
                     <tr key={r.kind + r.id} className={clsx(r.kind === 'reversal' && 'bg-red-50/50', r.kind === 'refund' && 'bg-sky-soft/40')}>
                       <td className="td text-sm">{fmtDate(r.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td>
                       <td className="td">
-                        <p className="text-sm font-medium">{r.description}{r.reversed && <span className="ml-2 align-middle"><Badge tone="bad">Reversed</Badge></span>}</p>
+                        <p className="text-sm font-medium">{r.description}{r.reversed && <span className="ml-2 align-middle"><Badge tone="bad">{t('pay.reversed')}</Badge></span>}</p>
                         <p className="font-mono text-xs text-ink-soft">{r.ref}</p>
                       </td>
                       <td className={clsx('td money text-right', r.kind === 'reversal' && 'text-bad')}>{r.debit ? fmtMoney(r.debit) : ''}</td>
@@ -1658,19 +1744,19 @@ export function LearnerStatementPage() {
             </div>
           )}
         </Card>
-        <Card title="Payments & receipts" className="print:hidden">
+        <Card title={t('fees.sm.payments')} className="print:hidden">
           {!d.payments.length ? (
-            <EmptyState icon={<Money />} title="No payments yet" />
+            <EmptyState icon={<Money />} title={t('fees.sm.noPayments')} />
           ) : (
             <ul className="divide-y divide-surface-line">
               {d.payments.map((p: any) => (
                 <li key={p.id}>
                   <button onClick={() => setReceipt(p.id)} className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left hover:bg-surface-sunken/60">
                     <span className="min-w-0">
-                      <span className={clsx('money block text-sm font-medium', p.status === 'reversed' && 'line-through opacity-60')}>{fmtMoney(p.amount)} · {METHOD[p.method]}</span>
+                      <span className={clsx('money block text-sm font-medium', p.status === 'reversed' && 'line-through opacity-60')}>{fmtMoney(p.amount)} · {METHOD(p.method)}</span>
                       <span className="block truncate text-xs text-ink-soft">{fmtDate(p.paidAt ?? p.createdAt)} · {p.receiptNo ?? p.failureReason ?? p.reference ?? ''}</span>
                     </span>
-                    <span className="shrink-0"><Badge tone={p.reversal?.status === 'pending' ? 'warn' : STATUS_TONE[p.status]}>{p.reversal?.status === 'pending' ? 'Reversal pending' : STATUS_LABEL[p.status]}</Badge></span>
+                    <span className="shrink-0"><Badge tone={p.reversal?.status === 'pending' ? 'warn' : STATUS_TONE[p.status]}>{p.reversal?.status === 'pending' ? t('fees.sm.revPending') : STATUS_LABEL(p.status)}</Badge></span>
                   </button>
                 </li>
               ))}
@@ -1692,6 +1778,7 @@ function OneOffInvoiceModal({ open, studentId, onClose, onDone }: { open: boolea
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const t = useT();
   useEffect(() => {
     if (open) {
       setF({ description: '', amount: '', dueDate: '' });
@@ -1703,7 +1790,7 @@ function OneOffInvoiceModal({ open, studentId, onClose, onDone }: { open: boolea
     setErr(null);
     try {
       const r = await api.post<any>('/finance/invoices', { studentId, description: f.description, amount: Number(f.amount), dueDate: f.dueDate || null });
-      toast(`Invoice ${r.invoiceNo} issued`);
+      toast(t('fees.oi.toast', { no: r.invoiceNo }));
       onClose();
       onDone();
     } catch (e) {
@@ -1713,17 +1800,17 @@ function OneOffInvoiceModal({ open, studentId, onClose, onDone }: { open: boolea
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Add an extra charge">
+    <Modal open={open} onClose={onClose} title={t('fees.oi.title')}>
       <div className="space-y-4">
         {errMsg(err) && <Alert tone="bad">{errMsg(err)}</Alert>}
-        <Field label="What is it for?" error={fieldError(err, 'description')}><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="e.g. School trip to Naivasha" /></Field>
+        <Field label={t('fees.oi.what')} error={fieldError(err, 'description')}><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder={t('fees.oi.ph')} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Amount (KES)" error={fieldError(err, 'amount')}><Input inputMode="numeric" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, '') })} /></Field>
-          <Field label="Due date (optional)"><Input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></Field>
+          <Field label={t('fees.amountKes')} error={fieldError(err, 'amount')}><Input inputMode="numeric" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, '') })} /></Field>
+          <Field label={t('fees.oi.due')}><Input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></Field>
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={busy} onClick={save} disabled={!f.amount || !f.description}>Issue invoice</Button>
+          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button loading={busy} onClick={save} disabled={!f.amount || !f.description}>{t('fees.oi.issue')}</Button>
         </div>
       </div>
     </Modal>
@@ -1740,13 +1827,13 @@ export function ParentFeesPanel({ studentId, studentName }: { studentId: string;
   // Finance not in the school's plan (402) or not available: stay out of the way.
   if (error && [402, 403, 404].includes((error as any).status)) return null;
   const first = studentName.split(' ')[0];
-  const word = (prefix: 'method' | 'pay', v: string, fallback: string) => {
+  const word = (prefix: 'method' | 'pay', v: string, fallback: string | undefined) => {
     const k = `${prefix}.${v}` as Key;
     const s = t(k);
     return s === k ? fallback : s;
   };
   return (
-    <Card title={t('fees.title')} subtitle={d?.school}>
+    <Card title={t('fees.pageTitle')} subtitle={d?.school}>
       {error ? (
         <div className="p-4"><ErrorState error={error} onRetry={reload} /></div>
       ) : loading && !d ? (
@@ -1789,9 +1876,9 @@ export function ParentFeesPanel({ studentId, studentName }: { studentId: string;
                     <button onClick={() => ['confirmed', 'reversed'].includes(p.status) && setReceipt(p.id)} className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left">
                       <span className="min-w-0">
                         <span className={clsx('money block text-sm font-medium', p.status === 'reversed' && 'line-through opacity-60')}>{fmtMoney(p.amount)}</span>
-                        <span className="text-xs text-ink-soft">{fmtDate(p.paidAt ?? p.createdAt)} · {word('method', p.method, METHOD[p.method])}{p.receiptNo ? ` · ${p.receiptNo}` : ''}</span>
+                        <span className="text-xs text-ink-soft">{fmtDate(p.paidAt ?? p.createdAt)} · {word('method', p.method, METHOD(p.method))}{p.receiptNo ? ` · ${p.receiptNo}` : ''}</span>
                       </span>
-                      <Badge tone={STATUS_TONE[p.status]}>{word('pay', p.status, STATUS_LABEL[p.status])}</Badge>
+                      <Badge tone={STATUS_TONE[p.status]}>{word('pay', p.status, STATUS_LABEL(p.status))}</Badge>
                     </button>
                   </li>
                 ))}

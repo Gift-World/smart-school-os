@@ -12,10 +12,10 @@
   .grid > * {
     min-width: 0;
   }
-  /* Money and big figures: aligned digits, and they wrap instead of overlapping a neighbour. */
+  /* Money and big figures: aligned digits; they wrap at the space ("Ksh" / "32,500") and split a number only if it cannot fit at all. */
   .money {
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     line-height: 1.15;
   }
   /* Safety net: floating buttons and toasts must never make a phone page scroll sideways. */

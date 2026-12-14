@@ -185,6 +185,24 @@ export async function loadSchoolDaraja(institutionId: string): Promise<SchoolDar
   };
 }
 
+/**
+ * Turns Safaricom's raw replies into plain words a bursar can act on. Unknown replies pass
+ * through unchanged so nothing useful is hidden.
+ */
+export function plainDaraja(raw: string): string {
+  const m = String(raw ?? '').trim();
+  if (/unreachable|timed? ?out|aborted|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|socket|HTTP 5\d\d|no answer|service unavailable|bad gateway/i.test(m))
+    return "Safaricom's system isn't answering right now. Nothing is wrong on your side: please try again in a few minutes.";
+  if (/invalid access token|invalid credentials|authentication|unauthori[sz]ed|HTTP 401|key or secret is wrong/i.test(m))
+    return 'Safaricom did not accept the consumer key or secret. Copy them again from the Daraja portal, with no spaces, and check Sandbox or Production matches.';
+  if (/already registered|duplicate/i.test(m)) return 'Payment alerts were already registered for this paybill.';
+  if (/invalid.*short ?code|short ?code.*invalid|merchant does not exist|invalid businessshortcode/i.test(m))
+    return 'Safaricom does not recognise this paybill or till number with these keys. Check the number, and that the keys belong to it.';
+  if (/invalid.*passkey|wrong credentials|password/i.test(m)) return 'Safaricom did not accept the passkey. Copy it again from the Daraja portal.';
+  if (/invalid.*phone|PhoneNumber|invalid msisdn/i.test(m)) return 'That phone number is not an M-Pesa number Safaricom can reach. Check it and try again.';
+  return m || 'Safaricom did not answer. Please try again in a few minutes.';
+}
+
 const tokenCache = new Map<string, { token: string; expires: number }>();
 
 async function darajaJson(url: string, init: RequestInit): Promise<{ status: number; data: any }> {
@@ -206,7 +224,7 @@ export async function schoolOAuth(cfg: SchoolDaraja, fresh = false): Promise<str
   const { status, data } = await darajaJson(`${darajaHost(cfg.environment)}/oauth/v1/generate?grant_type=client_credentials`, { headers: { Authorization: `Basic ${auth}` } });
   if (!data?.access_token) {
     const why = data?.errorMessage ?? data?.error_description ?? (status === 400 || status === 401 ? 'the consumer key or secret is wrong' : status ? `HTTP ${status}` : 'no answer');
-    throw new HttpError(502, `Safaricom did not accept the keys (${why}). Check that the keys are for the ${cfg.environment} environment.`);
+    throw new HttpError(502, plainDaraja(String(why)));
   }
   tokenCache.set(cacheKey, { token: data.access_token, expires: Date.now() + Number(data.expires_in ?? 3599) * 1000 });
   return data.access_token;
@@ -224,8 +242,8 @@ export async function registerC2bUrls(cfg: SchoolDaraja, urls: { confirmation: s
       body: JSON.stringify({ ShortCode: shortCode, ResponseType: 'Completed', ConfirmationURL: urls.confirmation, ValidationURL: urls.validation }),
     });
   const read = ({ status, data }: { status: number; data: any }) => ({
-    ok: String(data?.ResponseCode ?? '') === '0' || /success/i.test(String(data?.ResponseDescription ?? '')),
-    message: String(data?.ResponseDescription ?? data?.errorMessage ?? (status ? `HTTP ${status}` : 'No answer from Safaricom')).slice(0, 300),
+    ok: String(data?.ResponseCode ?? '') === '0' || /success|already registered/i.test(String(data?.ResponseDescription ?? data?.errorMessage ?? '')),
+    message: plainDaraja(String(data?.ResponseDescription ?? data?.errorMessage ?? (status ? `HTTP ${status}` : 'No answer from Safaricom'))).slice(0, 300),
   });
   const v2 = read(await call('v2'));
   if (v2.ok) return v2;
@@ -251,7 +269,7 @@ export async function sendSchoolStk(institutionId: string, req: StkRequest): Pro
   const timestamp = darajaTimestamp();
   const fail = async (reason: string) => {
     await withSystem((tx) => tx.query(`update payments set status = 'failed', failure_reason = $2 where id = $1 and status = 'pending'`, [req.paymentId, `M-Pesa did not accept the request: ${reason}`]));
-    throw new HttpError(502, `M-Pesa could not send the payment request right now (${reason}). Please try again.`);
+    throw new HttpError(502, `M-Pesa could not send the payment request. ${plainDaraja(reason)}`);
   };
   let token: string;
   try {
