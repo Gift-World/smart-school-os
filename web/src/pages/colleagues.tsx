@@ -117,15 +117,15 @@ export function ColleaguesPage() {
         )}
       </div>
 
+      {tab === 'others' && list.data?.listed && !list.data.visible && <BeFound onChanged={changed} />}
       {tab === 'connections' ? <ConnectionLists data={links.data} error={links.error} onChanged={changed} /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-36" />)}</div>
       ) : tab === 'others' && !list.data.listed ? (
         <Card><EmptyState icon={<GlobeHemisphereEast />} title="Your school is not in the Network yet" description={say('Once a school leader turns it on, you can find teachers in other schools.')} action={can('institution.manage') ? <Link to="/app/network?tab=settings"><Button>Open Network settings</Button></Link> : undefined} /></Card>
       ) : !list.data.people.length ? (
-        <Card><EmptyState icon={<UsersThree />} title={word ? 'Nobody matches that' : tab === 'others' ? 'Nobody to show yet' : 'No colleagues here yet'} description={tab === 'others' && !word ? say('Teachers appear here when they choose to be found by other schools. You can be the first: open your profile and turn it on.') : undefined} /></Card>
+        <Card><EmptyState icon={<UsersThree />} title={word ? 'Nobody matches that' : tab === 'others' ? 'Nobody to show yet' : 'No colleagues here yet'} description={tab === 'others' && !word ? say('Teachers appear here when they choose to be found by other schools. You can be the first.') : undefined} /></Card>
       ) : (
         <>
-          {tab === 'others' && !list.data.visible && <BeFound onChanged={changed} />}
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{list.data.people.map((p) => <PersonTile key={p.userId} p={p} showSchool={tab === 'others'} onChanged={changed} />)}</ul>
           {list.data.total > list.data.people.length && <p className="caption-5 mt-4 text-center text-ink-soft">Showing {list.data.people.length} of {list.data.total}. Search to find someone else.</p>}
         </>
