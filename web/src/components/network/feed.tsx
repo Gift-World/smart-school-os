@@ -29,6 +29,7 @@ import {
 import { api, fieldError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, Select, Skeleton, useToast } from '../ui';
+import { emptyJoint, JointFields, JointStrip, type JointDraft } from './joint';
 import { ago, Cover, EMOJI, eventWhen, KIND_META, Pill, RichText, SchoolMark, typeShort, type Comment, type Emoji, type Post } from './common';
 
 // ───── Feed
@@ -171,6 +172,7 @@ function Composer({ onPosted, initial }: { onPosted: (p: Post) => void; initial?
   const [open, setOpen] = useState(!!initial);
   const [kind, setKind] = useState<Post['kind']>(initial ?? 'update');
   const [f, setF] = useState({ title: '', body: '', linkUrl: '', coverUrl: '', tags: '', visibility: 'network', date: '', time: '09:00', endTime: '', location: '', onlineUrl: '', capacity: '' });
+  const [joint, setJoint] = useState<JointDraft>(emptyJoint);
   const [showMore, setShowMore] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -178,6 +180,7 @@ function Composer({ onPosted, initial }: { onPosted: (p: Post) => void; initial?
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const reset = () => {
     setF({ title: '', body: '', linkUrl: '', coverUrl: '', tags: '', visibility: 'network', date: '', time: '09:00', endTime: '', location: '', onlineUrl: '', capacity: '' });
+    setJoint(emptyJoint);
     setOpen(false);
     setShowMore(false);
     setErr(null);
@@ -188,7 +191,9 @@ function Composer({ onPosted, initial }: { onPosted: (p: Post) => void; initial?
     try {
       const startsAt = f.date ? new Date(`${f.date}T${f.time || '09:00'}`).toISOString() : undefined;
       const endsAt = f.date && f.endTime ? new Date(`${f.date}T${f.endTime}`).toISOString() : undefined;
+      const posterId = kind === 'event' && joint.poster ? (await api.post<{ id: string }>('/network/posters', { image: joint.poster.data })).id : undefined;
       const post = await api.post<Post>('/network/posts', {
+        posterId,
         kind,
         title: f.title || undefined,
         body: f.body,
@@ -196,7 +201,7 @@ function Composer({ onPosted, initial }: { onPosted: (p: Post) => void; initial?
         coverUrl: f.coverUrl || undefined,
         tags: f.tags.split(/[,\s]+/).filter(Boolean),
         visibility: f.visibility,
-        ...(kind === 'event' ? { event: { startsAt: startsAt ?? '', endsAt, location: f.location || undefined, onlineUrl: f.onlineUrl || undefined, capacity: f.capacity ? Number(f.capacity) : undefined } } : {}),
+        ...(kind === 'event' ? { event: { startsAt: startsAt ?? '', endsAt, location: f.location || undefined, onlineUrl: f.onlineUrl || undefined, capacity: f.capacity ? Number(f.capacity) : undefined, joint: joint.on ? { name: joint.name || null, schoolLimit: joint.limit ? Number(joint.limit) : null, applyBy: joint.applyBy || null } : undefined } } : {}),
       });
       onPosted(post);
       toast(kind === 'event' ? 'Event published to the network' : 'Posted to the network');
@@ -289,6 +294,7 @@ function Composer({ onPosted, initial }: { onPosted: (p: Post) => void; initial?
             {eventErr && <p className="caption-4 col-span-2 text-bad sm:col-span-4">{eventErr}</p>}
           </div>
         )}
+        {kind === 'event' && <JointFields v={joint} onChange={setJoint} eventDate={f.date} />}
         {(kind === 'resource' || showMore) && (
           <Field label="Link" error={fieldError(err, 'linkUrl')}>
             <Input value={f.linkUrl} onChange={set('linkUrl')} placeholder="https://…" inputMode="url" />
@@ -436,7 +442,9 @@ export function PostCard({ post, onChange, onDeleted, onOpenSchool, compact, ope
         )}
       </div>
 
-      {post.coverUrl && !compact && <Cover src={post.coverUrl} alt="" className="max-h-80 border-y border-surface-line" />}
+      {post.coverUrl && post.poster && !compact && <a href={post.coverUrl} target="_blank" rel="noreferrer" className="mb-4 block border-y border-surface-line bg-navy/5" aria-label="Open the poster"><Cover src={post.coverUrl} alt={`Poster: ${post.title ?? 'event'}`} className="mx-auto max-h-[28rem] !w-auto !object-contain" /></a>}
+      {post.coverUrl && !post.poster && !compact && <Cover src={post.coverUrl} alt="" className="mb-4 max-h-80 border-y border-surface-line" />}
+      {post.event?.joint && <JointStrip post={post} onChange={onChange} />}
       {post.event && <EventStrip post={post} onChange={onChange} />}
       {post.kind === 'resource' && post.linkUrl && (
         <a href={post.linkUrl} target="_blank" rel="noopener noreferrer nofollow" className="mx-4 mb-4 flex items-center gap-3 rounded-2xl border border-surface-line bg-surface-sunken p-3 transition duration-300 ease-out hover:border-ink/20 sm:mx-5">

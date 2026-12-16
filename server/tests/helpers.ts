@@ -43,6 +43,7 @@ export class Client {
   get = (p: string) => this.req('GET', p);
   post = (p: string, b?: unknown) => this.req('POST', p, b ?? {});
   put = (p: string, b?: unknown) => this.req('PUT', p, b ?? {});
+  del = (p: string) => this.req('DELETE', p);
   patch = (p: string, b?: unknown) => this.req('PATCH', p, b ?? {});
   async login(email: string, password = DEMO_PASSWORD) {
     const r = await this.post('/api/auth/login', { email, password });

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { Bell, Buildings, CalendarBlank, ChatsCircle, GearSix, Newspaper } from '@phosphor-icons/react';
+import { Bell, Buildings, CalendarBlank, GearSix, Newspaper } from '@phosphor-icons/react';
 import { useApi } from '../lib/hooks';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { EventsTab, FeedTab, PostView } from '../components/network/feed';
-import { ChatTab, NewConversation, ChatCardEmpty } from '../components/network/chat';
 import { NotificationsTab, type NetworkNotification } from '../components/network/notifications';
 import { Benchmarks, Connections, Directory, ProfileSettings, SchoolProfile } from '../components/network/schools';
 import { usePolling } from '../components/network/common';
@@ -17,12 +16,11 @@ import { usePolling } from '../components/network/common';
  *   /app/network?tab=feed            ranked feed with composer (network.manage posts)
  *   /app/network?tab=events          upcoming events, RSVP, add to calendar
  *   /app/network?tab=schools         directory (follow, connect), connections, benchmarks
- *   /app/network?tab=chat&thread=…   WhatsApp-style chat between schools
  *   /app/network?tab=activity        notifications
  *   /app/network?tab=settings        profile, consent and personal contact card
  *   /app/network?school=<id>         a school's profile; ?post=<id> a single post
  */
-type Tab = 'feed' | 'events' | 'schools' | 'chat' | 'activity' | 'settings';
+type Tab = 'feed' | 'events' | 'schools' | 'activity' | 'settings';
 type SchoolsView = 'directory' | 'connections' | 'benchmarks';
 
 export interface NetworkUnread {
@@ -46,15 +44,13 @@ export function useNetworkUnread(enabled = true, intervalMs = 30_000) {
 
 export function NetworkPage() {
   const { can, me } = useAuth();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'feed';
   const schoolsView = (params.get('view') as SchoolsView) || 'directory';
   const schoolId = params.get('school');
   const postId = params.get('post');
-  const threadId = params.get('thread');
   const compose = params.get('compose') as 'event' | null;
-  const [messageTo, setMessageTo] = useState<{ institutionId: string; userId: string } | null>(null);
-  const chat = can('network.chat');
   const unread = useNetworkUnread(true, 15_000);
   const conns = useApi<any[]>('/network/connections');
   const pendingIn = conns.data?.filter((c) => c.direction === 'incoming' && c.status === 'pending').length ?? 0;
@@ -71,7 +67,7 @@ export function NetworkPage() {
   const openSchool = (id: string) => go({ tab, school: id });
   const openProfile = () => go({ tab: 'settings' });
   const openNotification = (n: NetworkNotification) => {
-    if (n.threadId) return go({ tab: 'chat', thread: n.threadId });
+    if (n.kind === 'person_request' || n.kind === 'person_accepted' || n.kind === 'message_request') return navigate('/app/people?tab=connections');
     if (n.postId) return go({ tab: 'feed', post: n.postId });
     if (n.kind === 'connection_request' || n.kind === 'connection_accepted') return go({ tab: 'schools', view: 'connections' });
     if (n.actor.school) return go({ tab: 'activity', school: n.actor.school.id });
@@ -81,14 +77,13 @@ export function NetworkPage() {
     { key: 'feed', label: 'Feed', icon: <Newspaper /> },
     { key: 'events', label: 'Events', icon: <CalendarBlank /> },
     { key: 'schools', label: 'Schools', icon: <Buildings />, badge: pendingIn },
-    ...(chat ? [{ key: 'chat' as Tab, label: 'Chat', icon: <ChatsCircle />, badge: unread.messages }] : []),
     { key: 'activity', label: 'Activity', icon: <Bell />, badge: unread.notifications },
     ...(can('network.manage') ? [{ key: 'settings' as Tab, label: 'Settings', icon: <GearSix /> }] : []),
   ];
 
   const body = (() => {
     if (schoolId)
-      return <SchoolProfile key={schoolId} id={schoolId} onBack={() => go({ tab })} onOpenSchool={openSchool} onMessage={(p) => setMessageTo(p)} />;
+      return <SchoolProfile key={schoolId} id={schoolId} onBack={() => go({ tab })} onOpenSchool={openSchool} />;
     if (postId) return <PostView id={postId} onBack={() => go({ tab })} onOpenSchool={openSchool} />;
     switch (tab) {
       case 'events':
@@ -115,8 +110,6 @@ export function NetworkPage() {
             {schoolsView === 'benchmarks' && <Benchmarks onOpenProfile={openProfile} />}
           </div>
         );
-      case 'chat':
-        return chat ? <ChatTab threadId={threadId} onSelect={(id) => setParams(id ? { tab: 'chat', thread: id } : { tab: 'chat' })} onUnread={unread.refresh} /> : <ChatCardEmpty />;
       case 'activity':
         return <NotificationsTab onOpen={openNotification} onSeen={unread.refresh} />;
       case 'settings':
@@ -126,11 +119,12 @@ export function NetworkPage() {
     }
   })();
 
+  if (params.get('tab') === 'chat') return <Navigate to="/app/chat" replace />; // old links
   return (
     <div className="pb-8">
       <header className="mb-4 flex animate-fade flex-col gap-1 sm:mb-6">
         <p className="eyebrow text-brand">Owlbrain Network</p>
-        <h1 className="heading-5 sm:heading-4">{tab === 'chat' ? 'Chat' : tab === 'events' ? 'Events' : tab === 'schools' ? 'Schools' : tab === 'activity' ? 'Activity' : tab === 'settings' ? 'Network settings' : 'What schools are sharing'}</h1>
+        <h1 className="heading-5 sm:heading-4">{tab === 'events' ? 'Events' : tab === 'schools' ? 'Schools' : tab === 'activity' ? 'Activity' : tab === 'settings' ? 'Network settings' : 'What schools are sharing'}</h1>
         {tab === 'feed' && !schoolId && !postId && (
           <p className="body-6 max-w-2xl text-ink-soft">
             Wins, events, resources and questions from {me?.institution?.region ? `schools near ${me.institution.region} and` : ''} schools across the network. Everything is opt in, and learner data is never shared.
@@ -164,16 +158,6 @@ export function NetworkPage() {
       </nav>
 
       {body}
-
-      <NewConversation
-        open={!!messageTo}
-        preset={messageTo}
-        onClose={() => setMessageTo(null)}
-        onStarted={(id) => {
-          setMessageTo(null);
-          go({ tab: 'chat', thread: id });
-        }}
-      />
     </div>
   );
 }

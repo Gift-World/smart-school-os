@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { withSystem, type Tx } from '../../core/db/client.js';
 import { HttpError } from '../../core/lib/http.js';
-import { confirmPayment } from './ledger.js';
+import { confirmPayment, receiveWithoutLearner } from './ledger.js';
 
 /**
  * M-Pesa (Safaricom Daraja) driver.
@@ -227,8 +227,8 @@ export async function processStkCallback(payload: any, institutionId: string | n
   if (!cb?.CheckoutRequestID) throw new HttpError(400, 'Not an STK callback');
   await withSystem(async (tx) => {
     const p = (
-      await tx.query<{ id: string; status: string; institution_id: string }>(
-        `select id, status, institution_id from payments where checkout_request_id = $1 and ($2::uuid is null or institution_id = $2) for update`,
+      await tx.query<{ id: string; status: string; institution_id: string; student_id: string | null }>(
+        `select id, status, institution_id, student_id from payments where checkout_request_id = $1 and ($2::uuid is null or institution_id = $2) for update`,
         [cb.CheckoutRequestID, institutionId],
       )
     ).rows[0];
@@ -239,7 +239,9 @@ export async function processStkCallback(payload: any, institutionId: string | n
       const get = (n: string) => items.find((i) => i.Name === n)?.Value;
       const receipt = String(get('MpesaReceiptNumber') ?? '').trim() || null;
       const amount = Number(get('Amount'));
-      await confirmPayment(tx, p.institution_id, p.id, { reference: receipt, amount: Number.isFinite(amount) && amount > 0 ? amount : undefined, createdBy: null });
+      const paid = { reference: receipt, amount: Number.isFinite(amount) && amount > 0 ? amount : undefined };
+      if (p.student_id) await confirmPayment(tx, p.institution_id, p.id, { ...paid, createdBy: null });
+      else await receiveWithoutLearner(tx, p.institution_id, p.id, paid); // an admission deposit
     } else {
       const reason = FRIENDLY_FAILURES[code] ?? String(cb.ResultDesc ?? 'The payment was not completed');
       await tx.query(`update payments set status = 'failed', failure_reason = $2 where id = $1`, [p.id, reason]);

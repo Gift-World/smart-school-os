@@ -165,7 +165,7 @@ attendanceRoutes.get('/attendance/overview', async (c) => {
 
 // ───── Staff clock-in / out
 attendanceRoutes.get('/attendance/kiosk', async (c) => {
-  const auth = requirePerm(c, 'attendance.kiosk');
+  const auth = requirePerm(c, 'attendance.kiosk', 'gate.operate');
   const secret = await tenant(auth, async (tx) => (await tx.query<{ kiosk_secret: string }>('select kiosk_secret from institutions where id = $1', [auth.institutionId])).rows[0].kiosk_secret);
   const now = clock.now().getTime();
   const token = kioskToken(secret, now);

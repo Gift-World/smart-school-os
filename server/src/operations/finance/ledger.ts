@@ -178,6 +178,30 @@ export async function confirmPayment(
   return { receiptNo };
 }
 
+/**
+ * M-Pesa money for someone who is not a learner yet (a deposit that holds an admission place). It is
+ * kept 'unmatched', like a paybill payment with no learner, until enrolment gives it to the learner.
+ */
+export async function receiveWithoutLearner(tx: Tx, institutionId: string, paymentId: string, opts: { reference: string | null; amount?: number }) {
+  if (opts.reference) {
+    // The paybill alert for the same transaction may arrive first; that row then holds the money.
+    const dup = (await tx.query<{ id: string }>(`select id from payments where institution_id = $1 and upper(reference) = upper($2) and id <> $3 and status <> 'reversed'`, [institutionId, opts.reference, paymentId])).rows[0];
+    if (dup) {
+      await tx.query(`insert into audit_log (institution_id, action, entity, entity_id, data) values ($1,'payment.duplicate_blocked','payment',$2,$3)`, [
+        institutionId, dup.id, JSON.stringify({ reference: opts.reference, attemptId: paymentId, source: 'stk' }),
+      ]);
+      await tx.query(`update payments set status = 'failed', failure_reason = $2 where id = $1`, [paymentId, `This M-Pesa transaction (${opts.reference}) is already recorded`]);
+      return;
+    }
+  }
+  await tx.query(`update payments set status = 'unmatched', reference = coalesce($2, reference), amount = coalesce($3, amount), paid_at = coalesce(paid_at, now()), failure_reason = null where id = $1`, [
+    paymentId, opts.reference, opts.amount ?? null,
+  ]);
+  await tx.query(`insert into audit_log (institution_id, action, entity, entity_id, data) values ($1,'payment.received','payment',$2,$3)`, [
+    institutionId, paymentId, JSON.stringify({ channel: 'stk', reference: opts.reference, matched: false }),
+  ]);
+}
+
 /** Payment confirmation SMS to the primary guardian. Returns false when skipped. */
 export async function sendReceiptSms(tx: Tx, institutionId: string, paymentId: string, createdBy: string | null): Promise<boolean> {
   const p = (

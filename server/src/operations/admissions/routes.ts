@@ -1,14 +1,21 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { withSystem, withTenant, type Tx } from '../../core/db/client.js';
+import { withTenant, type Tx } from '../../core/db/client.js';
 import { requirePerm, tenant, audit, type Env, type TenantAuth } from '../../core/identity/context.js';
-import { body, query, HttpError, zDate, zPhone, zOptEmail, zUuid, isUniqueViolation } from '../../core/lib/http.js';
+import { body, query, HttpError, zDate, zUuid, isUniqueViolation } from '../../core/lib/http.js';
 import { runWithLocale } from '../../core/locale/context.js';
 import { localDate, addDays } from '../../core/lib/time.js';
-import { appUrl } from '../../core/messaging/outbox.js';
+import { appUrl, smsMoney } from '../../core/messaging/outbox.js';
 import { rateLimit, clientIp } from '../../core/identity/security.js';
 import { formatDocNo, reserveNumbers } from '../finance/ledger.js';
-import { NEXT, STATUSES, STATUS_LABEL, DECISIONS, nextReference, schoolOf, notifyGuardian, defaultOfferLetter, fmtWhen, type Status, type AppRow } from './service.js';
+import { NEXT, STATUSES, STATUS_LABEL, schoolOf, notifyGuardian, defaultOfferLetter, fmtWhen, type School, type Status } from './service.js';
+import { applicationSchema, insertApplication, isClosed, loadApp, publicSchool, setStatus, settingsOf, zText, type Settings } from './store.js';
+import { ensurePlace, expiredOffer, fasterReady, HELD_SQL, levelPlaces, needFaster, openToNew, placeRoutes } from './places.js';
+import { attachDrafts, documentRoutes, documentsOf } from './documents.js';
+import { readsDocuments } from './document-reader.js';
+import { applyDeposits, depositRoutes, depositsOf } from './deposits.js';
+import { onEnrolTransfer, transferFor, transferRoutes } from './transfers.js';
+import { returningRoutes } from './returning.js';
 
 /**
  * Admissions: a public application form per school (/apply/:slug), and a staff pipeline from
@@ -16,116 +23,13 @@ import { NEXT, STATUSES, STATUS_LABEL, DECISIONS, nextReference, schoolOf, notif
  * enrolment into a class (learner + guardian + consents + the term's invoice).
  */
 export const admissionRoutes = new Hono<Env>();
+for (const r of [placeRoutes, documentRoutes, depositRoutes, transferRoutes, returningRoutes]) admissionRoutes.route('/', r);
 
-const applyByIp = rateLimit(6, 60 * 60_000);
-const applyByPhone = rateLimit(3, 24 * 60 * 60_000);
-
-const zText = (max: number) => z.string().trim().max(max).optional().transform((v) => (v ? v : undefined));
-const RELATIONSHIPS = ['mother', 'father', 'guardian', 'grandparent', 'sponsor', 'other'] as const;
-
-const applicationSchema = z.object({
-  levelId: zUuid,
-  programme: zText(120),
-  firstName: z.string().trim().min(2, 'Enter the first name').max(60),
-  lastName: z.string().trim().min(2, 'Enter the last name').max(60),
-  otherNames: zText(60),
-  gender: z.enum(['female', 'male'], { errorMap: () => ({ message: 'Choose one' }) }),
-  dateOfBirth: zDate.optional().or(z.literal('').transform(() => undefined)),
-  previousSchool: zText(120),
-  previousLevel: zText(60),
-  guardian: z.object({
-    fullName: z.string().trim().min(3, 'Enter the parent or guardian name').max(120),
-    phone: zPhone,
-    email: zOptEmail,
-    relationship: z.enum(RELATIONSHIPS).default('guardian'),
-  }),
-  documents: z
-    .array(z.object({ name: z.string().trim().min(1).max(80), url: z.string().trim().url('Paste a full link starting with https://').max(500).refine((u) => /^https:\/\//i.test(u), 'Use an https:// link') }))
-    .max(10)
-    .default([]),
-  note: zText(1000),
-  consents: z.object({
-    core_records: z.literal(true, { errorMap: () => ({ message: 'Consent to keep these records is needed to apply' }) }),
-    sms_notifications: z.boolean().default(true),
-    parent_portal: z.boolean().default(false),
-    photos: z.boolean().default(false),
-  }),
-  /** Honeypot: invisible to people, irresistible to bots. */
-  website: z.string().max(200).optional(),
-});
-type ApplicationInput = z.infer<typeof applicationSchema>;
-
-interface Settings {
-  is_open: boolean;
-  intake_year: number;
-  level_ids: string[];
-  programmes: string[];
-  required_documents: string[];
-  fee_note: string | null;
-  closes_on: string | null;
-  intro: string | null;
-}
-
-async function settingsOf(tx: Tx): Promise<Settings | null> {
-  return (await tx.query<Settings>(`select is_open, intake_year, level_ids, programmes, required_documents, fee_note, closes_on, intro from admission_settings`)).rows[0] ?? null;
-}
-
-const isClosed = (s: Settings, today: string) => !s.is_open || (!!s.closes_on && s.closes_on < today);
-
-const APP_COLS = `a.id, a.reference, a.intake_year, a.level_id, a.level_name, a.programme, a.first_name, a.last_name, a.other_names, a.gender, a.date_of_birth,
-  a.previous_school, a.previous_level, a.guardian_name, a.guardian_phone, a.guardian_email, a.guardian_relationship, a.documents, a.consents, a.applicant_note,
-  a.source, a.status, a.status_changed_at, a.decided_at, a.interview_at, a.interview_location, a.interview_panel, a.offer_text, a.offered_at, a.student_id,
-  a.enrolled_at, a.created_at`;
-
-async function loadApp(tx: Tx, id: string): Promise<AppRow & { status: string; [k: string]: any }> {
-  const a = (await tx.query<any>(`select ${APP_COLS} from admission_applications a where a.id = $1`, [id])).rows[0];
-  if (!a) throw new HttpError(404, 'Application not found');
-  return a;
-}
-
-async function insertApplication(tx: Tx, institutionId: string, input: ApplicationInput, o: { intakeYear: number; levelName: string; source: 'online' | 'walk_in'; userId: string | null }) {
-  const dup = (
-    await tx.query<{ reference: string }>(
-      `select reference from admission_applications where guardian_phone = $1 and lower(first_name) = lower($2) and lower(last_name) = lower($3) and intake_year = $4 and status not in ('withdrawn','rejected') limit 1`,
-      [input.guardian.phone, input.firstName, input.lastName, o.intakeYear],
-    )
-  ).rows[0];
-  if (dup) throw new HttpError(409, `We already have an application for ${input.firstName} ${input.lastName} (${dup.reference}). The school will be in touch.`, { reference: [dup.reference] });
-  const reference = await nextReference(tx, institutionId, o.intakeYear);
-  const app = (
-    await tx.query<any>(
-      `insert into admission_applications (institution_id, reference, intake_year, level_id, level_name, programme, first_name, last_name, other_names, gender, date_of_birth,
-         previous_school, previous_level, guardian_name, guardian_phone, guardian_email, guardian_relationship, documents, consents, applicant_note, source)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) returning id`,
-      [
-        institutionId, reference, o.intakeYear, input.levelId, o.levelName, input.programme ?? null, input.firstName, input.lastName, input.otherNames ?? null, input.gender,
-        input.dateOfBirth ?? null, input.previousSchool ?? null, input.previousLevel ?? null, input.guardian.fullName, input.guardian.phone, input.guardian.email ?? null,
-        input.guardian.relationship, JSON.stringify(input.documents), JSON.stringify(input.consents), input.note ?? null, o.source,
-      ],
-    )
-  ).rows[0];
-  await tx.query(`insert into admission_events (institution_id, application_id, kind, body, to_status, author_user_id) values ($1,$2,'status',$3,'submitted',$4)`, [
-    institutionId, app.id, o.source === 'online' ? 'Application submitted online' : 'Walk-in application recorded by the office', o.userId,
-  ]);
-  return { id: app.id as string, reference };
-}
+// Many families share one address: the school's own Wi-Fi on open day, or a mobile network.
+const applyByIp = rateLimit(40, 60 * 60_000);
+const applyByPhone = rateLimit(5, 24 * 60 * 60_000);
 
 // ───────────────────────── Public: apply
-async function publicSchool(slug: string) {
-  const s = await withSystem(
-    async (tx) =>
-      (
-        await tx.query<any>(
-          `select id, name, slug, institution_type as type, motto, logo_url as "logoUrl", primary_color as "primaryColor", phone, email, region, country, currency, locale, timezone
-           from institutions where slug = $1 and status = 'active'`,
-          [slug],
-        )
-      ).rows[0],
-  );
-  if (!s) throw new HttpError(404, 'We could not find that school. Check the link with the school.');
-  return s;
-}
-
 admissionRoutes.get('/public/admissions/:slug', async (c) => {
   const s = await publicSchool(c.req.param('slug'));
   const loc = { country: s.country, timezone: s.timezone, currency: s.currency, locale: s.locale };
@@ -135,9 +39,14 @@ admissionRoutes.get('/public/admissions/:slug', async (c) => {
       const today = localDate();
       const school = { name: s.name, slug: s.slug, type: s.type, motto: s.motto, logoUrl: s.logoUrl, primaryColor: s.primaryColor, phone: s.phone, email: s.email, region: s.region, country: s.country };
       if (!st || isClosed(st, today)) return { open: false, school, intakeYear: st?.intake_year ?? null, closedOn: st?.closes_on && st.closes_on < today ? st.closes_on : null };
-      const levels = (await tx.query(`select id, name from levels where id = any($1::uuid[]) order by sort_order, name`, [st.level_ids])).rows;
+      const faster = await fasterReady(tx);
+      const levels = faster
+        ? (await levelPlaces(tx, st.intake_year, st.level_ids)).map((l) => ({ id: l.levelId, name: l.name, left: openToNew(l) }))
+        : (await tx.query(`select id, name, null as left from levels where id = any($1::uuid[]) order by sort_order, name`, [st.level_ids])).rows;
       return {
         open: true,
+        faster,
+        readsDocuments: faster && readsDocuments(),
         school,
         intakeYear: st.intake_year,
         levels,
@@ -169,10 +78,18 @@ admissionRoutes.post('/public/admissions/:slug/apply', async (c) => {
       const level = (await tx.query<{ name: string }>(`select name from levels where id = $1`, [input.levelId])).rows[0];
       if (!level) throw new HttpError(422, 'Choose a grade', { levelId: ['Not found'] });
       const app = await insertApplication(tx, s.id, input, { intakeYear: st.intake_year, levelName: level.name, source: 'online', userId: null });
+      await attachDrafts(tx, input.draft, app.id);
+      // A full grade still takes the form: the child goes straight onto the waiting list.
+      const l = (await fasterReady(tx)) ? (await levelPlaces(tx, st.intake_year, [input.levelId]))[0] : null;
+      const waitlisted = !!l && openToNew(l) === 0;
+      if (waitlisted) {
+        await tx.query(`update admission_applications set status = 'waitlisted' where id = $1`, [app.id]);
+        await tx.query(`insert into admission_events (institution_id, application_id, kind, body, from_status, to_status) values ($1,$2,'status',$3,'submitted','waitlisted')`, [s.id, app.id, `${level.name} was full, so the child joined the waiting list`]);
+      }
       const school = await schoolOf(tx, s.id);
       const row = await loadApp(tx, app.id);
-      const sent = await notifyGuardian(tx, row, school, 'received', null);
-      return { reference: app.reference, learner: input.firstName, level: level.name, programme: input.programme ?? null, intakeYear: st.intake_year, confirmationSent: sent.sms || sent.email };
+      const sent = await notifyGuardian(tx, row, school, waitlisted ? 'waitlisted' : 'received', null);
+      return { reference: app.reference, learner: input.firstName, level: level.name, programme: input.programme ?? null, intakeYear: st.intake_year, confirmationSent: sent.sms || sent.email, waitlisted };
     }),
   );
   return c.json(out, 201);
@@ -196,8 +113,10 @@ admissionRoutes.get('/admissions/settings', async (c) => {
     const year = Number(localDate().slice(0, 4));
     return {
       settings: st
-        ? { isOpen: st.is_open, intakeYear: st.intake_year, levelIds: st.level_ids, programmes: st.programmes, requiredDocuments: st.required_documents, feeNote: st.fee_note, closesOn: st.closes_on, intro: st.intro }
-        : { isOpen: false, intakeYear: year + 1, levelIds: [], programmes: [], requiredDocuments: ['Birth certificate', 'Latest report card'], feeNote: null, closesOn: null, intro: null },
+        ? { isOpen: st.is_open, intakeYear: st.intake_year, levelIds: st.level_ids, programmes: st.programmes, requiredDocuments: st.required_documents, feeNote: st.fee_note, closesOn: st.closes_on, intro: st.intro, depositAmount: st.deposit_amount, depositNote: st.deposit_note }
+        : { isOpen: false, intakeYear: year + 1, levelIds: [], programmes: [], requiredDocuments: ['Birth certificate', 'Latest report card'], feeNote: null, closesOn: null, intro: null, depositAmount: null, depositNote: null },
+      faster: await fasterReady(tx),
+      canDeposit: auth.modules.has('finance'),
       levels,
       programmeSuggestions: programmeSuggestions(classes),
       publicUrl: `${appUrl()}/apply/${inst.slug}`,
@@ -221,6 +140,8 @@ admissionRoutes.put('/admissions/settings', async (c) => {
       feeNote: z.string().trim().max(300).nullable().optional(),
       closesOn: zDate.nullable().optional().or(z.literal('').transform(() => null)),
       intro: z.string().trim().max(600).nullable().optional(),
+      depositAmount: z.number({ invalid_type_error: 'Enter an amount' }).int('Use whole shillings').min(1, 'Enter at least KSh 1, or leave it empty').max(250_000, 'M-Pesa allows up to KSh 250,000').nullable().optional(),
+      depositNote: z.string().trim().max(300).nullable().optional(),
     }),
   );
   if (input.isOpen && !input.levelIds.length) throw new HttpError(422, 'Choose at least one grade to open for applications', { levelIds: ['Choose at least one'] });
@@ -234,6 +155,8 @@ admissionRoutes.put('/admissions/settings', async (c) => {
          required_documents = excluded.required_documents, fee_note = excluded.fee_note, closes_on = excluded.closes_on, intro = excluded.intro, updated_by = excluded.updated_by, updated_at = now()`,
       [auth.institutionId, input.isOpen, input.intakeYear, [...new Set(input.levelIds)], input.programmes, input.requiredDocuments, input.feeNote || null, input.closesOn ?? null, input.intro || null, auth.user.id],
     );
+    if (input.depositAmount !== undefined && auth.modules.has('finance') && (await fasterReady(tx)))
+      await tx.query(`update admission_settings set deposit_amount = $2, deposit_note = $3 where institution_id = $1`, [auth.institutionId, input.depositAmount, input.depositNote || null]);
     await audit(tx, auth, input.isOpen ? 'admissions.opened' : 'admissions.closed', 'admission_settings', auth.institutionId, { intakeYear: input.intakeYear, levels: input.levelIds.length });
   });
   return c.json({ ok: true });
@@ -251,13 +174,19 @@ admissionRoutes.get('/admissions/applications', async (c) => {
     if (q.levelId) add('a.level_id = $?', q.levelId);
     if (q.intakeYear) add('a.intake_year = $?', q.intakeYear);
     if (q.q) add(`(lower(a.first_name || ' ' || a.last_name) like $? or lower(a.reference) like $? or a.guardian_phone like $? or lower(a.guardian_name) like $?)`, `%${q.q.toLowerCase()}%`);
+    const faster = await fasterReady(tx);
+    if (faster) params.push(localDate());
+    const extra = faster
+      ? `, a.offer_reply_by::text as "replyBy", ${expiredOffer(`$${params.length}`)} as "offerExpired", (a.status in ('offered','accepted') and ${HELD_SQL}) as "depositPaid",
+           (select count(*)::int from admission_documents d where d.application_id = a.id) as "photoCount"`
+      : '';
     return (
       await tx.query(
         `select a.id, a.reference, a.intake_year as "intakeYear", a.level_id as "levelId", a.level_name as "levelName", a.programme, a.first_name as "firstName", a.last_name as "lastName",
            a.gender, a.guardian_name as "guardianName", a.guardian_phone as "guardianPhone", a.status, a.source, a.created_at as "createdAt", a.status_changed_at as "statusChangedAt",
            a.interview_at as "interviewAt", a.interview_location as "interviewLocation", a.student_id as "studentId", a.previous_school as "previousSchool",
            (extract(epoch from now() - a.status_changed_at) / 86400)::int as "daysInStage",
-           (select count(*)::int from admission_events e where e.application_id = a.id and e.kind = 'note') as "noteCount"
+           (select count(*)::int from admission_events e where e.application_id = a.id and e.kind = 'note') as "noteCount"${extra}
          from admission_applications a where ${where.join(' and ')}
          order by case a.status when 'interview_scheduled' then 0 else 1 end, a.interview_at nulls last, a.created_at desc limit 1000`,
         params,
@@ -289,6 +218,9 @@ admissionRoutes.get('/admissions/applications/:id', async (c) => {
     const a = await loadApp(tx, id);
     const school = await schoolOf(tx, auth.institutionId);
     const st = await settingsOf(tx);
+    const faster = await fasterReady(tx);
+    const expired = faster && !!(await tx.query<{ x: boolean }>(`select ${expiredOffer('$2')} as x from admission_applications a where a.id = $1`, [id, localDate()])).rows[0]?.x;
+    const place = faster && a.level_id ? (await levelPlaces(tx, a.intake_year, [a.level_id]))[0] : null;
     const events = (
       await tx.query(
         `select e.id, e.kind, e.body, e.from_status as "fromStatus", e.to_status as "toStatus", e.created_at as "createdAt", u.full_name as "author"
@@ -325,51 +257,88 @@ admissionRoutes.get('/admissions/applications/:id', async (c) => {
       school: { name: school.name, phone: school.phone, email: school.email },
       events, messages, classes,
       feeStructure: await matchingStructure(tx, a.level_id),
+      faster,
+      replyBy: a.offer_reply_by ?? null,
+      offerExpired: expired,
+      place: place?.places != null ? { places: place.places, taken: place.taken, left: place.left } : null,
+      photos: await documentsOf(tx, id),
+      deposits: await depositsOf(tx, id),
+      depositAmount: st?.deposit_amount ?? null,
+      canDeposit: faster && auth.modules.has('finance'),
+      transfer: await transferFor(tx, a.transfer_pack_id),
     };
   });
   return c.json(data);
 });
 
-async function setStatus(tx: Tx, auth: TenantAuth, a: { id: string; status: string }, to: Status, note: string, kind = 'status', extra: Record<string, unknown> = {}) {
-  const allowed = NEXT[a.status as Status] ?? [];
-  if (!allowed.includes(to)) throw new HttpError(409, `An application that is ${STATUS_LABEL[a.status as Status].toLowerCase()} cannot move to ${STATUS_LABEL[to].toLowerCase()}`);
-  await tx.query(
-    `update admission_applications set status = $2, status_changed_at = case when status = $2 then status_changed_at else now() end,
-       decided_at = case when decided_at is null and $2 = any($3::text[]) then now() else decided_at end where id = $1`,
-    [a.id, to, DECISIONS],
-  );
-  await tx.query(`insert into admission_events (institution_id, application_id, kind, body, from_status, to_status, author_user_id) values ($1,$2,$3,$4,$5,$6,$7)`, [
-    auth.institutionId, a.id, kind, note, a.status, to, auth.user.id,
-  ]);
-  await audit(tx, auth, `admission.${to}`, 'admission_application', a.id, { from: a.status, ...extra });
-}
-
 admissionRoutes.post('/admissions/applications/:id/status', async (c) => {
   const auth = guard(c);
   const id = zUuid.parse(c.req.param('id'));
-  const input = await body(c, z.object({ status: z.enum(STATUSES), note: zText(1000), notify: z.boolean().default(true) }));
+  const input = await body(c, z.object({ status: z.enum(STATUSES), note: zText(1000), notify: z.boolean().default(true), overPlaces: z.boolean().default(false) }));
   if (input.status === 'enrolled') throw new HttpError(422, 'Use Enrol to create the learner record');
   if (input.status === 'interview_scheduled') throw new HttpError(422, 'Use Schedule interview to set a date and time');
   const out = await tenant(auth, async (tx) => {
-    const a = await loadApp(tx, id);
+    const a = await loadApp(tx, id, { lock: true });
     const school = await schoolOf(tx, auth.institutionId);
-    if (input.status === 'offered' && !a.offer_text) {
-      const st = await settingsOf(tx);
-      a.offer_text = defaultOfferLetter(a, school, { signatory: auth.user.fullName, title: auth.activeRole?.name ?? 'Admissions', feeNote: st?.fee_note, docs: st?.required_documents ?? [], replyBy: replyBy() });
+    const st = await settingsOf(tx);
+    const offer = input.status === 'offered' && a.status !== 'offered';
+    if (offer || input.status === 'accepted') await ensurePlace(tx, auth, a as any, input.overPlaces);
+    if (offer) {
+      // The standard letter, with today's reply date (an older offer's letter would name an old date).
+      a.offer_text = offerLetter(a, school, st, auth, defaultReplyBy());
       await tx.query(`update admission_applications set offer_text = $2, offered_at = now() where id = $1`, [id, a.offer_text]);
+      await setReplyBy(tx, id, defaultReplyBy());
     }
     await setStatus(tx, auth, a, input.status, input.note ?? `Moved to ${STATUS_LABEL[input.status].toLowerCase()}`);
-    const sent = input.notify ? await notifyGuardian(tx, a, school, input.status, auth.user.id, { docs: [] }) : null;
+    if (a.status === 'offered' && input.status !== 'offered') await setReplyBy(tx, id, null);
+    const sent = input.notify ? await notifyGuardian(tx, a, school, input.status, auth.user.id, { docs: [], ...(offer ? await offerExtras(tx, school, st, defaultReplyBy()) : {}) }) : null;
     return { ok: true, status: input.status, notified: sent };
   });
   return c.json(out);
 });
 
-/** Two weeks from today in the school's calendar, e.g. "18 December 2026". */
-function replyBy() {
-  const d = addDays(localDate(), 14);
-  return new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
+/** Two weeks from today in the school's calendar. */
+const defaultReplyBy = () => addDays(localDate(), 14);
+/** "18 December 2026", as written in the letter. */
+const longDate = (d: string) => new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
+
+async function setReplyBy(tx: Tx, id: string, date: string | null) {
+  if (await fasterReady(tx)) await tx.query(`update admission_applications set offer_reply_by = $2 where id = $1`, [id, date]);
 }
+async function currencyOf(tx: Tx, institutionId: string) {
+  return (await tx.query<{ currency: string }>(`select currency from institutions where id = $1`, [institutionId])).rows[0].currency;
+}
+function offerLetter(a: any, school: School, st: Settings | null, auth: TenantAuth, replyBy: string) {
+  const deposit = st?.deposit_amount ? `A deposit of KSh ${st.deposit_amount.toLocaleString('en-KE')} holds the place and is counted as part of the school fees.` : null;
+  return defaultOfferLetter(a, school, { signatory: auth.user.fullName, title: auth.activeRole?.name ?? 'Admissions', feeNote: [deposit, st?.fee_note].filter(Boolean).join(' '), docs: st?.required_documents ?? [], replyBy: longDate(replyBy) });
+}
+/** What the offer SMS adds: the date, and where to pay the deposit that holds the place. */
+async function offerExtras(tx: Tx, school: School, st: Settings | null, replyBy: string | null) {
+  if (!(await fasterReady(tx))) return {};
+  return {
+    replyBy: replyBy ? longDate(replyBy) : null,
+    deposit: st?.deposit_amount ? `Pay the ${smsMoney(st.deposit_amount, await currencyOf(tx, school.id))} deposit to hold the place: ${appUrl()}/apply/${school.slug}/status` : null,
+  };
+}
+
+/** More time to answer an offer (or less). An offer that had ended takes a place again if one is free. */
+admissionRoutes.put('/admissions/applications/:id/reply-by', async (c) => {
+  const auth = guard(c);
+  const id = zUuid.parse(c.req.param('id'));
+  const input = await body(c, z.object({ replyBy: zDate, overPlaces: z.boolean().default(false) }));
+  if (input.replyBy < localDate()) throw new HttpError(422, 'Choose a date that is not in the past', { replyBy: ['In the past'] });
+  await tenant(auth, async (tx) => {
+    await needFaster(tx);
+    const a = await loadApp(tx, id, { lock: true });
+    if (a.status !== 'offered') throw new HttpError(409, 'There is no open offer to change');
+    await ensurePlace(tx, auth, a as any, input.overPlaces);
+    await setReplyBy(tx, id, input.replyBy);
+    if (a.offer_text && a.offer_reply_by) await tx.query(`update admission_applications set offer_text = replace(offer_text, $2, $3) where id = $1`, [id, longDate(a.offer_reply_by), longDate(input.replyBy)]);
+    await tx.query(`insert into admission_events (institution_id, application_id, kind, body, author_user_id) values ($1,$2,'offer',$3,$4)`, [auth.institutionId, id, `Reply date moved to ${longDate(input.replyBy)}`, auth.user.id]);
+    await audit(tx, auth, 'admission.reply_by_changed', 'admission_application', id, { from: a.offer_reply_by, to: input.replyBy });
+  });
+  return c.json({ ok: true });
+});
 
 admissionRoutes.post('/admissions/applications/:id/interview', async (c) => {
   const auth = guard(c);
@@ -407,30 +376,37 @@ admissionRoutes.get('/admissions/applications/:id/offer-draft', async (c) => {
   const id = zUuid.parse(c.req.param('id'));
   const text = await tenant(auth, async (tx) => {
     const a = await loadApp(tx, id);
-    if (a.offer_text) return a.offer_text;
+    if (a.offer_text && ['offered', 'accepted', 'enrolled'].includes(a.status)) return { text: a.offer_text, replyBy: a.offer_reply_by ?? null };
     const school = await schoolOf(tx, auth.institutionId);
-    const st = await settingsOf(tx);
-    return defaultOfferLetter(a, school, { signatory: auth.user.fullName, title: auth.activeRole?.name ?? 'Admissions', feeNote: st?.fee_note, docs: st?.required_documents ?? [], replyBy: replyBy() });
+    return { text: offerLetter(a, school, await settingsOf(tx), auth, defaultReplyBy()), replyBy: defaultReplyBy() };
   });
-  return c.json({ text });
+  return c.json(text);
 });
 
 admissionRoutes.post('/admissions/applications/:id/offer', async (c) => {
   const auth = guard(c);
   const id = zUuid.parse(c.req.param('id'));
-  const input = await body(c, z.object({ offerText: z.string().trim().min(40, 'Write the offer letter').max(6000), notify: z.boolean().default(true) }));
+  const input = await body(c, z.object({ offerText: z.string().trim().min(40, 'Write the offer letter').max(6000), notify: z.boolean().default(true), replyBy: zDate.optional(), overPlaces: z.boolean().default(false) }));
+  if (input.replyBy && input.replyBy < localDate()) throw new HttpError(422, 'Choose a date that is not in the past', { replyBy: ['In the past'] });
   const out = await tenant(auth, async (tx) => {
-    const a = await loadApp(tx, id);
+    const a = await loadApp(tx, id, { lock: true });
     const school = await schoolOf(tx, auth.institutionId);
     if (a.status === 'offered') {
       // Editing the letter of an offer already made.
+      if (input.replyBy && input.replyBy !== a.offer_reply_by) {
+        await ensurePlace(tx, auth, a as any, input.overPlaces);
+        await setReplyBy(tx, id, input.replyBy);
+      }
       await tx.query(`update admission_applications set offer_text = $2 where id = $1`, [id, input.offerText]);
       await tx.query(`insert into admission_events (institution_id, application_id, kind, body, author_user_id) values ($1,$2,'offer','Offer letter updated',$3)`, [auth.institutionId, id, auth.user.id]);
       return { ok: true, notified: null };
     }
+    const by = input.replyBy ?? defaultReplyBy();
+    await ensurePlace(tx, auth, a as any, input.overPlaces);
     await tx.query(`update admission_applications set offer_text = $2, offered_at = now() where id = $1`, [id, input.offerText]);
     await setStatus(tx, auth, a, 'offered', 'Offer of a place made', 'offer');
-    const sent = input.notify ? await notifyGuardian(tx, { ...a, offer_text: input.offerText }, school, 'offered', auth.user.id) : null;
+    await setReplyBy(tx, id, by);
+    const sent = input.notify ? await notifyGuardian(tx, { ...a, offer_text: input.offerText }, school, 'offered', auth.user.id, await offerExtras(tx, school, await settingsOf(tx), by)) : null;
     return { ok: true, notified: sent };
   });
   return c.json(out);
@@ -485,13 +461,15 @@ admissionRoutes.post('/admissions/applications/:id/enrol', async (c) => {
       admissionNo: z.string().trim().max(20).optional().or(z.literal('').transform(() => undefined)),
       createInvoice: z.boolean().default(true),
       notify: z.boolean().default(true),
+      overPlaces: z.boolean().default(false),
     }),
   );
   try {
     const out = await tenant(auth, async (tx) => {
-      const a = await loadApp(tx, id);
+      const a = await loadApp(tx, id, { lock: true });
       if (a.student_id) throw new HttpError(409, 'This applicant is already enrolled');
       if (!(NEXT[a.status as Status] ?? []).includes('enrolled')) throw new HttpError(409, 'Make an offer first: only offered or accepted applicants can be enrolled');
+      await ensurePlace(tx, auth, a as any, input.overPlaces);
       const cls = (await tx.query<{ id: string; level_id: string; name: string }>('select id, level_id, name from classes where id = $1', [input.classId])).rows[0];
       if (!cls) throw new HttpError(422, 'Choose a class', { classId: ['Not found'] });
       let admissionNo = input.admissionNo;
@@ -519,6 +497,8 @@ admissionRoutes.post('/admissions/applications/:id/enrol', async (c) => {
       for (const [purpose, granted] of Object.entries(consents))
         await tx.query(`insert into consents (institution_id, student_id, guardian_id, purpose, granted, recorded_by) values ($1,$2,$3,$4,$5,$6)`, [auth.institutionId, s.id, guardian.id, purpose, granted, auth.user.id]);
 
+      await onEnrolTransfer(tx, auth, a.transfer_pack_id, s.id, a.guardian_phone);
+
       let invoice: { id: string; invoiceNo: string; amount: number; name: string } | null = null;
       let invoiceNote: string | null = null;
       if (input.createInvoice) {
@@ -544,11 +524,13 @@ admissionRoutes.post('/admissions/applications/:id/enrol', async (c) => {
         }
       }
       await tx.query(`update admission_applications set student_id = $2, enrolled_at = now() where id = $1`, [id, s.id]);
-      await setStatus(tx, auth, a, 'enrolled', `Enrolled in ${cls.name}, admission number ${admissionNo}${invoice ? ` · invoice ${invoice.invoiceNo}` : ''}`, 'enrolled', { studentId: s.id });
+      // After the invoice, so the receipt shows what is still owed.
+      const deposits = await applyDeposits(tx, auth, id, s.id, a.reference, input.notify);
+      await setStatus(tx, auth, a, 'enrolled', `Enrolled in ${cls.name}, admission number ${admissionNo}${invoice ? ` · invoice ${invoice.invoiceNo}` : ''}${deposits.map((d) => ` · deposit of KSh ${d.amount.toLocaleString('en-KE')} added to fees, receipt ${d.receiptNo}`).join('')}`, 'enrolled', { studentId: s.id });
       await audit(tx, auth, 'student.registered', 'student', s.id, { admissionNo, classId: cls.id, fromApplication: a.reference });
       const school = await schoolOf(tx, auth.institutionId);
       const sent = input.notify ? await notifyGuardian(tx, a, school, 'enrolled', auth.user.id, { admissionNo }) : null;
-      return { ok: true, studentId: s.id, admissionNo, className: cls.name, guardianReused: reusedGuardian, invoice, invoiceNote, notified: sent };
+      return { ok: true, studentId: s.id, admissionNo, className: cls.name, guardianReused: reusedGuardian, invoice, invoiceNote, deposits, notified: sent };
     });
     return c.json(out, 201);
   } catch (e) {

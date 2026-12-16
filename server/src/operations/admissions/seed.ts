@@ -180,4 +180,59 @@ export const seedAdmissions: DemoSeed = async (tx, ctx) => {
     }
   }
   await tx.query(`insert into admission_counters (institution_id, year, last) values ($1,$2,$3)`, [ctx.institutionId, year, seq]);
+  await seedFaster(tx, ctx, year, levelNames, tertiary);
 };
+
+/** Places, reply dates, a waiting list and a returning round. Uses no random numbers, so other demo data stays the same. */
+async function seedFaster(tx: Parameters<DemoSeed>[0], ctx: DemoContext, year: number, levelNames: string[], tertiary: boolean) {
+  const long = (d: string) => new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
+  // Most offers have two weeks; one ends soon and one has just ended.
+  const offers = (await tx.query<{ id: string }>(`select id from admission_applications where institution_id = $1 and status = 'offered' order by reference`, [ctx.institutionId])).rows;
+  for (const [i, o] of offers.entries()) {
+    const by = addDays(ctx.today, i === 0 ? 2 : i === 1 ? -1 : 14);
+    await tx.query(`update admission_applications set offer_reply_by = $2, offer_text = replace(offer_text, $3, $4) where id = $1`, [o.id, by, long(addDays(ctx.today, 14)), long(by)]);
+  }
+  // The last entry grade is nearly full with two children waiting; the others have room.
+  const last = levelNames.length > 1 ? ctx.levels[levelNames[levelNames.length - 1]].id : null;
+  if (last) {
+    const moved = (
+      await tx.query<{ id: string }>(
+        `update admission_applications set status = 'waitlisted', status_changed_at = created_at + interval '1 hour', decided_at = created_at + interval '1 hour' where id in (
+           select id from admission_applications where institution_id = $1 and level_id = $2 and status = 'submitted'
+             and (select count(*) from admission_applications where institution_id = $1 and status = 'submitted') >= 4 order by created_at, reference limit 2) returning id`,
+        [ctx.institutionId, last],
+      )
+    ).rows;
+    for (const m of moved)
+      await tx.query(`insert into admission_events (institution_id, application_id, kind, body, from_status, to_status, created_at) select institution_id, id, 'status', level_name || ' was full, so the child joined the waiting list', 'submitted', 'waitlisted', created_at + interval '1 hour' from admission_applications where id = $1`, [m.id]);
+  }
+  for (const n of levelNames) {
+    const id = ctx.levels[n].id;
+    const r = (
+      await tx.query<{ taken: number; waiting: number }>(
+        `select count(*) filter (where status in ('accepted','enrolled') or (status = 'offered' and offer_reply_by >= $3::date))::int as taken, count(*) filter (where status = 'waitlisted')::int as waiting
+         from admission_applications where institution_id = $1 and level_id = $2 and intake_year = $4`,
+        [ctx.institutionId, id, ctx.today, year],
+      )
+    ).rows[0];
+    await tx.query(`insert into admission_places (institution_id, intake_year, level_id, places, updated_by) values ($1,$2,$3,$4,$5)`, [ctx.institutionId, year, id, id === last && r.waiting ? r.taken + 1 : r.taken + r.waiting + 24, ctx.users.principal]);
+  }
+  if (tertiary) return;
+  if (ctx.type === 'comprehensive')
+    await tx.query(`update admission_settings set deposit_amount = 5000, deposit_note = 'You can also pay at the school office.' where institution_id = $1`, [ctx.institutionId]);
+
+  const round = (
+    await tx.query<{ id: string }>(
+      `insert into returning_rounds (institution_id, for_year, level_ids, reply_by, opened_by, created_at)
+       select $1, $2, array_agg(distinct c.level_id), $3, $4, now() - interval '3 days' from classes c where c.institution_id = $1 returning id`,
+      [ctx.institutionId, year, addDays(ctx.today, 21), ctx.users.principal],
+    )
+  ).rows[0];
+  // Two in three families have answered, mostly yes. The demo parent has not, so the card shows.
+  const own = new Set(ctx.parentChildren);
+  const answers = ctx.students.map((s, i) => ({ id: s.id, answer: i % 3 === 2 ? null : i % 11 === 4 ? 'no' : i % 13 === 6 ? 'unsure' : 'yes' })).filter((x) => x.answer && !own.has(x.id));
+  await tx.query(
+    `insert into returning_answers (round_id, student_id, institution_id, answer, updated_at) select $1, x.id, $2, x.answer, now() - interval '1 day' from unnest($3::uuid[], $4::text[]) as x(id, answer)`,
+    [round.id, ctx.institutionId, answers.map((x) => x.id), answers.map((x) => x.answer)],
+  );
+}

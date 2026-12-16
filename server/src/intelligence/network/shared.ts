@@ -9,6 +9,7 @@
 import { withSystem, type Tx } from '../../core/db/client.js';
 import { HttpError } from '../../core/lib/http.js';
 import type { TenantAuth } from '../../core/identity/context.js';
+import { titlesFor, titlesOf } from '../../experience/profiles/titles.js';
 
 export interface SchoolCard {
   id: string;
@@ -47,17 +48,15 @@ export async function personCards(pairs: { institutionId: string; userId: string
   const uniq = [...new Map(pairs.filter((p) => p.userId).map((p) => [key(p.institutionId, p.userId), p])).values()];
   if (!uniq.length) return {};
   return withSystem(async (tx) => {
-    const rows = (
-      await tx.query<{ institutionId: string; userId: string; name: string; staffTitle: string | null; netTitle: string | null }>(
-        `select x.inst as "institutionId", u.id as "userId", u.full_name as name,
-           (select s.job_title from staff s where s.user_id = u.id and s.institution_id = x.inst limit 1) as "staffTitle",
-           (select np.title from network_people np where np.user_id = u.id and np.institution_id = x.inst) as "netTitle"
-         from unnest($1::uuid[], $2::uuid[]) as x(inst, uid) join users u on u.id = x.uid`,
-        [uniq.map((p) => p.institutionId), uniq.map((p) => p.userId)],
-      )
-    ).rows;
+    const names = new Map((await tx.query<{ id: string; name: string }>(`select id, full_name as name from users where id = any($1::uuid[])`, [uniq.map((p) => p.userId)])).rows.map((r) => [r.id, r.name]));
+    const titles = await titlesFor(tx, uniq); // from the school's records, never self-written
     return Object.fromEntries(
-      rows.map((r) => [key(r.institutionId, r.userId), { userId: r.userId, institutionId: r.institutionId, name: displayName(r.name), title: r.netTitle ?? r.staffTitle ?? null }]),
+      uniq
+        .filter((p) => names.has(p.userId))
+        .map((p) => [
+          key(p.institutionId, p.userId),
+          { userId: p.userId, institutionId: p.institutionId, name: displayName(names.get(p.userId)!), title: titlesOf(titles, p.institutionId, p.userId).titles.slice(0, 2).join(' · ') || null },
+        ]),
     );
   });
 }
@@ -96,7 +95,7 @@ export function rateLimit(kind: keyof typeof LIMITS, userId: string) {
   hits.set(k, recent);
 }
 
-export type NotificationKind = 'connection_request' | 'connection_accepted' | 'reaction' | 'comment' | 'rsvp' | 'follow' | 'message_request' | 'report';
+export type NotificationKind = 'connection_request' | 'connection_accepted' | 'reaction' | 'comment' | 'rsvp' | 'follow' | 'message_request' | 'report' | 'person_request' | 'person_accepted' | 'event_join' | 'event_answer';
 
 /**
  * Tell another school (or one person there) about something the caller did. Runs in the

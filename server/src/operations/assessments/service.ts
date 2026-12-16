@@ -1,6 +1,7 @@
 import type { Tx } from '../../core/db/client.js';
 import { can, myStaffId, type TenantAuth } from '../../core/identity/context.js';
 import { HttpError } from '../../core/lib/http.js';
+import { subjectsILead } from '../departments/service.js';
 import { RUBRIC_PRESETS, SUGGESTED_STRANDS, draftRemarks, levelForAverage, rescale, round2, type Band, type Rubric, type RubricLevel } from './cbe.js';
 
 // ───── Setup (lazy, idempotent: new institutions get the default rubric on first use)
@@ -92,7 +93,9 @@ export async function pairScope(tx: Tx, auth: TenantAuth): Promise<{ where: stri
   if (seesAllClasses(auth)) return { where: '(true or $SID::uuid is null)', staffId: await myStaffId(tx, auth) };
   const staffId = await myStaffId(tx, auth);
   if (!staffId || !can(auth, 'assessments.record')) return { where: '(false and $SID::uuid is null)', staffId: null };
-  return { where: `(cs.teacher_id = $SID or c.class_teacher_id = $SID)`, staffId };
+  // Heads of department also see their learning areas in every class. The ids come from our own query, never from input.
+  const led = await subjectsILead(tx, auth);
+  return { where: `(cs.teacher_id = $SID or c.class_teacher_id = $SID${led.length ? ` or cs.subject_id in (${led.map((id) => `'${id}'`).join(',')})` : ''})`, staffId };
 }
 
 export async function canRecord(tx: Tx, auth: TenantAuth, classId: string, subjectId: string) {
@@ -113,7 +116,43 @@ export async function canSeeClass(tx: Tx, auth: TenantAuth, classId: string) {
   if (!can(auth, 'assessments.record')) return false;
   const sid = await myStaffId(tx, auth);
   if (!sid) return false;
-  return (await tx.query(`select 1 from classes c where c.id = $1 and (c.class_teacher_id = $2 or exists (select 1 from class_subjects cs where cs.class_id = c.id and cs.teacher_id = $2))`, [classId, sid])).rows.length > 0;
+  const led = await subjectsILead(tx, auth);
+  return (
+    await tx.query(
+      `select 1 from classes c where c.id = $1 and (c.class_teacher_id = $2 or exists (select 1 from class_subjects cs where cs.class_id = c.id and (cs.teacher_id = $2 or cs.subject_id = any($3::uuid[]))))`,
+      [classId, sid, led],
+    )
+  ).rows.length > 0;
+}
+
+/**
+ * Which of a class's results the caller may read: all of them (leaders, report viewers, the class
+ * teacher), or only the learning areas they teach there or lead as head of department.
+ */
+export async function classResultsScope(tx: Tx, auth: TenantAuth, classId: string | null): Promise<'all' | string[]> {
+  if (seesAllClasses(auth)) return 'all';
+  const sid = await myStaffId(tx, auth);
+  if (!sid || !classId) return [];
+  if ((await tx.query(`select 1 from classes where id = $1 and class_teacher_id = $2`, [classId, sid])).rows.length) return 'all';
+  const led = await subjectsILead(tx, auth);
+  return (await tx.query<{ id: string }>(`select subject_id as id from class_subjects where class_id = $1 and (teacher_id = $2 or subject_id = any($3::uuid[]))`, [classId, sid, led])).rows.map((r) => r.id);
+}
+
+/** The same for one learner; their family and the learner always read everything. */
+export async function resultsScope(tx: Tx, auth: TenantAuth, learner: LearnerRow): Promise<'all' | string[]> {
+  if (isStaffViewer(auth)) {
+    const s = await classResultsScope(tx, auth, learner.classId);
+    if (s === 'all') return s;
+    if (can(auth, 'children.view') && (await tx.query(`select 1 from student_guardians sg join guardians g on g.id = sg.guardian_id where sg.student_id = $1 and g.user_id = $2`, [learner.id, auth.user.id])).rows.length) return 'all';
+    return s;
+  }
+  return 'all';
+}
+
+/** A report card cut down to the learning areas the reader may see. */
+export function limitCard<T extends { areas: { subjectId: string }[]; overall: unknown; meanScorePct: unknown }>(card: T, scope: 'all' | string[]): T & { limited: boolean } {
+  if (scope === 'all') return { ...card, limited: false };
+  return { ...card, areas: card.areas.filter((a) => scope.includes(a.subjectId)), overall: null, meanScorePct: null, limited: true };
 }
 
 export interface LearnerRow { id: string; firstName: string; lastName: string; gender: string | null; admissionNo: string; upi: string | null; classId: string | null; className: string | null; levelName: string | null; classTeacherId: string | null }

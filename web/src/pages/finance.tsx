@@ -7,6 +7,7 @@ import { parseTable } from '../components/BulkImport';
 import { xlsxToTsv } from '../lib/xlsx';
 import { Wallet, Search, Plus, Smartphone, CheckCircle2, AlertTriangle, ArrowLeft, Megaphone, Users, Clock, ChevronRight, Info, TrendUp } from '../components/icons';
 import { useApi } from '../lib/hooks';
+import { ReceiptPhotoButton } from './receipts';
 import { api, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtDate, fmtMoney, fmtTime, schoolToday } from '../lib/format';
@@ -1000,7 +1001,7 @@ function BankImportModal({ open, onClose, onDone }: { open: boolean; onClose: ()
 
 // ───── Overview
 function OverviewTab({ onRemind }: { onRemind: () => void }) {
-  const { data: d, error, loading, reload } = useApi<any>('/finance/summary');
+  const { data: d, error, loading, reload } = useApi<any>('/finance/summary', { live: true });
   const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading || !d) return <Spinner />;
@@ -1142,7 +1143,7 @@ function LearnersTab({ classes, simulator }: { classes: any[]; simulator: boolea
     return () => clearTimeout(timer);
   }, [q]);
   const qs = new URLSearchParams({ filter, sort: filter === 'owing' ? 'balance' : 'name', ...(classId ? { classId } : {}), ...(debounced ? { q: debounced } : {}) });
-  const { data, error, loading, reload } = useApi<any[]>(`/finance/learners?${qs}`);
+  const { data, error, loading, reload } = useApi<any[]>(`/finance/learners?${qs}`, { live: true });
   const totals = useMemo(() => (data ?? []).reduce((a, r) => ({ billed: a.billed + r.billed, paid: a.paid + r.paid, owing: a.owing + Math.max(r.balance, 0) }), { billed: 0, paid: 0, owing: 0 }), [data]);
   return (
     <Card>
@@ -1220,7 +1221,7 @@ function PaymentsTab() {
     return () => clearTimeout(t);
   }, [q]);
   const qs = new URLSearchParams({ ...(method ? { method } : {}), ...(status && status !== 'attention' ? { status } : {}), ...(debounced ? { q: debounced } : {}) });
-  const api0 = useApi<any[]>(`/finance/payments?${qs}`);
+  const api0 = useApi<any[]>(`/finance/payments?${qs}`, { live: true });
   const { error, loading } = api0;
   const reload = () => { api0.reload(); attention.reload(); };
   const data = status === 'attention' ? (api0.data ?? []).filter((p) => attention.flags[p.id]) : api0.data;
@@ -1433,7 +1434,7 @@ function StructureModal({ open, structure, opts, onClose, onSaved }: { open: boo
 function ExpensesTab() {
   const { can } = useAuth();
   const toast = useToast();
-  const { data, error, loading, reload } = useApi<any>('/finance/expenses');
+  const { data, error, loading, reload } = useApi<any>('/finance/expenses', { live: true });
   const [adding, setAdding] = useState(false);
   const t = useT();
   const del = async (e: any) => {
@@ -1450,7 +1451,7 @@ function ExpensesTab() {
   if (loading && !data) return <Skeleton className="h-64" />;
   return (
     <div className="grid gap-5 lg:grid-cols-3">
-      <Card title={t('fees.expenses')} subtitle={t('fees.ex.total', { amount: fmtMoney(data.total) })} className="lg:col-span-2" action={can('finance.manage') && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" /> {t('fees.ex.add')}</Button>}>
+      <Card title={t('fees.expenses')} subtitle={t('fees.ex.total', { amount: fmtMoney(data.total) })} className="lg:col-span-2" action={<span className="flex gap-2"><Link to="/app/receipts?tab=review"><Button size="sm" variant="secondary">{t('nav.receipts')}</Button></Link>{can('finance.manage') && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" /> {t('fees.ex.add')}</Button>}</span>}>
         {!data.rows.length ? (
           <EmptyState icon={<Bank />} title={t('fees.ex.none')} description={t('fees.ex.noneDesc')} />
         ) : (
@@ -1464,7 +1465,7 @@ function ExpensesTab() {
                     <td className="td"><p className="font-medium">{e.payee}</p><p className="text-xs text-ink-soft">{METHOD(e.method)}{e.reference ? ` · ${e.reference}` : ''}{e.note ? ` · ${e.note}` : ''}</p></td>
                     <td className="td text-sm">{e.category}</td>
                     <td className="td text-right font-semibold money">{fmtMoney(e.amount)}</td>
-                    <td className="td text-right">{can('finance.manage') && <Button size="sm" variant="ghost" onClick={() => del(e)} aria-label={t('fees.delete')}><Trash className="h-4 w-4" /></Button>}</td>
+                    <td className="td text-right"><span className="flex items-center justify-end gap-1">{e.receiptId && <ReceiptPhotoButton id={e.receiptId} />}{can('finance.manage') && <Button size="sm" variant="ghost" onClick={() => del(e)} aria-label={t('fees.delete')}><Trash className="h-4 w-4" /></Button>}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -1541,7 +1542,7 @@ function ExpenseModal({ open, categories, onClose, onSaved }: { open: boolean; c
 // ───── Unmatched Paybill payments
 function UnmatchedTab() {
   const { can } = useAuth();
-  const { data, error, loading, reload } = useApi<any[]>('/finance/unmatched');
+  const { data, error, loading, reload } = useApi<any[]>('/finance/unmatched', { live: true });
   const [assigning, setAssigning] = useState<any | null>(null);
   const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
@@ -1689,7 +1690,7 @@ function RemindersModal({ open, onClose, classes }: { open: boolean; onClose: ()
 export function LearnerStatementPage() {
   const { id } = useParams();
   const { can } = useAuth();
-  const { data: d, error, loading, reload } = useApi<any>(`/finance/learners/${id}`);
+  const { data: d, error, loading, reload } = useApi<any>(`/finance/learners/${id}`, { live: true });
   const [modal, setModal] = useState<null | 'pay' | 'mpesa' | 'invoice' | 'refund'>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const t = useT();
@@ -1819,7 +1820,7 @@ function OneOffInvoiceModal({ open, studentId, onClose, onDone }: { open: boolea
 
 // ═════════════ Parent portal card
 export function ParentFeesPanel({ studentId, studentName }: { studentId: string; studentName: string }) {
-  const { data: d, error, loading, reload } = useApi<any>(`/finance/my/children/${studentId}`);
+  const { data: d, error, loading, reload } = useApi<any>(`/finance/my/children/${studentId}`, { live: true });
   const [paying, setPaying] = useState(false);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);

@@ -19,12 +19,12 @@ import { NOT_IN_BANK_SQL, slipFlags, slipsReady, type SlipFlag } from './slip-ch
 export const slipRoutes = new Hono<Env>();
 
 const MAX_BYTES = 1_500_000;
-const IMAGE_RE = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
+export const IMAGE_RE = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
 const OPEN = ['draft', 'pending', 'needs_info'];
 
-const zImage = z.string({ required_error: 'Add a photo of the slip' }).max(2_100_000, 'That photo is too large. Take it again a little further away.');
+export const zImage = z.string({ required_error: 'Add a photo' }).max(2_100_000, 'That photo is too large. Take it again a little further away.');
 
-function parseImage(dataUrl: string) {
+export function parseImage(dataUrl: string) {
   const m = IMAGE_RE.exec(dataUrl);
   if (!m) throw new HttpError(422, 'Use a JPEG, PNG or WebP photo', { image: ['Use a JPEG, PNG or WebP photo'] });
   const bytes = Buffer.from(m[2], 'base64').length;

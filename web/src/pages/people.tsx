@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { TransferOutButton } from '../components/admissions/TransferOut';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Plus, Search, UserPlus, Mail, CalendarCheck2, ShieldCheck, Phone, ArrowLeft, School, GraduationCap, Users } from '../components/icons';
@@ -10,8 +11,9 @@ import { useTerms } from '../lib/terms';
 import { ReportCardView } from './assessments';
 import { LearnerCampusPanel, StaffCampusPanel } from './campus';
 import { PersonCalendarPanel } from './calendar';
+import { TitleRequests } from './colleagues';
 import { BulkImportModal } from '../components/BulkImport';
-import { Alert, Avatar, Badge, Button, Card, Checkbox, CopyField, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Spinner, useToast } from '../components/ui';
+import { Alert, Avatar, Badge, Button, Card, Checkbox, CopyField, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Progress, Select, Skeleton, Spinner, useToast } from '../components/ui';
 
 // ═════════════ Staff
 export function StaffPage() {
@@ -35,6 +37,7 @@ export function StaffPage() {
           </div>
         )}
       />
+      <TitleRequests />
       <Card>
         <div className="border-b border-surface-line p-3">
           <div className="relative max-w-xs">
@@ -581,6 +584,8 @@ function RegisterStudentModal({ open, onClose, onCreated, classes, defaultClassI
   );
 }
 
+const LearnerProgress = lazy(() => import('./progress'));
+
 export function StudentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -588,7 +593,8 @@ export function StudentDetail() {
   const t = useTerms();
   const toast = useToast();
   const { data, error, reload } = useApi<any>(`/students/${id}`);
-  const fees = useApi<any>(can('finance.view', 'finance.collect') ? `/finance/learners/${id}` : null);
+  const may = data?.access; // what this person’s job lets them see about this learner
+  const fees = useApi<any>(may?.fees ? `/finance/learners/${id}` : null);
   const [tab, setTab] = useState<'overview' | 'attendance' | 'academics' | 'fees' | 'campus' | 'calendar'>('overview');
   const summary = useMemo(() => {
     if (!data) return null;
@@ -610,23 +616,25 @@ export function StudentDetail() {
   const age = data.dateOfBirth ? Math.floor((Date.now() - new Date(data.dateOfBirth).getTime()) / (365.25 * 86400000)) : null;
   const termRate = data.term?.marked ? Math.round((100 * data.term.present) / data.term.marked) : null;
   const balance = fees.data?.balance ?? fees.data?.summary?.balance;
+  const seesResults = !!may.results;
+  const someResults = Array.isArray(may.results);
   const tabs = [
     ['overview', 'Overview'],
-    ['attendance', 'Attendance'],
-    ['academics', 'Results'],
-    ...(can('finance.view', 'finance.collect') ? [['fees', 'Fees']] : []),
-    ['campus', 'Transport & health'],
-    ['calendar', 'Calendar'],
+    ...(may.attendance ? [['attendance', 'Attendance']] : []),
+    ...(seesResults ? [['academics', 'Progress & results']] : []),
+    ...(may.fees ? [['fees', 'Fees']] : []),
+    ...(may.transport || may.health || may.healthAlerts || may.library ? [['campus', may.transport && may.health ? 'Transport & health' : may.health || may.healthAlerts ? 'Health' : may.transport ? 'Transport' : 'Library']] : []),
+    ...(may.attendance || seesResults ? [['calendar', 'Calendar']] : []),
   ] as [typeof tab, string][];
   const facts: [string, string][] = [
     ['Admission no.', data.admissionNo],
-    ['UPI / assessment no.', data.upi ?? '—'],
+    ...(may.personal ? [['UPI / assessment no.', data.upi ?? '—'] as [string, string]] : []),
     [t.Class, data.className ?? 'Not placed'],
     [t.Level, data.levelName ?? '—'],
     ['Room', data.room ?? '—'],
-    ['Gender', data.gender ? data.gender[0].toUpperCase() + data.gender.slice(1) : '—'],
-    ['Date of birth', data.dateOfBirth ? `${fmtDate(data.dateOfBirth, { day: 'numeric', month: 'short', year: 'numeric' })}${age != null ? ` (${age} yrs)` : ''}` : '—'],
-    ['Admitted', data.admittedOn ? fmtDate(data.admittedOn, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'],
+    ...(may.personal ? ([['Gender', data.gender ? data.gender[0].toUpperCase() + data.gender.slice(1) : '—'],
+      ['Date of birth', data.dateOfBirth ? `${fmtDate(data.dateOfBirth, { day: 'numeric', month: 'short', year: 'numeric' })}${age != null ? ` (${age} yrs)` : ''}` : '—'],
+      ['Admitted', data.admittedOn ? fmtDate(data.admittedOn, { day: 'numeric', month: 'short', year: 'numeric' }) : '—']] as [string, string][]) : []),
     ['Status', data.status[0].toUpperCase() + data.status.slice(1)],
     ['Owlbrain account', data.hasAccount ? 'Yes, signs in' : 'No'],
   ];
@@ -648,8 +656,9 @@ export function StudentDetail() {
         </div>
         <div className="flex flex-wrap gap-2">
           {data.guardians[0]?.phone && <a href={`tel:${data.guardians[0].phone}`}><Button variant="secondary"><Phone className="h-4 w-4" /> Call {t.guardian}</Button></a>}
-          <Link to={`/app/report-cards/${data.id}`}><Button variant="secondary">{t.ReportCard}</Button></Link>
-          {can('finance.view', 'finance.collect') && <Link to={`/app/finance/learners/${data.id}`}><Button variant="secondary">Fee statement</Button></Link>}
+          {seesResults && <Link to={`/app/report-cards/${data.id}`}><Button variant="secondary">{t.ReportCard}</Button></Link>}
+          {may.fees && <Link to={`/app/finance/learners/${data.id}`}><Button variant="secondary">Fee statement</Button></Link>}
+          {can('students.manage') && <TransferOutButton studentId={data.id} firstName={data.firstName} onChanged={reload} />}
         </div>
       </div>
 
@@ -661,9 +670,12 @@ export function StudentDetail() {
         </div>
       </div>
 
+      {!may.everything && <p className="caption-5 mb-4 flex items-start gap-1.5 text-ink-soft"><ShieldCheck className="mt-px h-4 w-4 shrink-0" /> You see what your job needs{someResults ? ', including results in your learning areas only' : ''}. Ask the school office for anything else.</p>}
+
       {tab === 'overview' && (
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
+            {seesResults && <Suspense fallback={<Skeleton className="h-72" />}><LearnerProgress studentId={data.id} /></Suspense>}
             <Card title="Personal details">
               <dl className="grid divide-y divide-surface-line text-sm sm:grid-cols-2 sm:divide-y-0">
                 {facts.map(([k, v]) => (
@@ -671,7 +683,7 @@ export function StudentDetail() {
                 ))}
               </dl>
             </Card>
-            <Card title={`${t.Guardian}s & emergency contacts`} subtitle="Who to call, who may pick up, who gets SMS">
+            {may.family && <Card title={`${t.Guardian}s & emergency contacts`} subtitle="Who to call, who may pick up, who gets SMS">
               <ul className="divide-y divide-surface-line">
                 {data.guardians.map((g: any) => (
                   <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
@@ -698,7 +710,7 @@ export function StudentDetail() {
                   </li>
                 ))}
               </ul>
-            </Card>
+            </Card>}
           </div>
           <div className="space-y-4">
             <Card title={`${t.Class} ${t.teacher}`}>
@@ -716,13 +728,13 @@ export function StudentDetail() {
                 </ul>
               </Card>
             )}
-            <Card title="Consent on record" subtitle="Kenya Data Protection Act 2019">
+            {may.consents && <Card title="Consent on record" subtitle="Kenya Data Protection Act 2019">
               <ul className="divide-y divide-surface-line">
                 {data.consents.map((c: any) => (
                   <li key={c.purpose} className="flex items-center justify-between px-5 py-2 text-sm"><span>{PURPOSE[c.purpose] ?? c.purpose}</span><Badge tone={c.granted ? 'ok' : 'neutral'}>{c.granted ? 'Granted' : 'Declined'}</Badge></li>
                 ))}
               </ul>
-            </Card>
+            </Card>}
           </div>
         </div>
       )}
@@ -748,7 +760,12 @@ export function StudentDetail() {
         </Card>
       )}
 
-      {tab === 'academics' && <ReportCardView studentId={data.id} compact />}
+      {tab === 'academics' && (
+        <div className="space-y-4">
+          {seesResults && <Suspense fallback={<Skeleton className="h-72" />}><LearnerProgress studentId={data.id} /></Suspense>}
+          {!someResults && <ReportCardView studentId={data.id} compact />}
+        </div>
+      )}
 
       {tab === 'fees' && (
         <Card title="Fees" action={<Link to={`/app/finance/learners/${data.id}`} className="text-xs font-medium text-brand">Full statement →</Link>}>
@@ -826,6 +843,7 @@ export function StaffDetail() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {data.userId && <Link to={`/app/people/${data.userId}`}><Button variant="secondary">Profile</Button></Link>}
           {data.phone && <a href={`tel:${data.phone}`}><Button variant="secondary"><Phone className="h-4 w-4" /> Call</Button></a>}
           {data.email && <a href={`mailto:${data.email}`}><Button variant="secondary"><Mail className="h-4 w-4" /> Email</Button></a>}
           {can('payroll.manage') && <Link to={`/app/payroll?tab=people&staff=${data.id}`}><Button variant="secondary">Employment &amp; pay</Button></Link>}

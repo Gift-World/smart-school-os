@@ -1,3 +1,5 @@
+import { schoolChanged } from './live';
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public fields?: Record<string, string[]>) {
     super(message);
@@ -18,6 +20,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data?.fields);
+  if (method !== 'GET') schoolChanged(path);
   return data as T;
 }
 

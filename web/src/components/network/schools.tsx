@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
   ArrowLeft,
@@ -330,7 +331,7 @@ function MetricCard({ m, minPeers }: { m: any; minPeers: number }) {
 }
 
 // ───── School profile
-export function SchoolProfile({ id, onBack, onOpenSchool, onMessage }: { id: string; onBack: () => void; onOpenSchool: (id: string) => void; onMessage: (p: { institutionId: string; userId: string }) => void }) {
+export function SchoolProfile({ id, onBack, onOpenSchool }: { id: string; onBack: () => void; onOpenSchool: (id: string) => void }) {
   const { data, error, reload, setData } = useApi<any>(`/network/schools/${id}`);
   const { can } = useAuth();
   const toast = useToast();
@@ -405,17 +406,13 @@ export function SchoolProfile({ id, onBack, onOpenSchool, onMessage }: { id: str
           <div className="grid gap-2 sm:grid-cols-2">
             {data.people.map((p: any) => (
               <Card key={p.userId} className="flex items-center gap-3 p-3">
-                <Avatar name={p.name} size={44} />
+                <Avatar name={p.name} src={p.photoUrl} size={44} />
                 <div className="min-w-0 flex-1">
                   <p className="body-5 truncate">{p.name}</p>
                   <p className="caption-5 truncate text-ink-soft">{p.title ?? 'Staff'}</p>
                   {p.bio && <p className="caption-5 mt-0.5 line-clamp-2 text-ink-faint">{p.bio}</p>}
                 </div>
-                {!p.isYou && !data.isYou && can('network.chat') && (
-                  <Button size="sm" variant="secondary" onClick={() => onMessage({ institutionId: id, userId: p.userId })} aria-label={`Message ${p.name}`}>
-                    <ChatCircleDots className="h-4 w-4" /> <span className="hidden min-[400px]:inline">Message</span>
-                  </Button>
-                )}
+                {!p.isYou && <Link to={`/app/people/${p.userId}`} className="shrink-0"><Button size="sm" variant="secondary">Profile</Button></Link>}
               </Card>
             ))}
           </div>
@@ -479,21 +476,15 @@ export function Moderation() {
 // ───── Profile & consent
 export function ProfileSettings() {
   const { data, error, reload } = useApi<any>('/network/profile');
-  const people = useApi<any>('/network/people/me');
   const { can, me } = useAuth();
   const [f, setF] = useState<any>(null);
-  const [card, setCard] = useState<any>(null);
   const [highlight, setHighlight] = useState('');
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [cardBusy, setCardBusy] = useState(false);
   const toast = useToast();
   useEffect(() => {
     if (data) setF({ listed: data.listed, shareBenchmarks: data.shareBenchmarks, headline: data.headline ?? '', about: data.about ?? '', highlights: data.highlights, openTo: data.openTo, coverUrl: data.coverUrl ?? '' });
   }, [data]);
-  useEffect(() => {
-    if (people.data) setCard({ openToChat: people.data.openToChat, title: people.data.title ?? '', bio: people.data.bio ?? '' });
-  }, [people.data]);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!f) return <Spinner />;
   const save = async () => {
@@ -507,18 +498,6 @@ export function ProfileSettings() {
       setErr(e);
     } finally {
       setBusy(false);
-    }
-  };
-  const saveCard = async () => {
-    setCardBusy(true);
-    try {
-      await api.put('/network/people/me', card);
-      toast(card.openToChat ? 'Other schools can now message you' : 'You are no longer listed as a contact');
-      people.reload();
-    } catch (e) {
-      toast((e as Error).message, 'bad');
-    } finally {
-      setCardBusy(false);
     }
   };
   const addHighlight = () => {
@@ -585,20 +564,12 @@ export function ProfileSettings() {
         </Card>
       </div>
       <aside className="space-y-4">
-        {can('network.chat') && card && (
-          <Card title={<span className="flex items-center gap-2"><UsersThree className="h-4 w-4" /> Your contact card</span>} subtitle="Just for you, not the whole school">
-            <div className="space-y-4 p-5">
-              <Toggle checked={card.openToChat} onChange={(v) => setCard({ ...card, openToChat: v })} label="Other schools can message me" description="You appear under “People to contact” on your school’s profile. Schools you’re not connected with send a request first." />
-              <Field label="Your role">
-                <Input value={card.title} maxLength={80} onChange={(e) => setCard({ ...card, title: e.target.value })} placeholder="e.g. Principal" />
-              </Field>
-              <Field label="A line about you" hint={`${card.bio.length}/280`}>
-                <textarea value={card.bio} maxLength={280} rows={2} onChange={(e) => setCard({ ...card, bio: e.target.value })} className="input" placeholder="What can other heads ask you about?" />
-              </Field>
-              <Button variant="secondary" className="w-full" loading={cardBusy} onClick={saveCard}>Save contact card</Button>
-            </div>
-          </Card>
-        )}
+        <Card title="Your own profile" subtitle="Just for you, not the whole school">
+          <div className="space-y-3 p-5">
+            <p className="body-6 text-ink-soft">Teachers and leaders at other schools can find you and ask to connect once you turn that on in your profile.</p>
+            <Link to={`/app/people/${me?.user?.id}`} className="block"><Button variant="secondary" className="w-full">Open my profile</Button></Link>
+          </div>
+        </Card>
         <p className="eyebrow flex items-center gap-2 text-ink-faint"><Eye className="h-4 w-4" /> Preview</p>
         <Card className="overflow-hidden">
           <div className="h-16" style={{ background: `linear-gradient(135deg, ${me?.institution?.primaryColor ?? '#2563eb'}, #101B2D)` }} />

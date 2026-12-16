@@ -474,7 +474,7 @@ const paymentSchema = z
     if (v.method === 'mpesa' && v.reference && !/^[A-Z0-9]{8,12}$/i.test(v.reference)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['reference'], message: 'M-Pesa codes look like TLK4H2J9QX (10 letters and numbers)' });
   });
 
-async function duplicateMessage(tx: Tx, reference: string) {
+export async function duplicateMessage(tx: Tx, reference: string) {
   const d = (
     await tx.query<any>(
       `select p.receipt_no, p.status, ${learnerName} as name from payments p left join students s on s.id = p.student_id where upper(p.reference) = upper($1) and p.status <> 'reversed' limit 1`,
@@ -736,18 +736,24 @@ financeRoutes.get('/finance/unmatched', async (c) => {
   return c.json(rows);
 });
 
+/** Gives money that has no learner yet to a learner, and confirms it: once, because of the row lock. */
+export async function assignUnmatched(tx: Tx, auth: TenantAuth, paymentId: string, studentId: string, opts: { sms?: boolean; audit?: Record<string, unknown> } = {}) {
+  const p = (await tx.query<{ status: string }>(`select status from payments where id = $1 for update`, [paymentId])).rows[0];
+  if (!p) throw new HttpError(404, 'Payment not found');
+  if (p.status !== 'unmatched') throw new HttpError(409, 'This payment has already been assigned');
+  if (!(await tx.query(`select 1 from students where id = $1`, [studentId])).rows.length) throw new HttpError(422, 'Choose a learner', { studentId: ['Not found'] });
+  await tx.query(`update payments set student_id = $2, status = 'pending', matched_by = $3, matched_at = now() where id = $1`, [paymentId, studentId, auth.user.id]);
+  const { receiptNo } = await confirmPayment(tx, auth.institutionId, paymentId, { createdBy: auth.user.id, sms: opts.sms });
+  await audit(tx, auth, 'payment.matched', 'payment', paymentId, { studentId, receiptNo, ...opts.audit });
+  return receiptNo;
+}
+
 financeRoutes.post('/finance/unmatched/:id/assign', async (c) => {
   const auth = staff(c, 'finance.collect');
   const id = zUuid.parse(c.req.param('id'));
   const input = await body(c, z.object({ studentId: zUuid }));
   const r = await tenant(auth, async (tx) => {
-    const p = (await tx.query<{ status: string }>(`select status from payments where id = $1 for update`, [id])).rows[0];
-    if (!p) throw new HttpError(404, 'Payment not found');
-    if (p.status !== 'unmatched') throw new HttpError(409, 'This payment has already been assigned');
-    if (!(await tx.query(`select 1 from students where id = $1`, [input.studentId])).rows.length) throw new HttpError(422, 'Choose a learner', { studentId: ['Not found'] });
-    await tx.query(`update payments set student_id = $2, status = 'pending', matched_by = $3, matched_at = now() where id = $1`, [id, input.studentId, auth.user.id]);
-    const { receiptNo } = await confirmPayment(tx, auth.institutionId, id, { createdBy: auth.user.id });
-    await audit(tx, auth, 'payment.matched', 'payment', id, { studentId: input.studentId, receiptNo });
+    const receiptNo = await assignUnmatched(tx, auth, id, input.studentId);
     return { id, receiptNo, balance: (await studentBalance(tx, input.studentId)).balance };
   });
   return c.json(r);
@@ -979,6 +985,9 @@ financeRoutes.post('/finance/learners/:id/refunds', async (c) => {
 // ───────────────────────── Expenses
 export const EXPENSE_CATEGORIES = ['Salaries & wages', 'Food & catering', 'Utilities', 'Transport & fuel', 'Repairs & maintenance', 'Teaching materials', 'Stationery & printing', 'ICT & internet', 'Cleaning & sanitation', 'Events & activities', 'Bank charges', 'Other'];
 
+/** True once migration 0031 (staff receipts) is applied. */
+const hasReceipts = async (tx: Tx) => !!(await tx.query<{ t: string | null }>(`select to_regclass('expense_claims')::text as t`)).rows[0]?.t;
+
 financeRoutes.get('/finance/expenses', async (c) => {
   const auth = staff(c, ...VIEW);
   const q = query(c, z.object({ from: zDate.optional(), to: zDate.optional(), category: z.string().trim().max(60).optional() }));
@@ -990,9 +999,10 @@ financeRoutes.get('/finance/expenses', async (c) => {
     if (q.to) add('e.spent_on <= $?', q.to);
     if (q.category) add('e.category = $?', q.category);
     const w = where.length ? where.join(' and ') : 'true';
+    const receipts = await hasReceipts(tx);
     const rows = (
       await tx.query(
-        `select e.id, e.category, e.payee, e.amount::float8 as amount, e.spent_on as "spentOn", e.method, e.reference, e.note, u.full_name as "recordedBy", e.created_at as "createdAt"
+        `select e.id, e.category, e.payee, e.amount::float8 as amount, e.spent_on as "spentOn", e.method, e.reference, e.note, u.full_name as "recordedBy", e.created_at as "createdAt"${receipts ? `, (select x.id from expense_claims x where x.expense_id = e.id limit 1) as "receiptId"` : ''}
          from expenses e left join users u on u.id = e.recorded_by where ${w} order by e.spent_on desc, e.created_at desc limit 500`,
         params,
       )
@@ -1035,6 +1045,15 @@ financeRoutes.delete('/finance/expenses/:id', async (c) => {
   const auth = staff(c, 'finance.manage');
   const id = zUuid.parse(c.req.param('id'));
   await tenant(auth, async (tx) => {
+    if (await hasReceipts(tx)) {
+      // An expense made from a staff receipt: the receipt and its photo go back to waiting, never lost.
+      const x = (await tx.query<any>(`select id, repaid_at from expense_claims where expense_id = $1 for update`, [id])).rows[0];
+      if (x?.repaid_at) throw new HttpError(409, 'The staff member has already been paid back for this receipt, so it cannot be deleted.');
+      if (x) {
+        await tx.query(`update expense_claims set status = 'pending', expense_id = null, decided_by = null, decided_at = null, updated_at = now() where id = $1`, [x.id]);
+        await audit(tx, auth, 'receipt.reopened', 'expense_claim', x.id, { expenseId: id });
+      }
+    }
     const r = await tx.query<any>(`delete from expenses where id = $1 returning category, amount::float8 as amount, payee`, [id]);
     if (!r.rows.length) throw new HttpError(404, 'Expense not found');
     await audit(tx, auth, 'expense.deleted', 'expense', id, r.rows[0]);

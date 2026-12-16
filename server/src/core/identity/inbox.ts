@@ -21,8 +21,10 @@ export const inboxRoutes = new Hono<Env>();
 const HIDDEN = ['password_reset', 'password_changed', 'signin_code', 'signup_code', 'device_code'];
 
 const LINKS: [RegExp, string][] = [
+  [/^exam_paper/, '/app/papers'],
   [/^lesson_cover/, '/app/timetable'],
   [/^leave/, '/app/leave'],
+  [/^expense/, '/app/receipts'],
   [/^homework/, '/app/homework'],
   [/^boarding|^sickbay/, '/app/boarding'],
 ];
@@ -30,8 +32,8 @@ const LINKS: [RegExp, string][] = [
 inboxRoutes.get('/me/notifications', async (c) => {
   const auth = requireAuth(c);
   if (!auth.institutionId) return c.json({ items: [], unread: 0 });
-  const dash = auth.activeRole?.dashboard;
-  const audiences = dash === 'parent' ? ['all', 'parents'] : dash === 'student' ? ['all', 'students'] : ['all', 'staff'];
+  // Someone can be staff and a parent at once: they get the news for each.
+  const audiences = ['all', ...new Set(auth.roles.map((r) => (r.dashboard === 'parent' ? 'parents' : r.dashboard === 'student' ? 'students' : 'staff')))];
   const seeAnnouncements = can(auth as any, 'announcements.view') || can(auth as any, 'announcements.publish');
   const out = await withSystem(async (tx) => {
     const ready = await seenColumnReady(tx);
@@ -87,6 +89,7 @@ inboxRoutes.post('/me/notifications/read', async (c) => {
 /** Stable key for the app to translate the title (the English title stays as a fallback). */
 function topicFor(template: string): string {
   const t = template.toLowerCase();
+  if (t.startsWith('expense')) return 'expense'; // a staff receipt, not a fee payment
   if (t.includes('receipt')) return 'payment';
   if (t.includes('fee')) return 'fees';
   if (t.includes('absence')) return 'attendance';
@@ -101,6 +104,7 @@ function topicFor(template: string): string {
 
 function titleFor(template: string): string {
   const t = template.toLowerCase();
+  if (t.startsWith('expense')) return 'Receipt';
   if (t.includes('receipt')) return 'Payment received';
   if (t.includes('fee') || t.includes('reminder') && t.startsWith('fees')) return 'Fees';
   if (t.includes('absence')) return 'Attendance';

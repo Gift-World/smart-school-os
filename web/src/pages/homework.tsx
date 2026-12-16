@@ -985,6 +985,7 @@ function PaperTimetable({ papers, showClass = true, onEdit, highlightMine }: { p
                   </span>
                 </span>
                 {highlightMine && p.mine && <Badge tone="brand">You invigilate</Badge>}
+                {onEdit && <Link to={`/app/papers?exam=${p.id}&class=${p.classId}&subject=${p.subjectId}`} className="no-print inline-flex min-h-[36px] shrink-0 items-center px-2 text-sm font-medium text-brand hover:underline">Set the paper</Link>}
                 {onEdit && <Button size="sm" variant="ghost" className="no-print shrink-0" onClick={() => onEdit(p)} aria-label={`Edit ${p.subjectName} for ${p.className}`}><PencilSimple className="h-4 w-4" /></Button>}
               </li>
             ))}

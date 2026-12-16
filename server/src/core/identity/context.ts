@@ -6,7 +6,8 @@ import { HttpError, forbidden } from '../lib/http.js';
 import { runWithLocale, platformDefaultLocale, type RequestLocale } from '../locale/context.js';
 import { DASHBOARD_PRIORITY, MODULES, type Dashboard, type Module, type Permission } from '../authz/permissions.js';
 
-export const SESSION_COOKIE = 'sso_session';
+/** Browsers share cookies between ports on localhost, so the test copy (npm run dev:local) uses its own name. */
+export const SESSION_COOKIE = process.env.SESSION_COOKIE || 'sso_session';
 const SESSION_DAYS = 7;
 
 export interface RoleRef {
@@ -90,7 +91,11 @@ export const loadAuth: MiddlewareHandler<Env> = async (c, next) => {
       const permissions = new Set<string>(roles.flatMap((r) => r.permissions));
       const modules: string[] = roles.length ? s.modules : [];
       const byPriority = [...roles].sort((a, b) => DASHBOARD_PRIORITY.indexOf(a.dashboard) - DASHBOARD_PRIORITY.indexOf(b.dashboard));
-      const activeRole = roles.find((r) => r.id === s.active_role_id) ?? byPriority[0] ?? null;
+      const chosen = roles.find((r) => r.id === s.active_role_id);
+      const isStaffRole = (r: RoleRef) => r.dashboard !== 'parent' && r.dashboard !== 'student';
+      // One sign-in covers every job. A staff member who is also a parent works from the staff app,
+      // where "My children" is one tap away, whichever role they joined or last signed in with.
+      const activeRole = (chosen && (isStaffRole(chosen) || !roles.some(isStaffRole)) ? chosen : byPriority[0]) ?? null;
       const strip = ({ permissions: _p, ...r }: RoleRef & { permissions: string[] }) => r;
       return {
         sessionId: s.id,

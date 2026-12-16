@@ -902,7 +902,7 @@ type TodayLesson = { id: string; className: string; subjectName: string; room: s
 export function TodayTimetableCard() {
   const { can } = useAuth();
   const allowed = can('timetable.view', 'timetable.manage');
-  const { data, error } = useApi<{ date: string; weekday: number; hasTimetable: boolean; lessons: TodayLesson[] }>(allowed ? '/timetable/today' : null);
+  const { data, error } = useApi<{ date: string; weekday: number; hasTimetable: boolean; lessons: TodayLesson[] }>(allowed ? '/timetable/today' : null, { live: true });
   const now = useSchoolMinutes();
   const link = <Link to="/app/timetable" className="text-xs font-medium text-brand">Full timetable →</Link>;
   if (!allowed) return null;

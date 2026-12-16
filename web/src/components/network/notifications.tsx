@@ -7,7 +7,7 @@ import { ago, SchoolMark } from './common';
 
 export interface NetworkNotification {
   id: string;
-  kind: 'connection_request' | 'connection_accepted' | 'reaction' | 'comment' | 'rsvp' | 'follow' | 'message_request' | 'report';
+  kind: 'connection_request' | 'connection_accepted' | 'reaction' | 'comment' | 'rsvp' | 'follow' | 'message_request' | 'report' | 'person_request' | 'person_accepted' | 'event_join' | 'event_answer';
   text: string;
   postId: string | null;
   threadId: string | null;
@@ -24,6 +24,10 @@ const ICON: Record<NetworkNotification['kind'], { icon: JSX.Element; tone: strin
   rsvp: { icon: <CalendarCheck weight="fill" />, tone: 'bg-violet-600 text-white' },
   follow: { icon: <UserPlus weight="fill" />, tone: 'bg-navy text-white' },
   message_request: { icon: <ChatCircleDots weight="fill" />, tone: 'bg-brand text-white' },
+  person_request: { icon: <UserPlus weight="fill" />, tone: 'bg-brand text-white' },
+  person_accepted: { icon: <CheckCircle weight="fill" />, tone: 'bg-growth text-white' },
+  event_join: { icon: <Handshake weight="fill" />, tone: 'bg-violet-600 text-white' },
+  event_answer: { icon: <CalendarCheck weight="fill" />, tone: 'bg-growth text-white' },
   report: { icon: <Flag weight="fill" />, tone: 'bg-bad text-white' },
 };
 

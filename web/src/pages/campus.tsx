@@ -614,7 +614,7 @@ export function MealsPage() {
 
 function MealsToday() {
   const t = useTerms();
-  const { data, error, loading, reload } = useApi<any>('/meals/today');
+  const { data, error, loading, reload } = useApi<any>('/meals/today', { live: true });
   const [meal, setMeal] = useState('lunch');
   const [served, setServed] = useState('');
   const [saving, setSaving] = useState(false);
@@ -912,7 +912,7 @@ function HealthNoteForm({ note, showConditions, onClose, onSaved }: { note: any;
 
 // ═════════════ Gate & visitors
 export function GatePage() {
-  const { data, error, loading, reload } = useApi<any>('/gate/today');
+  const { data, error, loading, reload } = useApi<any>('/gate/today', { live: true });
   const [modal, setModal] = useState<null | 'visitor' | 'pickup'>(null);
   const toast = useToast();
   const t = useTerms();
@@ -1167,7 +1167,7 @@ export function HealthPage() {
 
 function SickBay() {
   const t = useTerms();
-  const { data, error, loading, reload } = useApi<any>('/health/today');
+  const { data, error, loading, reload } = useApi<any>('/health/today', { live: true });
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const update = async (id: string, outcome: string) => {
@@ -1496,11 +1496,16 @@ function DutyCard({ icon, title, to, children }: { icon: ReactNode; title: strin
 }
 
 /** Cards for the signed-in support staff member's dashboard: driver, cook, security, nurse, librarian. */
-export function CampusDutyCards() {
+/** People whose day is a duty (driver, cook, nurse, gate…). Leaders can open these pages but it is not their daily job. */
+export function useHasDuty() {
   const { can, me } = useAuth();
+  return can(...DUTY_PERMS) && me?.activeRole?.dashboard !== 'principal';
+}
+
+export function CampusDutyCards() {
   const t = useTerms();
-  const relevant = can(...DUTY_PERMS) && me?.activeRole?.dashboard !== 'principal';
-  const { data } = useApi<any>(relevant ? '/campus/duty' : null);
+  const relevant = useHasDuty();
+  const { data } = useApi<any>(relevant ? '/campus/duty' : null, { live: true });
   if (!relevant || !data || !Object.keys(data).length) return null;
   return (
     <div className="grid gap-4 md:grid-cols-2">

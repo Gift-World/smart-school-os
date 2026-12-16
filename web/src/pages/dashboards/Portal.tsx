@@ -28,7 +28,7 @@ export interface ChildDay {
 }
 
 export function useChildDay(studentId: string | null | undefined) {
-  return useApi<ChildDay>(studentId ? `/portal/child/${studentId}` : null);
+  return useApi<ChildDay>(studentId ? `/portal/child/${studentId}` : null, { live: true });
 }
 
 const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));

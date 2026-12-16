@@ -80,7 +80,7 @@ const first = (full: string) => full.trim().split(/\s+/)[0] ?? full;
 const what = (a: AppRow) => (a.programme ? `${a.programme} (${a.level_name})` : a.level_name);
 
 /** SMS + email wording for each moment in the pipeline. Plain, warm, and says what happens next. */
-export function messageFor(kind: string, a: AppRow, s: School, extra: { docs?: string[]; admissionNo?: string; custom?: string; feeNote?: string | null } = {}) {
+export function messageFor(kind: string, a: AppRow, s: School, extra: { docs?: string[]; admissionNo?: string; custom?: string; feeNote?: string | null; replyBy?: string | null; deposit?: string | null } = {}) {
   const learner = a.first_name;
   const ref = a.reference;
   const call = s.phone ? ` Questions? Call ${s.phone}.` : '';
@@ -108,7 +108,7 @@ export function messageFor(kind: string, a: AppRow, s: School, extra: { docs?: s
     offered: {
       subject: `Offer of a place for ${learner} at ${s.name}`,
       heading: `Good news: a place for ${learner}`,
-      sms: `${s.name}: we are pleased to offer ${learner} a place in ${what(a)} for ${a.intake_year}. Please confirm with the school office. Ref ${ref}.${call}`,
+      sms: `${s.name}: we are pleased to offer ${learner} a place in ${what(a)} for ${a.intake_year}. Please confirm with the school office${extra.replyBy ? ` by ${extra.replyBy}` : ''}.${extra.deposit ? ` ${extra.deposit}` : ''} Ref ${ref}.${call}`,
       paragraphs: a.offer_text ? a.offer_text.split(/\n{2,}/) : [`${s.name} is pleased to offer ${learner} a place in ${what(a)} for ${a.intake_year}.`, 'Please confirm with the school office.'],
     },
     accepted: {

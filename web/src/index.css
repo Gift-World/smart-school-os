@@ -86,3 +86,10 @@
   *, *::before, *::after { animation: none !important; transition-property: opacity !important; }
   .reveal { opacity: 1 !important; }
 }
+
+/* Behind chat messages: a quiet dot grid, so bubbles stand out */
+.chat-paper {
+  background-color: #eef3f8;
+  background-image: radial-gradient(rgb(16 27 45 / 0.055) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+}

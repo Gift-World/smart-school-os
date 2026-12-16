@@ -24,12 +24,14 @@ import { withSystem } from '../../core/db/client.js';
 import { body, HttpError, zUuid, isUniqueViolation, notFound } from '../../core/lib/http.js';
 import { localDate, lastSchoolDays, addDays } from '../../core/lib/time.js';
 import { registerFeedRoutes } from './feed.js';
-import { registerChatRoutes, unreadMessages } from './chat.js';
+import { registerJointRoutes } from './joint.js';
+import { unreadChats } from '../../experience/chat/service.js';
+import { profilesReady } from '../../experience/profiles/routes.js';
 import { notify, schoolCards, personCards, personKey, mySchoolName } from './shared.js';
 
 export const networkRoutes = new Hono<Env>();
 registerFeedRoutes(networkRoutes);
-registerChatRoutes(networkRoutes);
+registerJointRoutes(networkRoutes);
 
 export const MIN_PEERS = 5;
 const PURPOSES = ['peer_visits', 'resource_sharing', 'joint_events', 'teacher_exchange'] as const;
@@ -99,6 +101,7 @@ networkRoutes.get('/network/directory', async (c) => {
   const auth = requirePerm(c, 'network.view');
   const me = await myProfile(auth);
   const schools = await withSystem(async (tx) => {
+    const ready = await profilesReady(tx);
     const country = (await tx.query<{ country: string }>('select country from institutions where id = $1', [auth.institutionId])).rows[0].country;
     return (
       await tx.query<any>(
@@ -110,7 +113,7 @@ networkRoutes.get('/network/directory', async (c) => {
               order by (nc.status = 'accepted') desc, (nc.status = 'pending') desc, nc.created_at desc limit 1) as "connection",
            exists (select 1 from network_follows f where f.follower_institution_id = $1 and f.followed_institution_id = i.id) as following,
            (select count(*) from network_follows f where f.followed_institution_id = i.id)::int as followers,
-           (select count(*) from network_people pp where pp.institution_id = i.id and pp.open_to_chat)::int as contacts
+           ${ready ? `(select count(*) from staff_profiles pp where pp.visible_to_schools and eduos_works_at(pp.user_id, i.id))::int` : '0'} as contacts
          from institutions i join network_profiles np on np.institution_id = i.id
          where np.listed and i.status = 'active' and i.country = $2
          order by (i.id = $1) desc, i.name`,
@@ -359,7 +362,7 @@ networkRoutes.post('/network/notifications/read', async (c) => {
 networkRoutes.get('/network/unread', async (c) => {
   const auth = requirePerm(c, 'network.view');
   const counts = await tenant(auth, async (tx) => ({
-    messages: auth.permissions.has('network.chat') ? await unreadMessages(tx, auth) : 0,
+    messages: await unreadChats(tx, auth),
     notifications: (
       await tx.query<{ n: number }>(
         `select count(*)::int as n from network_notifications n

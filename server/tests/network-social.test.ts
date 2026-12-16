@@ -46,12 +46,9 @@ test('seed: the network feels alive and Lakeview stays out', async () => {
   const dir = (await grace.get('/api/network/directory')).body.schools.map((s: any) => s.name);
   for (const n of ['Hekima', 'Imara', 'Kisima', 'Mlima', 'Kilele']) assert.ok(dir.some((d: string) => d.startsWith(n)), n);
   assert.ok(!dir.some((d: string) => d.startsWith('Lakeview')));
-  const threads = (await grace.get('/api/network/chat/threads')).body;
-  assert.ok(threads.some((t: any) => t.kind === 'group'));
-  assert.ok(threads.some((t: any) => t.incomingRequest));
-  const charles = await new Client(app).login('charles@eduos.test');
-  const ct = (await charles.get('/api/network/chat/threads')).body;
-  assert.ok(ct.some((t: any) => t.kind === 'direct' && t.members.some((m: any) => m.name.startsWith('Ruth'))));
+  const threads = (await grace.get('/api/chat/threads')).body.threads;
+  assert.ok(threads.some((t: any) => t.kind === 'group' && t.crossSchool));
+  assert.ok((await grace.get('/api/people/connections')).body.waiting.length >= 1);
 });
 
 test('feed visibility: connections-only posts are hidden from schools that are not connected', async () => {
@@ -80,15 +77,12 @@ test('Lakeview (not opted in) sees nothing of the network and nobody sees it', a
   assert.equal(feed.body.listed, false);
   assert.equal(feed.body.posts.length, 0);
   assert.deepEqual((await lake.get('/api/network/events')).body, []);
-  assert.deepEqual((await lake.get('/api/network/chat/contacts')).body, []);
-  assert.deepEqual((await lake.get('/api/network/chat/threads')).body, []);
+  assert.ok((await lake.get('/api/chat/threads')).body.threads.every((t: any) => !t.crossSchool));
   assert.equal((await lake.post('/api/network/posts', { kind: 'update', body: 'Hello network' })).status, 409);
   const anyPost = (await grace.get('/api/network/feed')).body.posts[0];
   assert.equal((await lake.get(`/api/network/posts/${anyPost.id}`)).status, 404);
   assert.equal((await lake.post(`/api/network/schools/${ids.mwangaza}/follow`)).status, 409);
-  const someone = (await grace.get('/api/network/chat/contacts')).body[0];
-  const dm = await lake.post('/api/network/chat/threads', { kind: 'direct', to: { institutionId: someone.institutionId, userId: someone.userId }, message: 'Hi there' });
-  assert.equal(dm.status, 409);
+  assert.equal((await lake.post('/api/chat/direct', { userId: ids.grace })).status, 409);
 
   // Directly in the database, under RLS, Lakeview reads zero rows from every network table.
   const seen = await withTenant({ institutionId: ids.lakeview, userId: ids.lakeUser }, async (tx) => {
@@ -207,72 +201,6 @@ test('events: RSVP, capacity, host-only attendee list and calendar download', as
   assert.ok((await margaret.get('/api/network/notifications')).body.some((n: any) => n.kind === 'rsvp'));
 });
 
-test('chat: only members can read a conversation', async () => {
-  const threads = (await grace.get('/api/network/chat/threads')).body;
-  const withRuth = threads.find((t: any) => t.kind === 'direct' && t.members.some((m: any) => m.name.startsWith('Ruth')));
-  assert.ok(withRuth);
-  const msgs = await grace.get(`/api/network/chat/threads/${withRuth.id}/messages`);
-  assert.equal(msgs.status, 200);
-  assert.ok(msgs.body.messages.length >= 4);
-  assert.equal((await margaret.get(`/api/network/chat/threads/${withRuth.id}/messages`)).status, 404);
-  assert.equal((await margaret.post(`/api/network/chat/threads/${withRuth.id}/messages`, { body: 'Hi' })).status, 404);
-  assert.equal((await margaret.post(`/api/network/chat/threads/${withRuth.id}/block`, { blocked: true })).status, 404);
-  const n = await withTenant({ institutionId: ids.hekima, userId: ids.margaret }, async (tx) => ({
-    threads: (await tx.query<{ n: number }>(`select count(*)::int as n from network_threads where id = $1`, [withRuth.id])).rows[0].n,
-    messages: (await tx.query<{ n: number }>(`select count(*)::int as n from network_messages where thread_id = $1`, [withRuth.id])).rows[0].n,
-  }));
-  assert.deepEqual(n, { threads: 0, messages: 0 });
-  // Nor can anyone add themselves to it.
-  await assert.rejects(withTenant({ institutionId: ids.hekima, userId: ids.margaret }, (tx) => tx.query(`insert into network_thread_members (thread_id, institution_id, user_id) values ($1,$2,$3)`, [withRuth.id, ids.hekima, ids.margaret])));
-});
-
-test('chat: message requests between schools that are not connected', async () => {
-  // Joseph (Imara) is not connected to Elimu Bora, so his first message is a request.
-  await ruth.put('/api/network/people/me', { openToChat: true, title: 'Head of School' });
-  const start = await joseph.post('/api/network/chat/threads', { kind: 'direct', to: { institutionId: ids.elimu, userId: ids.ruth }, message: 'Hello Ruth, could we share sports fixtures?' });
-  assert.equal(start.status, 201, JSON.stringify(start.body));
-  const tid = start.body.id;
-  const rThreads = (await ruth.get('/api/network/chat/threads')).body;
-  const incoming = rThreads.find((t: any) => t.id === tid);
-  assert.equal(incoming.status, 'request');
-  assert.equal(incoming.incomingRequest, true);
-  assert.ok((await ruth.get('/api/network/notifications')).body.some((n: any) => n.kind === 'message_request' && n.threadId === tid));
-  // The recipient must accept before replying; the sender can only send a few messages meanwhile.
-  assert.equal((await ruth.post(`/api/network/chat/threads/${tid}/messages`, { body: 'Hi' })).status, 409);
-  assert.equal((await joseph.post(`/api/network/chat/threads/${tid}/messages`, { body: 'We play on Saturdays.' })).status, 201);
-  assert.equal((await joseph.post(`/api/network/chat/threads/${tid}/messages`, { body: 'Let me know!' })).status, 409);
-  assert.equal((await joseph.post(`/api/network/chat/threads/${tid}/respond`, { action: 'accept' })).status, 403);
-  assert.equal((await ruth.post(`/api/network/chat/threads/${tid}/respond`, { action: 'accept' })).status, 200);
-  const before = (await joseph.get('/api/network/unread')).body.messages;
-  assert.equal((await ruth.post(`/api/network/chat/threads/${tid}/messages`, { body: 'Yes please! Saturdays work.' })).status, 201);
-  assert.equal((await joseph.get('/api/network/unread')).body.messages, before + 1);
-  // Polling with ?after= returns only new messages, and opening marks them read (read receipts).
-  const all = (await joseph.get(`/api/network/chat/threads/${tid}/messages`)).body;
-  assert.equal(all.messages.length, 3);
-  assert.equal((await joseph.get('/api/network/unread')).body.messages, before);
-  const last = all.messages.at(-1).createdAt;
-  assert.equal((await joseph.get(`/api/network/chat/threads/${tid}/messages?after=${encodeURIComponent(last)}`)).body.messages.length, 0);
-  const ruthView = (await ruth.get(`/api/network/chat/threads/${tid}/messages`)).body;
-  const jo = ruthView.thread.members.find((m: any) => !m.isMe);
-  assert.ok(new Date(jo.lastReadAt).getTime() >= new Date(last).getTime(), 'Ruth can see Joseph has read her reply');
-
-  // Block: read-only for both; only the blocker can unblock. Report is recorded and audited.
-  assert.equal((await ruth.post(`/api/network/chat/threads/${tid}/block`, { blocked: true })).status, 200);
-  assert.equal((await joseph.post(`/api/network/chat/threads/${tid}/messages`, { body: 'Hello?' })).status, 409);
-  assert.equal((await joseph.post(`/api/network/chat/threads/${tid}/block`, { blocked: false })).status, 403);
-  assert.equal((await joseph.post(`/api/network/chat/threads/${tid}/report`, { reason: 'harassment' })).status, 201);
-  assert.equal((await ruth.post(`/api/network/chat/threads/${tid}/block`, { blocked: false })).status, 200);
-
-  // Connected schools chat straight away; people who did not opt in cannot be messaged.
-  const charlesId = (await idOf(`select id from users where email = 'charles@eduos.test'`))!;
-  const direct = await joseph.post('/api/network/chat/threads', { kind: 'direct', to: { institutionId: ids.mwangaza, userId: ids.grace }, message: 'See you at sports day!' });
-  assert.equal(direct.status, 201);
-  assert.equal((await grace.get('/api/network/chat/threads')).body.find((t: any) => t.id === direct.body.id).status, 'active');
-  assert.equal((await joseph.post('/api/network/chat/threads', { kind: 'direct', to: { institutionId: ids.hekima, userId: charlesId }, message: 'Hi' })).status, 201);
-  const notOptedIn = (await idOf(`select id from users where email = 'deputy@hekima.test'`))!;
-  assert.equal((await joseph.post('/api/network/chat/threads', { kind: 'direct', to: { institutionId: ids.hekima, userId: notOptedIn }, message: 'Hi' })).status, 404);
-});
-
 test('unread counts: messages and notifications, cleared when read', async () => {
   const u = await grace.get('/api/network/unread');
   assert.equal(u.status, 200);
@@ -299,23 +227,4 @@ test('follow and school profiles', async () => {
   assert.equal((await ruth.get(`/api/network/schools/${ids.hekima}`)).body.following, false);
   assert.equal((await ruth.get(`/api/network/schools/${ids.lakeview}`)).status, 404);
   assert.ok((await margaret.get('/api/network/notifications')).body.some((n: any) => n.kind === 'follow'));
-});
-
-test('group conversations only include your own and connected schools', async () => {
-  // Grace (Mwangaza) is connected to Hekima and Imara, not to Elimu Bora.
-  const bad = await grace.post('/api/network/chat/threads', {
-    kind: 'group', title: 'Nairobi heads', message: 'Welcome',
-    members: [{ institutionId: ids.hekima, userId: ids.margaret }, { institutionId: ids.elimu, userId: ids.ruth }],
-  });
-  assert.equal(bad.status, 422);
-  const ok = await grace.post('/api/network/chat/threads', {
-    kind: 'group', title: 'Sports day planning', message: 'Welcome both!',
-    members: [{ institutionId: ids.hekima, userId: ids.margaret }, { institutionId: ids.imara, userId: ids.joseph }],
-  });
-  assert.equal(ok.status, 201, JSON.stringify(ok.body));
-  const mt = (await margaret.get('/api/network/chat/threads')).body.find((t: any) => t.id === ok.body.id);
-  assert.equal(mt.title, 'Sports day planning');
-  assert.equal(mt.unread, 1);
-  assert.equal((await margaret.post(`/api/network/chat/threads/${ok.body.id}/leave`)).status, 200);
-  assert.equal((await margaret.get(`/api/network/chat/threads/${ok.body.id}/messages`)).status, 404);
 });

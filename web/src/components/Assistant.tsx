@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { useAuth } from '../lib/auth';
 import { useT } from '../lib/i18n';
@@ -29,9 +29,14 @@ function load(key: string): { open: boolean; messages: ChatMsg[] } {
   return { open: false, messages: [] };
 }
 
-export function Assistant() {
+/** Opens or closes the assistant from anywhere (the phone tab bar uses it). */
+export const toggleAssistant = () => window.dispatchEvent(new Event('eduos:assistant'));
+
+/** inTabBar: on phones and tablets the tab bar holds the button, so nothing floats over the page. */
+export function Assistant({ inTabBar }: { inTabBar?: boolean } = {}) {
   const t = useT();
   const { me, can } = useAuth();
+  const inChat = useLocation().pathname === '/app/chat'; // the button would sit on top of Send; Ctrl+J still opens it
   const key = me?.user && me.institution ? storageKey(me.user.id, me.institution.id) : null;
   const [state, setState] = useState<{ open: boolean; messages: ChatMsg[] }>(() => (key ? load(key) : { open: false, messages: [] }));
 
@@ -62,8 +67,13 @@ export function Assistant() {
       }
       if (e.key === 'Escape') setOpen(false);
     };
+    const onToggle = () => setOpen((o) => !o);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('eduos:assistant', onToggle);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('eduos:assistant', onToggle);
+    };
   }, [enabled, setOpen]);
 
   if (!enabled) return null;
@@ -78,6 +88,8 @@ export function Assistant() {
         className={clsx(
           'fixed right-4 z-40 flex h-14 w-14 items-center justify-center gap-2 rounded-full bg-navy text-white sm:w-auto sm:justify-start sm:pl-4 sm:pr-5 shadow-pop transition duration-300 ease-out hover:-translate-y-0.5 hover:bg-navy-800 sm:right-6',
           state.open && 'hidden sm:flex',
+          inTabBar && 'max-lg:!hidden',
+          inChat && !state.open && '!hidden',
         )}
         style={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--assistant-offset, 1rem))' }}
       >
@@ -101,7 +113,7 @@ interface BriefItem {
 export function AiBriefCard() {
   const { can } = useAuth();
   const allowed = can('ai.use') && can('insights.view', 'leave.manage', 'timetable.manage');
-  const { data, loading, error } = useApi<{ items: BriefItem[]; total: number; sources: { label: string }[] }>(allowed ? '/assistant/brief' : null);
+  const { data, loading, error } = useApi<{ items: BriefItem[]; total: number; sources: { label: string }[] }>(allowed ? '/assistant/brief' : null, { live: true });
   if (!allowed || error) return null;
   const n = data?.items.length ?? 0;
   return (

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Bell } from './icons';
 import { api } from '../lib/api';
+import { onSchoolChange } from '../lib/live';
 import { useAuth } from '../lib/auth';
 import { timeAgo } from '../lib/format';
 import { useT, type Key } from '../lib/i18n';
@@ -34,7 +35,11 @@ export function NotificationBell() {
     if (!institutionId) return;
     load();
     const t = setInterval(() => document.visibilityState === 'visible' && load(), 60_000);
-    return () => clearInterval(t);
+    const off = onSchoolChange(load);
+    return () => {
+      off();
+      clearInterval(t);
+    };
   }, [institutionId, load]);
 
   if (!institutionId) return null;

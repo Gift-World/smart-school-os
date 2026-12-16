@@ -58,13 +58,28 @@ const LibraryPage = named(campus, 'LibraryPage');
 const CalendarPage = named(() => import('./pages/calendar'), 'CalendarPage');
 const MyProfilePage = named(() => import('./pages/calendar'), 'MyProfilePage');
 const ReportsPage = named(() => import('./pages/reports'), 'ReportsPage');
+const ReceiptsPage = named(() => import('./pages/receipts'), 'ReceiptsPage');
+const DepartmentsPage = named(() => import('./pages/departments'), 'DepartmentsPage');
+const DepartmentPage = named(() => import('./pages/departments'), 'DepartmentPage');
+const RecognitionPage = named(() => import('./pages/recognition'), 'RecognitionPage');
+const ChatPage = named(() => import('./pages/chat'), 'ChatPage');
+const ColleaguesPage = named(() => import('./pages/colleagues'), 'ColleaguesPage');
+const PersonPage = named(() => import('./pages/colleagues'), 'PersonPage');
+const today = () => import('./pages/today');
+const TodayPage = named(today, 'TodayPage');
+const OverviewPage = named(today, 'OverviewPage');
+const NotesPage = named(today, 'NotesPage');
 const homework = () => import('./pages/homework');
 const HomeworkPage = named(homework, 'HomeworkPage');
 const HomeworkDetail = named(homework, 'HomeworkDetail');
 const ExamsPage = named(homework, 'ExamsPage');
+const papers = () => import('./pages/papers');
+const PapersPage = named(papers, 'PapersPage');
+const PaperPage = named(papers, 'PaperPage');
 const admissions = () => import('./pages/admissions');
 const AdmissionsPage = named(admissions, 'AdmissionsPage');
-const ApplyPage = named(admissions, 'ApplyPage');
+const ApplyPage = named(() => import('./components/admissions/Apply'), 'ApplyPage');
+const ApplyStatusPage = named(() => import('./components/admissions/ApplyStatus'), 'ApplyStatusPage');
 const security = () => import('./pages/security');
 const ForgotPasswordPage = named(security, 'ForgotPasswordPage');
 const ResetPasswordPage = named(security, 'ResetPasswordPage');
@@ -98,21 +113,12 @@ function TenantArea() {
     if (me?.user?.isPlatformAdmin) return <Navigate to="/platform" replace />;
     return <div className="p-6"><EmptyState title="Your account isn’t linked to an active institution" description="If your school was suspended or your access was removed, contact the school office." /></div>;
   }
-  const d = me.activeRole?.dashboard;
+  const d = me.activeRole?.dashboard; // a staff role whenever the person holds one
   // Portal users see their dashboard at /app and portal-safe pages (e.g. report cards) below it.
   const atHome = loc.pathname.replace(/\/$/, '') === '/app';
   if (d === 'parent') return <PortalShell>{atHome ? <ParentDashboard /> : <Outlet />}</PortalShell>;
   if (d === 'student') return <PortalShell>{atHome ? <StudentDashboard /> : <Outlet />}</PortalShell>;
   return <AppShell />;
-}
-
-function DashboardRouter() {
-  const { me } = useAuth();
-  switch (me?.activeRole?.dashboard) {
-    case 'principal': return <PrincipalDashboard />;
-    case 'teacher': return <TeacherDashboard />;
-    default: return <StaffDashboard />;
-  }
 }
 
 function NotFound() {
@@ -137,13 +143,32 @@ export default function App() {
       <Route path="/clock" element={<ClockPage />} />
       <Route path="/legal/:doc" element={<LegalPage />} />
       <Route path="/apply/:slug" element={<ApplyPage />} />
+      <Route path="/apply/:slug/status" element={<ApplyStatusPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/platform" element={<PlatformPage />} />
         <Route path="/app/attendance/kiosk" element={<KioskPage />} />
         <Route path="/app" element={<TenantArea />}>
-          <Route index element={<DashboardRouter />} />
+          <Route index element={<TodayPage />} />
+          <Route path="overview" element={<OverviewPage />} />
+          <Route element={<RequirePerm perms={['attendance.clock', 'finance.view', 'finance.manage']} />}>
+            <Route path="receipts" element={<ReceiptsPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['attendance.clock', 'staff.view']} />}>
+            <Route path="departments" element={<DepartmentsPage />} />
+            <Route path="departments/:id" element={<DepartmentPage />} />
+            <Route path="recognition" element={<RecognitionPage />} />
+            <Route path="chat" element={<ChatPage />} />
+            <Route path="people" element={<ColleaguesPage />} />
+            <Route path="people/:userId" element={<PersonPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['children.view']} />}>
+            <Route path="children" element={<ParentDashboard />} />
+          </Route>
+          <Route element={<RequirePerm perms={['attendance.record', 'attendance.record.any', 'students.view.assigned']} />}>
+            <Route path="notes" element={<NotesPage />} />
+          </Route>
           <Route path="setup" element={<SetupChecklist />} />
           <Route element={<RequirePerm perms={['academics.manage']} />}>
             <Route path="setup/academics" element={<AcademicStructure />} />
@@ -197,6 +222,10 @@ export default function App() {
           </Route>
           <Route element={<RequirePerm perms={['exams.manage', 'timetable.view', 'children.view', 'self.view']} />}>
             <Route path="exams" element={<ExamsPage />} />
+          </Route>
+          <Route element={<RequirePerm perms={['assessments.record', 'assessments.manage', 'exams.manage']} />}>
+            <Route path="papers" element={<PapersPage />} />
+            <Route path="papers/:id" element={<PaperPage />} />
           </Route>
           <Route element={<RequirePerm perms={['admissions.manage']} />}>
             <Route path="admissions" element={<AdmissionsPage />} />

@@ -16,12 +16,14 @@ import { networkRoutes } from './intelligence/network/routes.js';
 import { miscRoutes } from './core/platform/routes.js';
 import { financeRoutes } from './operations/finance/routes.js';
 import { slipRoutes } from './operations/finance/slips.js';
+import { claimRoutes } from './operations/finance/claims.js';
 import { assessmentRoutes } from './operations/assessments/routes.js';
 import { timetableRoutes } from './operations/timetable/routes.js';
 import { leaveRoutes } from './operations/people/leave.routes.js';
 import { correctionRoutes } from './operations/attendance/corrections.routes.js';
 import { messagingRoutes } from './core/messaging/routes.js';
 import { billingRoutes } from './core/platform/billing.routes.js';
+import { todayRoutes } from './experience/today/routes.js';
 import { roleRoutes } from './core/authz/roles.routes.js';
 import { campusRoutes } from './operations/campus/routes.js';
 import { calendarRoutes } from './operations/calendar/routes.js';
@@ -29,6 +31,7 @@ import { reportRoutes } from './intelligence/reports/routes.js';
 import { assistantRoutes } from './intelligence/assistant/routes.js';
 import { portalRoutes } from './experience/portal/routes.js';
 import { homeworkRoutes } from './operations/homework/routes.js';
+import { paperRoutes } from './operations/papers/routes.js';
 import { admissionRoutes } from './operations/admissions/routes.js';
 import { securityRoutes } from './core/identity/security.routes.js';
 import { profileRoutes } from './core/identity/profile.routes.js';
@@ -36,6 +39,10 @@ import { inboxRoutes } from './core/identity/inbox.js';
 import { boardingRoutes } from './operations/boarding/routes.js';
 import { inventoryRoutes } from './operations/inventory/routes.js';
 import { payrollRoutes } from './operations/payroll/routes.js';
+import { departmentRoutes } from './operations/departments/routes.js';
+import { chatRoutes } from './experience/chat/routes.js';
+import { peopleRoutes } from './experience/profiles/routes.js';
+import { recognitionRoutes } from './operations/departments/recognition.js';
 import { registrationRoutes } from './operations/registration/routes.js';
 
 export function createApp() {
@@ -65,7 +72,7 @@ export function createApp() {
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/api/auth', authRoutes);
   app.route('/api/auth', securityRoutes);
-  const routes = [profileRoutes, inboxRoutes, academicRoutes, importRoutes, invitationRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, slipRoutes, messagingRoutes, billingRoutes, roleRoutes, campusRoutes, calendarRoutes, reportRoutes, assistantRoutes, portalRoutes, homeworkRoutes, admissionRoutes, boardingRoutes, inventoryRoutes, payrollRoutes, registrationRoutes, dashboardRoutes, networkRoutes, miscRoutes];
+  const routes = [departmentRoutes, recognitionRoutes, peopleRoutes, chatRoutes, profileRoutes, inboxRoutes, academicRoutes, importRoutes, invitationRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, slipRoutes, claimRoutes, messagingRoutes, billingRoutes, roleRoutes, campusRoutes, calendarRoutes, reportRoutes, assistantRoutes, portalRoutes, homeworkRoutes, paperRoutes, admissionRoutes, boardingRoutes, inventoryRoutes, payrollRoutes, registrationRoutes, dashboardRoutes, todayRoutes, networkRoutes, miscRoutes];
   for (const r of routes) app.route('/api', r);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

@@ -52,7 +52,7 @@ function shrink(file: File): Promise<string> {
 }
 
 /** "Take photo" (rear camera on phones) and "Upload" buttons. */
-function PhotoPicker({ onPicked, busy }: { onPicked: (dataUrl: string) => void; busy?: boolean }) {
+export function PhotoPicker({ onPicked, busy }: { onPicked: (dataUrl: string) => void; busy?: boolean }) {
   const t = useT();
   const cam = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -187,7 +187,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : null);
 // ═════════════ Parent: "Send deposit slip" on a child's fees card
 export function ParentSlips({ studentId, name, onChanged }: { studentId: string; name: string; onChanged?: () => void }) {
   const t = useT();
-  const { data, reload } = useApi<{ slips: any[]; available: boolean }>(`/finance/my/children/${studentId}/slips`);
+  const { data, reload } = useApi<{ slips: any[]; available: boolean }>(`/finance/my/children/${studentId}/slips`, { live: true });
   const [open, setOpen] = useState<null | { slip: any | null }>(null);
   if (data && !data.available) return null;
   const slips = data?.slips ?? [];
@@ -335,7 +335,7 @@ function ParentSlipModal({ open, slip: initial, studentId, name, onClose, onSent
 export function SlipAlerts() {
   const t = useT();
   const { can } = useAuth();
-  const { data } = useApi<any>(can('finance.collect', 'finance.view', 'finance.manage') ? '/finance/slips' : null);
+  const { data } = useApi<any>(can('finance.collect', 'finance.view', 'finance.manage') ? '/finance/slips' : null, { live: true });
   if (!data?.available || (!data.counts.waiting && !data.counts.notInBank)) return null;
   return (
     <div className="mb-4 grid gap-2 sm:grid-cols-2">
@@ -362,7 +362,7 @@ export function SlipsTab() {
   const { can } = useAuth();
   const initial = new URLSearchParams(window.location.search).get('view');
   const [view, setView] = useState<'open' | 'confirmed' | 'rejected'>(initial === 'confirmed' || initial === 'rejected' ? initial : 'open');
-  const { data, error, loading, reload } = useApi<any>(`/finance/slips?status=${view}`);
+  const { data, error, loading, reload } = useApi<any>(`/finance/slips?status=${view}`, { live: true });
   const [review, setReview] = useState<string | null>(null);
   const [office, setOffice] = useState(false);
   const views: { key: typeof view; label: Key }[] = [

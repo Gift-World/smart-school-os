@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { learnerAccess, type LearnerAccess } from '../people/access.js';
 import { z } from 'zod';
 import { requirePerm, requireTenant, tenant, audit, can, myStaffId, type Env, type TenantAuth } from '../../core/identity/context.js';
 import { body, query, HttpError, zDate, zUuid, forbidden, isUniqueViolation } from '../../core/lib/http.js';
@@ -1017,21 +1018,14 @@ campusRoutes.get('/campus/duty', async (c) => {
 });
 
 // ═════════════════════════════ Profiles: a learner's and a staff member's campus facts
-/** True when the caller may see this learner: staff scope, a linked guardian, or the learner. */
-async function canSeeLearner(tx: Tx, auth: TenantAuth, studentId: string) {
-  if (can(auth, 'students.view', 'students.manage')) return true;
-  if (can(auth, 'students.view.assigned')) {
-    const staffId = await myStaffId(tx, auth);
-    if (
-      staffId &&
-      (await one(tx, `select 1 from students s where s.id = $1 and s.class_id in (select id from classes where class_teacher_id = $2 union select class_id from class_subjects where teacher_id = $2)`, [studentId, staffId]))
-    )
-      return true;
-  }
-  if (can(auth, 'children.view') && (await one(tx, `select 1 from student_guardians sg join guardians g on g.id = sg.guardian_id where sg.student_id = $1 and g.user_id = $2`, [studentId, auth.user.id])))
-    return true;
-  if (can(auth, 'self.view') && (await one(tx, `select 1 from students where id = $1 and user_id = $2`, [studentId, auth.user.id]))) return true;
-  return false;
+/** What the caller may see of this learner's campus facts: by job for staff (see people/access.ts), everything for their family or the learner. */
+async function campusAccess(tx: Tx, auth: TenantAuth, studentId: string): Promise<Pick<LearnerAccess, 'health' | 'healthAlerts' | 'transport' | 'library' | 'family'> | null> {
+  const all = { health: true, healthAlerts: true, transport: true, library: true, family: true };
+  if (can(auth, 'children.view') && (await one(tx, `select 1 from student_guardians sg join guardians g on g.id = sg.guardian_id where sg.student_id = $1 and g.user_id = $2`, [studentId, auth.user.id]))) return all;
+  if (can(auth, 'self.view') && (await one(tx, `select 1 from students where id = $1 and user_id = $2`, [studentId, auth.user.id]))) return all;
+  if (!can(auth, 'students.view', 'students.manage', 'students.view.assigned')) return null;
+  const s = await one<{ class_id: string | null }>(tx, `select class_id from students where id = $1`, [studentId]);
+  return s ? learnerAccess(tx, auth, { classId: s.class_id }) : null;
 }
 
 campusRoutes.get('/campus/learners/:id', async (c) => {
@@ -1039,7 +1033,8 @@ campusRoutes.get('/campus/learners/:id', async (c) => {
   const id = zUuid.parse(c.req.param('id'));
   const data = await tenant(auth, async (tx) => {
     // Same answer for "not found" and "not yours", so ids can't be probed.
-    if (!(await canSeeLearner(tx, auth, id))) throw new HttpError(404, 'Learner not found');
+    const may = await campusAccess(tx, auth, id);
+    if (!may) throw new HttpError(404, 'Learner not found');
     const today = localDate();
     const learner = await one(tx, `select s.id, ${learnerName} as name, s.first_name as "firstName", c.name as "className" from students s left join classes c on c.id = s.class_id where s.id = $1`, [id]);
     if (!learner) throw new HttpError(404, 'Learner not found');
@@ -1080,7 +1075,16 @@ campusRoutes.get('/campus/learners/:id', async (c) => {
       [id],
     );
     const hasHealth = health && (health.conditions || health.allergies?.length || health.diet !== 'none' || health.dietNotes);
-    return { today, learner, transport: t ?? null, health: hasHealth ? health : null, visits, loans, pickups };
+    return {
+      today,
+      learner,
+      may,
+      transport: may.transport ? (t ?? null) : null,
+      health: hasHealth && may.healthAlerts ? health : null,
+      visits: may.health ? visits : [],
+      loans: may.library ? loans : [],
+      pickups: may.transport || may.family ? pickups : [],
+    };
   });
   return c.json(data);
 });

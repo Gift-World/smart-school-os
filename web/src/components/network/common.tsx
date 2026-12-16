@@ -28,7 +28,14 @@ export interface Comment {
   replies?: Comment[];
 }
 export type Emoji = 'clap' | 'heart' | 'idea';
+export interface JointInfo {
+  name: string | null; schoolLimit: number | null; applyBy: string | null; open: boolean; full: boolean; interested: number;
+  joined: (SchoolCard & { learners: number | null })[]; mine: 'interested' | 'applied' | 'accepted' | 'declined' | null; waiting: number;
+}
+
 export interface Post {
+  /** The cover is an uploaded poster: show all of it. */
+  poster?: boolean;
   id: string;
   kind: 'update' | 'event' | 'achievement' | 'resource' | 'question';
   title: string | null;
@@ -55,6 +62,7 @@ export interface Post {
     going: number;
     interested: number;
     myRsvp: 'going' | 'interested' | null;
+    joint?: JointInfo | null;
   };
 }
 

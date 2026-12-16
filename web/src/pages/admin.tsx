@@ -114,10 +114,8 @@ function AttendanceSettings() {
       </Card>
       <Card title="Verification methods" subtitle="Don’t assume expensive hardware: QR works with any phone">
         <div className="p-3">
-          <Checkbox label="Gate QR kiosk" description="A gate screen shows a code that changes every 30 s" checked={f.methods.includes('qr')} onChange={(v) => toggleMethod('qr', v)} />
+          <Checkbox label="Gate QR kiosk" description="Any phone at the gate shows a code that changes every 30 seconds. Staff scan it with their own phone. Nothing to buy." checked={f.methods.includes('qr')} onChange={(v) => toggleMethod('qr', v)} />
           <Checkbox label="Manual registers by teachers" checked={f.methods.includes('manual')} onChange={(v) => toggleMethod('manual', v)} />
-          <Checkbox label="RFID / NFC cards (integration pending)" description="Card readers, coming soon" disabled checked={false} onChange={() => {}} />
-          <Checkbox label="Biometric devices (integration pending)" description="Fingerprints are never stored in Owlbrain." disabled checked={false} onChange={() => {}} />
           <div className="my-2 border-t border-surface-line" />
           <Checkbox label="Allow staff to clock in from the app without scanning" description="Unverified: marked ‘self-reported’" checked={f.allowSelfClockIn} onChange={(v) => setF({ ...f, allowSelfClockIn: v })} />
           <Checkbox label="Notify guardians when a learner is marked absent" description="Only for guardians who consented to SMS. Messages are simulated (recorded, not sent) until Africa’s Talking is connected." checked={f.notifyGuardiansOnAbsence} onChange={(v) => setF({ ...f, notifyGuardiansOnAbsence: v })} />

@@ -3,21 +3,21 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { clsx } from 'clsx';
 import {
   LayoutDashboard, CalendarCheck2, GraduationCap, School, Users, BookOpen, Megaphone, Settings, ScrollText, ShieldCheck,
-  Search, LogOut, UserRound, ChevronsUpDown, ChevronDown, Menu, X, Wallet, ClipboardList, CalendarClock, Check, Command, Network, Sun, Mail, Star,
+  Search, LogOut, UserRound, ChevronsUpDown, ChevronDown, Menu, X, Wallet, ClipboardList, CalendarClock, Check, Command, Network, Sun, Mail, Star, Sparkles,
 } from './icons';
 import { useAuth } from '../lib/auth';
 import { api } from '../lib/api';
 import { fmtDate } from '../lib/format';
 import { Avatar, Badge, Logo, LogoMark } from './ui';
 import { ViewAsMenu } from './DemoSwitcher';
-import { Assistant } from './Assistant';
+import { Assistant, toggleAssistant } from './Assistant';
 import { NotificationBell } from './NotificationBell';
 import { useT, type Key } from '../lib/i18n';
 import { LanguageSwitch } from './LanguageSwitch';
 
 // Loaded on demand so the billing page code stays out of the main bundle.
 const BillingStatusBanner = lazy(() => import('../pages/billing').then((m) => ({ default: m.BillingStatusBanner })));
-import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus, Bed, Package, Money, Certificate } from '@phosphor-icons/react';
+import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus, Bed, Package, Money, Certificate, Receipt, ChatsCircle, TreeStructure, IdentificationCard, Trophy, FileText } from '@phosphor-icons/react';
 
 interface NavItem { to: string; label: Key; icon: ReactNode; perms?: string[]; end?: boolean; core?: boolean; coreIf?: string[]; own?: string[]; tab?: Key }
 
@@ -30,6 +30,8 @@ const NAV: { group: Key; items: NavItem[] }[] = [
     group: 'nav.g.overview',
     items: [
       { to: '/app', label: 'nav.dashboard', icon: <LayoutDashboard />, end: true, core: true },
+      { to: '/app/children', label: 'nav.children', icon: <UserRound />, perms: ['children.view'], core: true, tab: 'tab.children' },
+      { to: '/app/overview', label: 'nav.overview', icon: <ChartLine /> },
       { to: '/app/calendar', label: 'nav.calendar', icon: <CalendarBlank />, perms: ['calendar.view', 'calendar.manage'], core: true },
       { to: '/app/attendance', label: 'nav.attendance', icon: <CalendarCheck2 />, perms: ['attendance.view', 'attendance.record', 'attendance.record.any'], end: true, core: true },
       { to: '/app/reports', label: 'nav.reports', icon: <ChartLine />, perms: ['reports.analytics'] },
@@ -41,6 +43,9 @@ const NAV: { group: Key; items: NavItem[] }[] = [
     items: [
       { to: '/app/students', label: 'nav.learners', icon: <GraduationCap />, perms: ['students.view', 'students.view.assigned', 'students.manage'], core: true },
       { to: '/app/staff', label: 'nav.staff', icon: <Users />, perms: ['staff.view', 'staff.manage'], core: true },
+      { to: '/app/departments', label: 'nav.departments', icon: <TreeStructure />, perms: ['attendance.clock', 'staff.view'], coreIf: ['assessments.record', 'assessments.manage'] },
+      { to: '/app/people', label: 'nav.colleagues', icon: <IdentificationCard />, perms: ['attendance.clock', 'staff.view'], own: ['attendance.clock'] },
+      { to: '/app/recognition', label: 'nav.recognition', icon: <Trophy />, perms: ['attendance.clock', 'staff.view'] },
       { to: '/app/admissions', label: 'nav.admissions', icon: <UserPlus />, perms: ['admissions.manage'], own: ['admissions.manage'] },
       { to: '/app/payroll', label: 'nav.payroll', icon: <Money />, perms: ['payroll.manage', 'attendance.clock'], own: ['payroll.manage'] },
       { to: '/app/leave', label: 'nav.leave', icon: <Sun />, perms: ['leave.request', 'leave.manage'], own: ['leave.request'] },
@@ -55,13 +60,17 @@ const NAV: { group: Key; items: NavItem[] }[] = [
       { to: '/app/homework', label: 'nav.homework', icon: <Notebook />, perms: ['homework.manage'], core: true },
       { to: '/app/timetable/cover', label: 'nav.cover', icon: <Users />, perms: ['timetable.manage'] },
       { to: '/app/exams', label: 'nav.exams', icon: <Exam />, perms: ['exams.manage', 'timetable.view'], own: ['exams.manage'] },
+      { to: '/app/papers', label: 'nav.papers', icon: <FileText />, perms: ['assessments.record', 'assessments.manage', 'exams.manage'], own: ['assessments.record'] },
       { to: '/app/registration', label: 'nav.registration', icon: <Certificate />, perms: ['registration.manage'], own: ['registration.manage'] },
       { to: '/app/setup/academics', label: 'nav.academicStructure', icon: <BookOpen />, perms: ['academics.manage'] },
     ],
   },
   {
     group: 'nav.g.finance',
-    items: [{ to: '/app/finance', label: 'nav.fees', icon: <Wallet />, perms: ['finance.view', 'finance.collect'], core: true, tab: 'tab.fees' }],
+    items: [
+      { to: '/app/finance', label: 'nav.fees', icon: <Wallet />, perms: ['finance.view', 'finance.collect'], core: true, tab: 'tab.fees' },
+      { to: '/app/receipts', label: 'nav.receipts', icon: <Receipt />, perms: ['attendance.clock', 'finance.view', 'finance.manage'], core: true },
+    ],
   },
   {
     group: 'nav.g.campus',
@@ -79,6 +88,7 @@ const NAV: { group: Key; items: NavItem[] }[] = [
     group: 'nav.g.communication',
     items: [
       { to: '/app/announcements', label: 'nav.announcements', icon: <Megaphone />, perms: ['announcements.view', 'announcements.publish'], core: true, tab: 'tab.news' },
+      { to: '/app/chat', label: 'nav.chat', icon: <ChatsCircle />, perms: ['attendance.clock', 'staff.view'], core: true },
       { to: '/app/messages', label: 'nav.messages', icon: <Mail />, perms: ['messages.view', 'messages.send'], core: true },
       { to: '/app/network', label: 'nav.network', icon: <Network />, perms: ['network.view'], core: true },
     ],
@@ -97,11 +107,11 @@ const NAV: { group: Key; items: NavItem[] }[] = [
 /** Up to this many pages everything shows; beyond it, rarely used pages fold under "More". */
 const SHORT_LIST = 10;
 /** Phone tab bar picks the first three of these the person can open (Home and Menu are always there). */
-const TAB_ORDER = ['/app/attendance', '/app/finance', '/app/homework', '/app/health', '/app/transport', '/app/gate', '/app/library', '/app/meals', '/app/boarding', '/app/students', '/app/calendar', '/app/announcements'];
+const TAB_ORDER = ['/app/attendance', '/app/finance', '/app/children', '/app/homework', '/app/health', '/app/transport', '/app/gate', '/app/library', '/app/meals', '/app/boarding', '/app/chat', '/app/students', '/app/calendar', '/app/announcements'];
 
 type VisibleItem = Omit<NavItem, 'label'> & { label: string; tabLabel: string; primary: boolean };
 
-function useVisibleNav(): { group: string; items: VisibleItem[] }[] {
+export function useVisibleNav(): { group: string; items: VisibleItem[] }[] {
   const { can, me } = useAuth();
   const t = useT();
   // Page names follow the institution's words (Students / Cohorts at a university…), via t().
@@ -124,7 +134,48 @@ function useVisibleNav(): { group: string; items: VisibleItem[] }[] {
   }));
 }
 
-/** Unread network messages + notifications, polled every 30 s (only for network users). */
+/**
+ * Unread chats. Asking also tells senders their message has arrived (two ticks) and keeps this
+ * person shown as online, so it runs wherever they are in the app.
+ */
+interface Waiting { unread: number; people?: number; titles?: number }
+const waitingNow = { v: { unread: 0 } as Waiting, set: new Set<(v: Waiting) => void>() };
+function useChatHeartbeat() {
+  const { can } = useAuth();
+  const enabled = can('attendance.clock', 'staff.view');
+  useEffect(() => {
+    if (!enabled) return;
+    let stop = false;
+    const tick = () => document.visibilityState === 'visible' && api.get<Waiting>('/chat/unread').then((r) => { if (!stop) { waitingNow.v = r; waitingNow.set.forEach((f) => f(r)); } }, () => {});
+    tick();
+    const t = setInterval(tick, 20_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', tick); };
+  }, [enabled]);
+}
+/** Chats not read, people asking to connect, and titles a leader has to confirm, each on its own menu item. */
+const waitingFor = (to: string, w: Waiting) => (to === '/app/chat' ? w.unread : to === '/app/people' ? (w.people ?? 0) : to === '/app/staff' ? (w.titles ?? 0) : 0);
+function useWaiting() {
+  const [v, setV] = useState(waitingNow.v);
+  useEffect(() => { waitingNow.set.add(setV); setV(waitingNow.v); return () => void waitingNow.set.delete(setV); }, []);
+  return v;
+}
+
+/** Chat, one tap away on every page, with how many messages are waiting. */
+function ChatButton() {
+  const t = useT();
+  const { can } = useAuth();
+  const n = useWaiting().unread;
+  if (!can('attendance.clock', 'staff.view')) return null;
+  return (
+    <Link to="/app/chat" aria-label={n ? `${t('nav.chat')}, ${t('nav.unread', { n })}` : t('nav.chat')} className="relative flex h-10 w-10 items-center justify-center rounded-xl text-ink-soft transition duration-300 ease-out hover:bg-navy/5 hover:text-ink">
+      <ChatsCircle className="h-5 w-5" />
+      {n > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-growth px-1 text-[11px] font-bold text-white ring-2 ring-white">{n > 99 ? '99+' : n}</span>}
+    </Link>
+  );
+}
+
+/** New Network activity, checked every 30 s (only for network users). */
 function useNetworkBadge() {
   const { can } = useAuth();
   const enabled = can('network.view');
@@ -134,8 +185,8 @@ function useNetworkBadge() {
     let stop = false;
     const tick = () =>
       api
-        .get<{ messages: number; notifications: number }>('/network/unread')
-        .then((r) => !stop && setN((r.messages ?? 0) + (r.notifications ?? 0)))
+        .get<{ notifications: number }>('/network/unread')
+        .then((r) => !stop && setN(r.notifications ?? 0))
         .catch(() => {});
     tick();
     const t = setInterval(tick, 30_000);
@@ -152,6 +203,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const t = useT();
   const nav = useVisibleNav();
   const networkUnread = useNetworkBadge();
+  const waiting = useWaiting();
   const { pathname } = useLocation();
   const primary = nav.map((g) => ({ group: g.group, items: g.items.filter((i) => i.primary) })).filter((g) => g.items.length);
   const extra = nav.map((g) => ({ group: g.group, items: g.items.filter((i) => !i.primary) })).filter((g) => g.items.length);
@@ -179,6 +231,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             >
               {i.icon}
               <span className="min-w-0 flex-1 truncate leading-snug">{i.label}</span>
+              {waitingFor(i.to, waiting) > 0 && (
+                <span className="rounded-full bg-growth px-1.5 py-0.5 text-[11px] font-bold leading-none text-white" aria-label={t('bell.new', { n: waitingFor(i.to, waiting) })}>{waitingFor(i.to, waiting) > 99 ? '99+' : waitingFor(i.to, waiting)}</span>
+              )}
               {i.to === '/app/network' && networkUnread > 0 && (
                 <span className="rounded-full bg-sky px-1.5 py-0.5 text-[11px] font-bold leading-none text-navy" aria-label={t('nav.unread', { n: networkUnread })}>{networkUnread > 99 ? '99+' : networkUnread}</span>
               )}
@@ -227,16 +282,17 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+const jobNames = (roles: { name: string }[]) => [...new Set(roles.map((r) => r.name))].join(' · ');
+
 function InstitutionSwitcher() {
   const { me, refresh } = useAuth();
-  const t = useT();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const inst = me?.institution;
   if (!inst) return null;
-  const options = me.memberships.flatMap((m) => m.roles.map((r) => ({ inst: m, role: r })));
-  const switchTo = async (institutionId: string, roleId: string) => {
-    await api.post('/auth/switch', { institutionId, roleId });
+  const options = me.memberships; // one entry per school: all of a person's roles there work together
+  const switchTo = async (institutionId: string) => {
+    await api.post('/auth/switch', { institutionId });
     setOpen(false);
     await refresh();
     navigate('/app');
@@ -251,19 +307,19 @@ function InstitutionSwitcher() {
         )}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold leading-tight text-white">{inst.name}</span>
-          <span className="block truncate text-xs text-navy-400">{me.activeRole?.name}</span>
+          <span className="block truncate text-xs text-navy-400">{jobNames(me.roles)}</span>
         </span>
         {options.length > 1 && <ChevronsUpDown className="h-4 w-4 text-navy-400" />}
       </button>
       {open && options.length > 1 && (
         <div className="absolute left-0 right-0 z-30 mt-2 animate-rise rounded-2xl border border-surface-line bg-white p-1 text-ink shadow-pop">
-          {options.map(({ inst: m, role }) => {
-            const active = m.id === inst.id && role.id === me.activeRole?.id;
+          {options.map((m) => {
+            const active = m.id === inst.id;
             return (
-              <button key={m.id + role.id} onClick={() => switchTo(m.id, role.id)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-sunken">
+              <button key={m.id} onClick={() => switchTo(m.id)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-sunken">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{m.name}</span>
-                  <span className="block text-xs text-ink-soft">{t('nav.viewAs', { role: role.name })}</span>
+                  <span className="block text-xs text-ink-soft">{jobNames(m.roles)}</span>
                 </span>
                 {active && <Check className="h-4 w-4 text-brand" />}
               </button>
@@ -395,6 +451,7 @@ export function AppShell() {
   const { can } = useAuth();
   const t = useT();
   const [mobileOpen, setMobileOpen] = useState(false);
+  useChatHeartbeat();
   const [cmdOpen, setCmdOpen] = useState(false);
   const location = useLocation();
   useEffect(() => setMobileOpen(false), [location.pathname]);
@@ -439,6 +496,7 @@ export function AppShell() {
           </button>
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ViewAsMenu />
+            <ChatButton />
             <NotificationBell />
             <UserMenu />
           </div>
@@ -454,29 +512,39 @@ export function AppShell() {
       </div>
       <TabBar onMenu={() => setMobileOpen(true)} />
       <CommandBar open={cmdOpen} onClose={() => setCmdOpen(false)} />
-      <Assistant />
+      <Assistant inTabBar />
     </div>
   );
 }
 
-/** Phone and tablet tab bar: Home, the person's three most used pages, and Menu for the rest. */
+/** Phone and tablet tab bar: Home, the person's two most used pages, the assistant in the middle, and Menu for the rest. */
 function TabBar({ onMenu }: { onMenu: () => void }) {
   const t = useT();
+  const { can } = useAuth();
+  const ask = can('ai.use');
   const items = useVisibleNav().flatMap((g) => g.items);
-  const picks = TAB_ORDER.map((to) => items.find((i) => i.to === to)).filter((i): i is VisibleItem => !!i).slice(0, 3);
+  const picks = TAB_ORDER.map((to) => items.find((i) => i.to === to)).filter((i): i is VisibleItem => !!i).slice(0, ask ? 2 : 3);
   const tab = 'flex h-16 w-full flex-col items-center justify-center gap-1 px-0.5 text-[11px] font-medium transition [&>svg]:h-6 [&>svg]:w-6 [&>svg]:shrink-0';
   return (
     <nav aria-label="Tabs" className="fixed inset-x-0 bottom-0 z-30 border-t border-surface-line bg-white/90 backdrop-blur-xl print:hidden lg:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <ul className="mx-auto grid max-w-xl" style={{ gridTemplateColumns: `repeat(${picks.length + 2}, minmax(0, 1fr))` }}>
-        {[{ to: '/app', end: true, icon: <LayoutDashboard />, tabLabel: t('tab.home') }, ...picks].map((i) => (
-          <li key={i.to}>
+      <ul className="mx-auto grid max-w-xl" style={{ gridTemplateColumns: `repeat(${picks.length + (ask ? 3 : 2)}, minmax(0, 1fr))` }}>
+        {[{ to: '/app', end: true, icon: <LayoutDashboard />, tabLabel: t('tab.home') }, ...picks].map((i, n) => (
+          <li key={i.to} style={{ order: n }}>
             <NavLink to={i.to} end={i.end} className={({ isActive }) => clsx(tab, isActive ? 'text-brand' : 'text-ink-soft hover:text-ink')}>
               {i.icon}
               <span className="block max-w-full truncate leading-tight">{i.tabLabel}</span>
             </NavLink>
           </li>
         ))}
-        <li>
+        {ask && (
+          <li style={{ order: 1 }}>
+            <button onClick={toggleAssistant} className={clsx(tab, 'text-ink-soft hover:text-ink')}>
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-navy"><Sparkles className="h-5 w-5 text-sky" weight="fill" /></span>
+              <span className="block max-w-full truncate leading-tight">{t('tab.ask')}</span>
+            </button>
+          </li>
+        )}
+        <li style={{ order: 9 }}>
           <button onClick={onMenu} className={clsx(tab, 'text-ink-soft hover:text-ink')} aria-label={t('shell.openMenu')}>
             <Menu />
             <span className="block max-w-full truncate leading-tight">{t('tab.menu')}</span>

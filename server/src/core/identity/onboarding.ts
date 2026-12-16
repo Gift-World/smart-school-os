@@ -18,7 +18,7 @@ import { EMAIL, type Lang } from '../messaging/lang.js';
 export type CodePurpose = 'signup' | 'invite' | 'device';
 const CODE_TTL_MIN = 10;
 const MAX_ATTEMPTS = 5;
-export const DEVICE_COOKIE = 'eduos_device';
+export const DEVICE_COOKIE = process.env.SESSION_COOKIE ? `${process.env.SESSION_COOKIE}_device` : 'eduos_device';
 const DEVICE_DAYS = 180;
 
 const hashCode = (id: string, code: string) => sha256(`${id}:${code}`);

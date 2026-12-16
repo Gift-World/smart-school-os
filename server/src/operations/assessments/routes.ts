@@ -3,10 +3,11 @@ import { z } from 'zod';
 import { requirePerm, requireTenant, requireModule, tenant, audit, can, type Env, type TenantAuth } from '../../core/identity/context.js';
 import { body, query, HttpError, forbidden, zDate, zUuid } from '../../core/lib/http.js';
 import { localDate, addDays } from '../../core/lib/time.js';
+import { learnerProgress } from './progress.js';
 import { KIND_LABEL, levelForScore } from './cbe.js';
 import {
   activeRubric, allRubrics, rubricById, ensureStrands, insertSuggestedStrands, resolvePeriod, listPeriods, pairScope, canRecord, canSeeClass,
-  visibleLearner, termAggregates, levelSummary, buildReportCard, csvCell, seesAllClasses,
+  visibleLearner, classResultsScope, resultsScope, limitCard, termAggregates, levelSummary, buildReportCard, csvCell, seesAllClasses,
 } from './service.js';
 
 /**
@@ -221,9 +222,10 @@ async function classSummary(tx: Parameters<Parameters<typeof tenant>[1]>[0], aut
   const cls = (await tx.query<any>(`select c.id, c.name, l.name as "levelName" from classes c join levels l on l.id = c.level_id where c.id = $1`, [classId])).rows[0];
   if (!cls) throw new HttpError(404, 'Class not found');
   if (!(await canSeeClass(tx, auth, classId))) throw forbidden('You can only view classes you teach');
+  const scope = await classResultsScope(tx, auth, classId);
   const period = await resolvePeriod(tx, periodId);
   const rubric = await activeRubric(tx, auth.institutionId);
-  const subjects = (await tx.query<{ id: string; name: string }>(`select s.id, s.name from class_subjects cs join subjects s on s.id = cs.subject_id where cs.class_id = $1 order by s.name`, [classId])).rows;
+  const subjects = (await tx.query<{ id: string; name: string }>(`select s.id, s.name from class_subjects cs join subjects s on s.id = cs.subject_id where cs.class_id = $1 order by s.name`, [classId])).rows.filter((x) => scope === 'all' || scope.includes(x.id));
   const learners = (await tx.query<any>(`select id, first_name as "firstName", last_name as "lastName", admission_no as "admissionNo", upi, gender from students where class_id = $1 and status = 'active' order by first_name, last_name`, [classId])).rows;
   const agg = await termAggregates(tx, period.id, learners.map((l) => l.id), rubric);
   const rows = learners.map((l) => {
@@ -242,7 +244,7 @@ async function classSummary(tx: Parameters<Parameters<typeof tenant>[1]>[0], aut
     const vals = rows.map((r) => r.areas[s.id]).filter(Boolean);
     return { subjectId: s.id, ...(vals.length ? levelSummary(rubric, vals.reduce((x, v) => x + v.avgPoints, 0) / vals.length) : { avgPoints: null, level: null, levelLabel: null, band: null }), assessed: vals.length };
   });
-  return { class: cls, period, rubric, subjects, learners: rows, areaAverages };
+  return { class: cls, period, rubric, subjects, learners: rows, areaAverages, limited: scope !== 'all' };
 }
 
 // ════════════════ KNEC SBA export (CSV)
@@ -633,6 +635,21 @@ assessmentRoutes.put(`/assessments/:id${UUID}/results`, async (c) => {
   return c.json(out);
 });
 
+// ════════════════ One learner over time (staff in scope, their guardians, or the learner)
+assessmentRoutes.get(`/assessments/progress/:studentId${UUID}`, async (c) => {
+  const auth = requireTenant(c);
+  if (!can(auth, ...STAFF, 'children.view', 'self.view')) throw forbidden();
+  requireModule(auth, 'cbe');
+  const studentId = idParam(c, 'studentId');
+  return c.json(
+    await tenant(auth, async (tx) => {
+      const learner = await visibleLearner(tx, auth, studentId);
+      if (!learner) throw new HttpError(404, 'Learner not found');
+      return learnerProgress(tx, auth, learner, await resultsScope(tx, auth, learner));
+    }),
+  );
+});
+
 // ════════════════ Report cards
 /**
  * Report cards for a whole class and term, for bulk printing. Paged (offset/limit) so the
@@ -663,7 +680,7 @@ assessmentRoutes.get('/report-cards/class', async (c) => {
         if (!learner) continue;
         const card = await buildReportCard(tx, auth, learner, q.periodId);
         if (q.onlyComplete && !card.complete) continue;
-        cards.push(card);
+        cards.push(limitCard(card, await resultsScope(tx, auth, learner)));
       }
       return { className: cls.name, total: ids.length, offset: q.offset, nextOffset: q.offset + q.limit < ids.length ? q.offset + q.limit : null, cards };
     }),
@@ -681,7 +698,7 @@ assessmentRoutes.get(`/report-cards/:studentId${UUID}`, async (c) => {
       const learner = await visibleLearner(tx, auth, studentId);
       if (!learner) throw new HttpError(404, 'Report card not found');
       const card = await buildReportCard(tx, auth, learner, q.periodId);
-      return { ...card, periods: await listPeriods(tx) };
+      return { ...limitCard(card, await resultsScope(tx, auth, learner)), periods: await listPeriods(tx) };
     }),
   );
 });

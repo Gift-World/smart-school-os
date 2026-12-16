@@ -46,19 +46,23 @@ profileRoutes.delete('/me/photo', async (c) => {
   return c.json({ photoUrl: null });
 });
 
-/** A person's photo, for anyone signed in who shares a school with them (or the person themselves). */
+/** A person's photo, for anyone signed in who shares a school or a connection with them, or whom they let find them. */
 profileRoutes.get('/users/:id/photo', async (c) => {
   const auth = requireAuth(c);
   const id = c.req.param('id');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, 'Not found');
   const row = await withSystem(async (tx) => {
     if (!(await photoColumnReady(tx))) return null;
+    // Staff who chose to be found, seen by staff when both schools are in the Network; and people connected with each other.
+    const staff = auth.roles.some((r) => r.dashboard !== 'parent' && r.dashboard !== 'student');
+    const others = !!(await tx.query<{ t: string | null }>(`select to_regclass('staff_profiles')::text as t`)).rows[0]?.t;
     return (
       await tx.query<{ photo: string | null }>(
         `select u.photo from users u where u.id = $1 and u.photo is not null and (
            u.id = $2 or exists (select 1 from memberships a join memberships b on a.institution_id = b.institution_id
-                                where a.user_id = u.id and b.user_id = $2 and a.status = 'active' and b.status = 'active'))`,
-        [id, auth.user.id],
+                                where a.user_id = u.id and b.user_id = $2 and a.status = 'active' and b.status = 'active')
+           ${others ? `or exists (select 1 from staff_profiles p where p.user_id = u.id and p.visible_to_schools and $3::boolean and eduos_network_listed($4::uuid) and eduos_at_listed_school(u.id)) or eduos_people_connected(u.id, $2)` : ''})`,
+        others ? [id, auth.user.id, staff, auth.institutionId] : [id, auth.user.id],
       )
     ).rows[0];
   });

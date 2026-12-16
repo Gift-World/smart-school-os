@@ -5,6 +5,8 @@ import { body, query, HttpError, zDate, zPhone, zOptEmail, zUuid, isUniqueViolat
 import { createInvitation, sendInvitationEmail } from './invite.js';
 import { localDate, addDays } from '../../core/lib/time.js';
 import type { Tx } from '../../core/db/client.js';
+import { subjectsILead } from '../departments/service.js';
+import { learnerAccess, runsSchool } from './access.js';
 
 export const studentRoutes = new Hono<Env>();
 
@@ -13,8 +15,9 @@ async function scope(tx: Tx, auth: TenantAuth): Promise<{ where: string; params:
   if (can(auth, 'students.view', 'students.manage')) return { where: 'true', params: [] };
   if (can(auth, 'students.view.assigned')) {
     const staffId = await myStaffId(tx, auth);
+    const led = await subjectsILead(tx, auth); // heads of department: every class taking their learning areas
     return {
-      where: `s.class_id in (select id from classes where class_teacher_id = $SID union select class_id from class_subjects where teacher_id = $SID)`,
+      where: `s.class_id in (select id from classes where class_teacher_id = $SID union select class_id from class_subjects where teacher_id = $SID${led.length ? ` or subject_id in (${led.map((id) => `'${id}'`).join(',')})` : ''})`,
       params: [staffId],
     };
   }
@@ -38,9 +41,13 @@ studentRoutes.get('/students', async (c) => {
     }
     const from = addDays(localDate(), -28);
     params.push(from);
-    return (
-      await tx.query(
-        `select s.id, s.admission_no as "admissionNo", s.upi, s.first_name as "firstName", s.last_name as "lastName", s.gender,
+    // Family contacts and attendance are for the people whose job needs them (see access.ts).
+    const contacts = runsSchool(auth) || can(auth, 'students.manage', 'finance.view', 'finance.collect', 'health.manage', 'transport.manage');
+    const register = runsSchool(auth) || can(auth, 'students.manage', 'attendance.view');
+    const me = contacts && register ? null : await myStaffId(tx, auth);
+    const rows = (
+      await tx.query<any>(
+        `select c.class_teacher_id as "ctId", s.id, s.admission_no as "admissionNo", s.upi, s.first_name as "firstName", s.last_name as "lastName", s.gender,
            s.date_of_birth as "dateOfBirth", s.status, c.id as "classId", c.name as "className",
            g.full_name as "guardianName", g.phone as "guardianPhone",
            (select round(100.0 * count(*) filter (where a.status in ('present','late')) / nullif(count(*),0)) from attendance_records a
@@ -52,6 +59,10 @@ studentRoutes.get('/students', async (c) => {
         params,
       )
     ).rows;
+    return rows.map(({ ctId, ...r }) => {
+      const mine = !!me && ctId === me;
+      return { ...r, ...(contacts || mine ? {} : { guardianName: null, guardianPhone: null }), ...(register || mine || can(auth, 'students.view.assigned') ? {} : { attendanceRate: null }) };
+    });
   });
   return c.json(rows);
 });
@@ -143,7 +154,9 @@ studentRoutes.get('/students/:id', async (c) => {
       )
     ).rows[0];
     if (!s) throw new HttpError(404, 'Learner not found');
-    const guardians = (
+    const access = await learnerAccess(tx, auth, { classId: s.classId });
+    if (!access) throw new HttpError(404, 'Learner not found');
+    const guardians = !access.family ? [] : (
       await tx.query(
         `select g.id, g.full_name as "fullName", g.phone, g.email, g.relationship, sg.is_primary as "isPrimary", g.user_id is not null as "hasPortal",
            sg.can_pickup as "canPickup", sg.receives_notifications as "receivesNotifications"
@@ -151,9 +164,9 @@ studentRoutes.get('/students/:id', async (c) => {
         [id],
       )
     ).rows;
-    const consents = (await tx.query(`select distinct on (purpose) purpose, granted, recorded_at as "recordedAt" from consents where student_id = $1 order by purpose, recorded_at desc`, [id])).rows;
-    const attendance = (await tx.query(`select date, status, note from attendance_records where student_id = $1 order by date desc limit 30`, [id])).rows;
-    const siblings = (
+    const consents = !access.consents ? [] : (await tx.query(`select distinct on (purpose) purpose, granted, recorded_at as "recordedAt" from consents where student_id = $1 order by purpose, recorded_at desc`, [id])).rows;
+    const attendance = !access.attendance ? [] : (await tx.query(`select date, status, note from attendance_records where student_id = $1 order by date desc limit 30`, [id])).rows;
+    const siblings = !access.family ? [] : (
       await tx.query(
         `select distinct s2.id, s2.first_name || ' ' || s2.last_name as name, c2.name as "className"
          from student_guardians a join student_guardians b on b.guardian_id = a.guardian_id and b.student_id <> a.student_id
@@ -162,7 +175,7 @@ studentRoutes.get('/students/:id', async (c) => {
         [id],
       )
     ).rows;
-    const term = (
+    const term = !access.attendance ? null : (
       await tx.query(
         `select p.name, count(a.id)::int as marked, count(a.id) filter (where a.status in ('present','late'))::int as present,
            count(a.id) filter (where a.status = 'absent')::int as absent, count(a.id) filter (where a.status = 'late')::int as late
@@ -171,7 +184,8 @@ studentRoutes.get('/students/:id', async (c) => {
         [id],
       )
     ).rows[0] ?? null;
-    return { ...s, guardians, consents, attendance, siblings, term };
+    const personal = access.personal ? {} : { dateOfBirth: null, upi: null, admittedOn: null, gender: null, hasAccount: null };
+    return { ...s, ...personal, guardians, consents, attendance, siblings, term, access };
   });
   return c.json(data);
 });

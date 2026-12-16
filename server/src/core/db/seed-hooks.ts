@@ -1,4 +1,6 @@
 import type { DemoSeed } from './seed-context.js';
+import { seedDepartments } from '../../operations/departments/seed.js';
+import { seedChat } from '../../experience/chat/seed.js';
 import { seedFinance } from '../../operations/finance/seed.js';
 import { seedAssessments } from '../../operations/assessments/seed.js';
 import { seedTimetable } from '../../operations/timetable/seed.js';
@@ -12,6 +14,7 @@ import { seedBoarding } from '../../operations/boarding/seed.js';
 import { seedInventory } from '../../operations/inventory/seed.js';
 import { seedPayroll } from '../../operations/payroll/seed.js';
 import { seedRegistration } from '../../operations/registration/seed.js';
+import { seedPapers } from '../../operations/papers/seed.js';
 
 /** Module demo seeds, run in order after the core Mwangaza data exists. */
-export const DEMO_SEEDS: DemoSeed[] = [seedTimetable, seedAssessments, seedFinance, seedMessaging, seedCampus, seedCalendar, seedHomework, seedAdmissions, seedNetworkSocial, seedBoarding, seedInventory, seedPayroll, seedRegistration];
+export const DEMO_SEEDS: DemoSeed[] = [seedDepartments, seedChat, seedTimetable, seedAssessments, seedFinance, seedMessaging, seedCampus, seedCalendar, seedHomework, seedAdmissions, seedNetworkSocial, seedBoarding, seedInventory, seedPayroll, seedRegistration, seedPapers];

@@ -10,6 +10,7 @@ const env = {
   API_PORT: '8788',
   WEB_PORT: '5181',
   APP_URL: 'http://localhost:5181',
+  SESSION_COOKIE: 'sso_session_local', // keeps you signed in to your own copy on port 5180
   DEMO_LOGIN: 'true',
   SEED_DEMO: 'true', // load the demo schools into this local copy on first start
 };

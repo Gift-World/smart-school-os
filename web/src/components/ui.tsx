@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, cloneElement, isValidElement, useId, Fragment } from 'react';
 import { clsx } from 'clsx';
 import { AlertTriangle, CheckCircle2, Loader2, X, Inbox, RefreshCw, Eye, EyeOff } from './icons';
 import { initials } from '../lib/format';
@@ -37,10 +37,14 @@ export function Button({ variant = 'primary', size = 'md', loading, className, c
 
 // ───── Form fields
 export function Field({ label, error, hint, children, className }: { label: string; error?: string; hint?: string; children: ReactNode; className?: string }) {
+  // The label and its box belong together: tapping the label focuses the box and screen readers say it.
+  const made = useId();
+  const only = isValidElement<{ id?: string }>(children) && children.type !== Fragment ? children : null;
+  const id = only?.props.id ?? made;
   return (
     <div className={className}>
-      <label className="label">{label}</label>
-      {children}
+      <label className="label" htmlFor={only ? id : undefined}>{label}</label>
+      {only ? cloneElement(only, { id }) : children}
       {error ? <p className="caption-4 mt-1 text-bad">{error}</p> : hint ? <p className="caption-5 mt-1 text-ink-faint">{hint}</p> : null}
     </div>
   );

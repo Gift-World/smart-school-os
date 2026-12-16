@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { subjectsILead } from '../departments/service.js';
 import { z } from 'zod';
 import { requirePerm, tenant, audit, can, myStaffId, type Env } from '../../core/identity/context.js';
 import { body, HttpError, zUuid, isUniqueViolation } from '../../core/lib/http.js';
@@ -89,7 +90,8 @@ classRoutes.get('/classes/:id', async (c) => {
     ).rows;
     // Learner list respects scope: whole-school viewers, or teachers assigned to this class.
     const staffId = await myStaffId(tx, auth);
-    const assigned = staffId && (cls.classTeacherId === staffId || subjects.some((s: any) => s.teacherId === staffId));
+    const led = staffId ? await subjectsILead(tx, auth) : [];
+    const assigned = staffId && (cls.classTeacherId === staffId || subjects.some((s: any) => s.teacherId === staffId || led.includes(s.subjectId)));
     const students =
       can(auth, 'students.view') || (can(auth, 'students.view.assigned') && assigned)
         ? (

@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { ParentAdmissionCards } from '../../components/admissions/ParentCards';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { CalendarCheck2, CheckCircle2, Clock, LogIn, QrCode, School, Megaphone, Wallet, BookOpen, Phone, Sun, Star, UserRound } from '../../components/icons';
 import { useApi } from '../../lib/hooks';
@@ -13,16 +14,20 @@ import { useChildDay, TodayLessons, TodayMenu, RecentResults, TellTheSchool, Sch
 import { CampusDutyCards, ParentCampusCard } from '../campus';
 import { BoardingDutyCard, ParentBoardingCard } from '../boarding';
 import { MyPayslipsCard } from '../payroll';
+import { ParentNext } from './NextThing';
 import { ReportCardView } from '../assessments';
+
 import { fmtMoney, fmtMoneyShort } from '../../lib/format';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtLongDate, fmtTime, greeting, timeAgo } from '../../lib/format';
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Progress, Skeleton, Spinner, useToast } from '../../components/ui';
 
+const LearnerProgress = lazy(() => import('../progress'));
+
 // ───── Shared: personal clock-in card
 export function ClockCard() {
-  const { data, loading, reload, error } = useApi<any>('/attendance/me');
+  const { data, loading, reload, error } = useApi<any>('/attendance/me', { live: true });
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const tr = useT();
@@ -72,7 +77,7 @@ export function ClockCard() {
   );
 }
 
-function AnnouncementList({ items }: { items: any[] }) {
+export function AnnouncementList({ items }: { items: any[] }) {
   const t = useT();
   if (!items.length) return <EmptyState icon={<Megaphone className="h-5 w-5" />} title={t('ann.none')} />;
   return (
@@ -90,7 +95,7 @@ function AnnouncementList({ items }: { items: any[] }) {
 
 // ───── Teacher
 export function TeacherDashboard() {
-  const { data, error, loading, reload } = useApi<any>('/dashboard/teacher');
+  const { data, error, loading, reload } = useApi<any>('/dashboard/teacher', { live: true });
   const { me } = useAuth();
   const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
@@ -179,7 +184,7 @@ export function TeacherDashboard() {
 
 // ───── Fee collection at a glance (principal + bursar dashboards)
 export function FeeSummaryCard({ compact }: { compact?: boolean }) {
-  const { data, error } = useApi<any>('/finance/summary');
+  const { data, error } = useApi<any>('/finance/summary', { live: true });
   const t = useT();
   if (error) return null; // not in plan or no permission: stay quiet
   if (!data) return <Card title={t('fee.title')}><div className="p-5"><Skeleton className="h-20" /></div></Card>;
@@ -220,7 +225,7 @@ export function FeeSummaryCard({ compact }: { compact?: boolean }) {
 export function StaffDashboard() {
   const { me, can } = useAuth();
   const t = useT();
-  const ann = useApi<any[]>('/announcements');
+  const ann = useApi<any[]>('/announcements', { live: true });
   return (
     <div className="space-y-6">
       <div>
@@ -286,7 +291,7 @@ function LearnerToday({ studentId }: { studentId: string }) {
 }
 
 export function StudentDashboard() {
-  const { data, error, loading, reload } = useApi<any>('/dashboard/student');
+  const { data, error, loading, reload } = useApi<any>('/dashboard/student', { live: true });
   const t = useT();
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Spinner />;
@@ -327,6 +332,7 @@ export function StudentDashboard() {
           ))}
         </ul>
       </Card>
+      <Suspense fallback={<Skeleton className="h-72" />}><LearnerProgress studentId={s.id} /></Suspense>
       <ReportCardView studentId={s.id} compact />
       <MyCalendarCard />
       <Card title={t('staff.announcements')}><AnnouncementList items={data.announcements} /></Card>
@@ -336,10 +342,20 @@ export function StudentDashboard() {
 
 // ───── Parent / guardian (mobile-first)
 export function ParentDashboard() {
-  const { data, error, loading, reload } = useApi<any>('/dashboard/parent');
+  const { data, error, loading, reload } = useApi<any>('/dashboard/parent', { live: true });
   const { me } = useAuth();
   const t = useT();
+  const loc = useLocation();
   const [idx, setIdx] = useState(0);
+  // Links such as ?child=…#fees open the right child at the right part of the page.
+  useEffect(() => {
+    if (!data) return;
+    const i = data.children.findIndex((k: any) => k.id === new URLSearchParams(loc.search).get('child'));
+    if (i >= 0) setIdx(i);
+    if (!loc.hash) return;
+    const timer = setTimeout(() => document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 700);
+    return () => clearTimeout(timer);
+  }, [!!data, loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Spinner />;
   if (!data.children.length) return <div className="card"><EmptyState icon={<UserRound className="h-5 w-5" />} title={t('par.noLinked')} description={t('par.noLinkedBody')} /></div>;
@@ -347,6 +363,8 @@ export function ParentDashboard() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold [text-wrap:balance]">{greeting()}, {firstNameOf(me?.user?.fullName)}</h1>
+      {me?.activeRole?.dashboard === 'parent' && <ParentNext />}
+      <ParentAdmissionCards />
       {data.children.length > 1 && (
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label={t('par.children')}>
           {data.children.map((k: any, i: number) => {
@@ -409,6 +427,7 @@ function ChildSections({ c, announcements }: { c: any; announcements: any[] }) {
       <Card title={t('att.last10')}><div className="p-5"><AttendanceStrip recent={c.recent} /></div></Card>
       <div id="fees" className="scroll-mt-20"><ParentFeesPanel studentId={c.id} studentName={c.firstName} /></div>
       <div id="results" className="scroll-mt-20 space-y-4">
+        <Suspense fallback={<Skeleton className="h-72" />}><LearnerProgress studentId={c.id} /></Suspense>
         {day.data && <RecentResults day={day.data} />}
         <ReportCardView studentId={c.id} compact />
       </div>

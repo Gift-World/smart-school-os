@@ -11,6 +11,8 @@ import { z } from 'zod';
 import { requirePerm, tenant, audit, type Env, type TenantAuth } from '../../core/identity/context.js';
 import { withSystem, type Tx } from '../../core/db/client.js';
 import { body, HttpError, zUuid, notFound, forbidden } from '../../core/lib/http.js';
+import { jointFor, jointReady, zJoint } from './joint.js';
+import { cards as peopleCards, profilesReady } from '../../experience/profiles/routes.js';
 import { schoolCards, personCards, personKey, rateLimit, notify, requireListed, isListed, mySchoolName, type SchoolCard } from './shared.js';
 
 export const POST_KINDS = ['update', 'event', 'achievement', 'resource', 'question'] as const;
@@ -42,8 +44,10 @@ const postSchema = z
         location: z.string().trim().max(200).optional().nullable().transform((v) => v || null),
         onlineUrl: z.union([zHttpsUrl, z.literal('')]).optional().nullable().transform((v) => v || null),
         capacity: z.number().int().min(1).max(100000).optional().nullable(),
+        joint: zJoint.optional().nullable(),
       })
       .optional(),
+    posterId: zUuid.optional().nullable(),
   })
   .superRefine((p, ctx) => {
     if (p.kind === 'event') {
@@ -95,6 +99,7 @@ async function rankingContext(auth: TenantAuth) {
 async function present(auth: TenantAuth, rows: RawPost[], previews: RawPost[], counts: Record<string, { going: number; interested: number }>) {
   const schools = await schoolCards([...rows.map((r) => r.schoolId), ...previews.map((c) => c.schoolId)]);
   const people = await personCards([...rows.map((r) => ({ institutionId: r.schoolId, userId: r.authorId })), ...previews.map((c) => ({ institutionId: c.schoolId, userId: c.authorId }))]);
+  const joint = await jointFor(auth, rows.filter((r) => r.kind === 'event').map((r) => r.id));
   const manage = auth.permissions.has('network.manage');
   const comment = (c: RawPost) => ({
     id: c.id,
@@ -116,7 +121,8 @@ async function present(auth: TenantAuth, rows: RawPost[], previews: RawPost[], c
       title: r.title,
       body: r.body,
       linkUrl: r.linkUrl,
-      coverUrl: r.coverUrl,
+      coverUrl: joint[r.id]?.posterUrl ?? r.coverUrl,
+      poster: !!joint[r.id]?.posterUrl,
       tags: r.tags ?? [],
       visibility: r.visibility,
       createdAt: iso(r.createdAt),
@@ -139,6 +145,7 @@ async function present(auth: TenantAuth, rows: RawPost[], previews: RawPost[], c
               going: counts[r.id]?.going ?? 0,
               interested: counts[r.id]?.interested ?? 0,
               myRsvp: r.myRsvp ?? null,
+              joint: (joint[r.id] as any)?.is ? joint[r.id] : null,
             }
           : null,
     };
@@ -233,6 +240,12 @@ export function registerFeedRoutes(r: Hono<Env>) {
             e?.startsAt ?? null, e?.endsAt ?? null, e?.location ?? null, e?.onlineUrl ?? null, e?.capacity ?? null],
         )
       ).rows[0].id;
+      if (e?.joint || input.posterId) {
+        if (!(await jointReady(tx))) throw new HttpError(503, 'Joint events are almost ready: the school database needs update 0033.');
+        if (input.posterId && !(await tx.query(`select 1 from network_posters where id = $1 and institution_id = $2`, [input.posterId, auth.institutionId])).rows.length) throw notFound('Poster');
+        if (e?.joint?.applyBy && e.joint.applyBy > e.startsAt.slice(0, 10)) throw new HttpError(422, 'The last day to ask must be before the event', { 'event.joint.applyBy': ['Pick a day before the event'] });
+        await tx.query(`update network_posts set joint = $2, joint_name = $3, school_limit = $4, apply_by = $5, poster_id = $6 where id = $1`, [id, !!e?.joint, e?.joint?.name ?? null, e?.joint?.schoolLimit ?? null, e?.joint?.applyBy ?? null, input.posterId ?? null]);
+      }
       await audit(tx, auth, 'network.post.created', 'network_post', id, { kind: input.kind, visibility: input.visibility });
       return id;
     });
@@ -555,9 +568,12 @@ export function registerFeedRoutes(r: Hono<Env>) {
            order by (status = 'accepted') desc, (status = 'pending') desc, created_at desc limit 1`,
           [auth.institutionId, id],
         )).rows[0]?.status ?? null,
-      people: (await tx.query<{ userId: string; title: string | null; bio: string | null }>(`select user_id as "userId", title, bio from network_people where institution_id = $1 and open_to_chat order by updated_at`, [id])).rows,
+      // People there who chose to be found by other schools.
+      people: (await profilesReady(tx))
+        ? (await tx.query<{ userId: string; bio: string | null }>(`select user_id as "userId", coalesce(headline, left(about, 140)) as bio from staff_profiles where visible_to_schools and eduos_works_at(user_id, $1) order by updated_at desc limit 12`, [id])).rows
+        : [],
     }));
-    const cards = await personCards(rel.people.map((p) => ({ institutionId: id, userId: p.userId })));
+    const cards = await peopleCards(rel.people.map((p) => ({ institutionId: id, userId: p.userId })));
     const posts = await loadPosts(auth, { school: id, limit: 6 });
     const { learners, ...rest } = school;
     return c.json({
@@ -567,7 +583,7 @@ export function registerFeedRoutes(r: Hono<Env>) {
       following: rel.following,
       followsYou: rel.followsYou,
       connection: rel.connection,
-      people: rel.people.map((p) => ({ userId: p.userId, institutionId: id, name: cards[personKey(id, p.userId)]?.name ?? 'Staff member', title: p.title ?? cards[personKey(id, p.userId)]?.title ?? null, bio: p.bio, isYou: id === auth.institutionId && p.userId === auth.user.id })),
+      people: cards.map((p, i) => ({ userId: p.userId, institutionId: id, name: p.name, title: p.title, photoUrl: p.photoUrl, bio: rel.people[i].bio, isYou: p.userId === auth.user.id })),
       posts,
     });
   });
@@ -577,29 +593,6 @@ export function registerFeedRoutes(r: Hono<Env>) {
     const auth = requirePerm(c, 'network.view');
     const rows = await tenant(auth, async (tx) => (await tx.query<{ a: string; b: string }>(`select follower_institution_id as a, followed_institution_id as b from network_follows`)).rows);
     return c.json({ following: rows.filter((r) => r.a === auth.institutionId).map((r) => r.b), followers: rows.filter((r) => r.b === auth.institutionId).map((r) => r.a) });
-  });
-
-  // ───── My contact card: opt in to being messaged by other schools
-  r.get('/network/people/me', async (c) => {
-    const auth = requirePerm(c, 'network.view');
-    const row = await tenant(auth, async (tx) =>
-      (await tx.query<any>(`select open_to_chat as "openToChat", title, bio from network_people where institution_id = $1 and user_id = $2`, [auth.institutionId, auth.user.id])).rows[0],
-    );
-    return c.json(row ?? { openToChat: false, title: null, bio: null });
-  });
-
-  r.put('/network/people/me', async (c) => {
-    const auth = requirePerm(c, 'network.chat');
-    const input = await body(c, z.object({ openToChat: z.boolean(), title: z.string().trim().max(80).optional().transform((v) => v || null), bio: z.string().trim().max(280).optional().transform((v) => v || null) }));
-    await tenant(auth, async (tx) => {
-      await tx.query(
-        `insert into network_people (institution_id, user_id, title, bio, open_to_chat) values ($1,$2,$3,$4,$5)
-         on conflict (institution_id, user_id) do update set title = excluded.title, bio = excluded.bio, open_to_chat = excluded.open_to_chat, updated_at = now()`,
-        [auth.institutionId, auth.user.id, input.title, input.bio, input.openToChat],
-      );
-      await audit(tx, auth, 'network.contact.updated', 'network_people', auth.user.id, { openToChat: input.openToChat });
-    });
-    return c.json({ ok: true });
   });
 }
 

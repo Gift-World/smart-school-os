@@ -102,43 +102,46 @@ const JSON_SCHEMA = {
   required: ['kind', 'bankName', 'branch', 'date', 'amount', 'currency', 'slipNumber', 'accountNumber', 'accountName', 'depositorName', 'reference', 'confidence', 'looksEdited', 'unreadable', 'warnings'],
 };
 
+/** Sends one photo to Claude and returns the JSON it answers with (shared by slips and receipts). */
+export async function askClaudeAboutImage(image: SlipImage, prompt: string, schema: object): Promise<unknown> {
+  const base = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, '');
+  const res = await fetch(`${base}/v1/messages`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': process.env.ANTHROPIC_API_KEY!,
+      'anthropic-version': '2023-06-01',
+      'anthropic-beta': 'server-side-fallback-2026-07-01',
+    },
+    body: JSON.stringify({
+      model: AI_MODEL(),
+      max_tokens: 4000,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+      fallbacks: 'default',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } },
+            { type: 'text', text: prompt },
+          ],
+        },
+      ],
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`Claude API ${res.status}: ${data?.error?.type ?? 'error'}`);
+  if (data?.stop_reason === 'refusal') throw new Error('The reader declined this image');
+  const text: string = (data?.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('').trim();
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('The reader returned no JSON');
+  return JSON.parse(m[0]);
+}
+
 export const claudeSlipReader: SlipReader = {
   name: 'claude',
-  async read(image) {
-    const base = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, '');
-    const res = await fetch(`${base}/v1/messages`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY!,
-        'anthropic-version': '2023-06-01',
-        'anthropic-beta': 'server-side-fallback-2026-07-01',
-      },
-      body: JSON.stringify({
-        model: AI_MODEL(),
-        max_tokens: 4000,
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: JSON_SCHEMA } },
-        fallbacks: 'default',
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } },
-              { type: 'text', text: PROMPT },
-            ],
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    const data: any = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(`Claude API ${res.status}: ${data?.error?.type ?? 'error'}`);
-    if (data?.stop_reason === 'refusal') throw new Error('The reader declined this image');
-    const text: string = (data?.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('').trim();
-    const m = text.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error('The reader returned no JSON');
-    return JSON.parse(m[0]);
-  },
+  read: (image) => askClaudeAboutImage(image, PROMPT, JSON_SCHEMA),
 };
 
 // ───── Active reader

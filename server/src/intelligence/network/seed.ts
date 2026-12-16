@@ -1,3 +1,4 @@
+import { directKey } from '../../experience/chat/service.js';
 import type { DemoSeed } from '../../core/db/seed-context.js';
 import type { Tx } from '../../core/db/client.js';
 
@@ -70,13 +71,13 @@ export const seedNetworkSocial: DemoSeed = async (tx, ctx) => {
        values ($1, true, $2, $3, $4, $5, $6, $7, $8) on conflict (institution_id) do nothing`,
       [ctx.institutionId, profile.share, profile.headline, profile.about, profile.highlights, profile.openTo, profile.cover ?? null, ctx.users.principal],
     );
-    await tx.query(`insert into network_people (institution_id, user_id, title, open_to_chat) values ($1,$2,$3,true) on conflict do nothing`, [ctx.institutionId, ctx.users.principal, profile.title]);
+    await tx.query(`insert into staff_profiles (user_id, visible_to_schools) values ($1, true) on conflict (user_id) do nothing`, [ctx.users.principal]);
   }
   if (ctx.schoolName.startsWith('Mwangaza')) {
     // Mwangaza's own directory profile comes from the core seed; here only its people.
     const charles = await idBy(tx, `select id from users where email = $1`, 'charles@eduos.test');
-    await tx.query(`insert into network_people (institution_id, user_id, title, bio, open_to_chat) values ($1,$2,'Principal','Happy to share how we run Junior School science and our weekly reading hour.',true) on conflict do nothing`, [ctx.institutionId, ctx.users.principal]);
-    if (charles) await tx.query(`insert into network_people (institution_id, user_id, title, bio, open_to_chat) values ($1,$2,'Principal (Owlbrain demo lead)','Ask me anything about running your school on Owlbrain.',true) on conflict do nothing`, [ctx.institutionId, charles]);
+    await tx.query(`insert into staff_profiles (user_id, about, visible_to_schools) values ($1,'Happy to share how we run Junior School science and our weekly reading hour.',true) on conflict (user_id) do nothing`, [ctx.users.principal]);
+    if (charles) await tx.query(`insert into staff_profiles (user_id, about, visible_to_schools) values ($1,'Ask me anything about running your school on Owlbrain.',true) on conflict (user_id) do nothing`, [charles]);
   }
 
   // ── Cross-school content, exactly once, as soon as every school involved exists.
@@ -122,8 +123,8 @@ async function seedCrossSchool(
   const ahead = (days: number, hour: number) => `${days} days ${hour} hours`; // from today 00:00 UTC
 
   // Ruth (Elimu Bora) is open to contact; Elimu Bora is a peer school created by the core seed.
-  await tx.query(`insert into network_people (institution_id, user_id, title, bio, open_to_chat) values ($1,$2,'Head of School','Opening Grade 9 next year. Always keen to learn from other heads.',true) on conflict do nothing`, [S.elimu, U.ruth]);
-  await tx.query(`insert into network_people (institution_id, user_id, title, open_to_chat) values ($1,$2,'Principal',true) on conflict do nothing`, [S.hekima, U.charles]);
+  await tx.query(`insert into staff_profiles (user_id, about, visible_to_schools) values ($1,'Opening Grade 9 next year. Always keen to learn from other heads.',true) on conflict (user_id) do nothing`, [U.ruth]);
+  await tx.query(`insert into staff_profiles (user_id, visible_to_schools) values ($1, true) on conflict (user_id) do nothing`, [U.charles]);
 
   // ── Accepted connections between sample schools (never a pending request into Mwangaza).
   const connect = (from: string, to: string, purpose: string, message: string, by: string, to_by: string, days: number) =>
@@ -318,29 +319,38 @@ async function seedCrossSchool(
   await note(S.imara, 'grace', 'rsvp', 'Mwangaza Comprehensive School is going to “Inter-school sports day at Imara”', 20, { post: 'sports' });
   await note(S.kisima, 'grace', 'comment', 'Mwangaza Comprehensive School commented on “KCSE prep: five things that worked for our Form 4s”', 130, { post: 'kcse' });
 
-  // ── Conversations
-  const thread = async (kind: 'direct' | 'group', title: string | null, status: string, creator: string, members: string[], messages: [string, string, number][], readUpTo: Record<string, number> = {}) => {
+  // ── Conversations: people who talk are connected with each other
+  const link = (from: string, to: string, status: string, note: string | null, hours: number) =>
+    tx.query(
+      `insert into people_connections (from_user_id, from_institution_id, to_user_id, to_institution_id, status, note, created_at, answered_at)
+       values ($1,$2,$3,$4,$5,$6, now() - $7::interval, case when $5 = 'accepted' then now() - $7::interval end) on conflict do nothing`,
+      [people[from][1], people[from][0], people[to][1], people[to][0], status, note, `${hours} hours`],
+    );
+  const thread = async (kind: 'direct' | 'group', title: string | null, creator: string, members: string[], messages: [string, string, number][], readUpTo: Record<string, number> = {}) => {
     const lastAt = Math.min(...messages.map((m) => m[2]));
+    const began = Math.max(...messages.map((m) => m[2])) + 1;
+    if (kind === 'direct') await link(members[0], members[1], 'accepted', null, began);
     const id = (
       await tx.query<{ id: string }>(
-        `insert into network_threads (kind, title, status, created_by_institution_id, created_by, created_at, last_message_at) values ($1,$2,$3,$4,$5, now() - $6::interval, now() - $7::interval) returning id`,
-        [kind, title, status, people[creator][0], people[creator][1], `${Math.max(...messages.map((m) => m[2])) + 1} hours`, `${lastAt} hours`],
+        `insert into chat_threads (kind, title, institution_id, created_by, direct_key, created_at, last_message_at) values ($1,$2,$3,$4,$5, now() - $6::interval, now() - $7::interval) returning id`,
+        [kind, title, people[creator][0], people[creator][1], kind === 'direct' ? directKey(people[members[0]][1], people[members[1]][1]) : null, `${began} hours`, `${lastAt} hours`],
       )
     ).rows[0].id;
     for (const m of members) {
       // Everyone has read everything except the messages newer than their readUpTo (hours ago).
-      const upTo = readUpTo[m] ?? lastAt;
-      await tx.query(`insert into network_thread_members (thread_id, institution_id, user_id, last_read_at, joined_at) values ($1,$2,$3, now() - $4::interval, now() - $5::interval)`, [
-        id, people[m][0], people[m][1], `${upTo} hours`, `${Math.max(...messages.map((x) => x[2])) + 1} hours`,
-      ]);
+      const upTo = readUpTo[m] ?? lastAt - 0.01;
+      await tx.query(
+        `insert into chat_members (thread_id, institution_id, user_id, role, last_read_at, last_delivered_at, joined_at) values ($1,$2,$3,$4, now() - $5::interval, now() - $6::interval, now() - $7::interval)`,
+        [id, people[m][0], people[m][1], kind === 'group' && m === creator ? 'admin' : 'member', `${upTo} hours`, `${Math.min(upTo, lastAt - 0.01)} hours`, `${began} hours`],
+      );
     }
     for (const [who, body, hoursAgo] of messages)
-      await tx.query(`insert into network_messages (thread_id, institution_id, author_user_id, body, created_at) values ($1,$2,$3,$4, now() - $5::interval)`, [id, people[who][0], people[who][1], body, `${hoursAgo} hours`]);
+      await tx.query(`insert into chat_messages (thread_id, institution_id, user_id, body, created_at, changed_at) values ($1,$2,$3,$4, now() - $5::interval, now() - $5::interval)`, [id, people[who][0], people[who][1], body, `${hoursAgo} hours`]);
     return id;
   };
 
   // Grace ↔ Ruth: started as a message request (the schools are not yet connected), accepted.
-  await thread('direct', null, 'active', 'ruth', ['ruth', 'grace'], [
+  await thread('direct', null, 'ruth', ['ruth', 'grace'], [
     ['ruth', 'Hello Grace, I am Ruth, head at Elimu Bora in Machakos. We are opening Grade 9 next year and I saw your science lab open day. Could we talk before then?', 50],
     ['grace', 'Karibu Ruth! Of course. What would help most?', 48],
     ['ruth', 'Mainly how you timetable practicals for three Junior School grades with one lab.', 47.5],
@@ -350,7 +360,7 @@ async function seedCrossSchool(
   ], { grace: 46 });
 
   // Charles ↔ Ruth
-  await thread('direct', null, 'active', 'charles', ['charles', 'ruth'], [
+  await thread('direct', null, 'charles', ['charles', 'ruth'], [
     ['charles', 'Hi Ruth, welcome to Owlbrain Network. Shout if anything about the timetable or registers is unclear.', 72],
     ['ruth', 'Thank you Charles. The QR gate kiosk is already a hit with our staff.', 70],
     ['charles', 'Great to hear. Did your bursar find the M-Pesa reconciliation?', 30],
@@ -358,7 +368,7 @@ async function seedCrossSchool(
   ], { charles: 30 });
 
   // Heads' circle (group)
-  await thread('group', 'Heads’ circle: CBE transition', 'active', 'charles', ['charles', 'grace', 'ruth', 'margaret', 'joseph', 'francis'], [
+  await thread('group', 'Heads’ circle: CBE transition', 'charles', ['charles', 'grace', 'ruth', 'margaret', 'joseph', 'francis'], [
     ['charles', 'Welcome all. A small circle of heads to share what is working as we move through the CBE transition. No question is too small.', 120],
     ['margaret', 'Asante Charles. First question from Hekima: how are you all handling Grade 6 to Grade 7 transition letters for parents?', 110],
     ['grace', 'We send one letter per learner with their portfolio highlights and the Junior School they are placed in. Happy to share the template.', 108],
@@ -368,9 +378,18 @@ async function seedCrossSchool(
     ['grace', 'Here is the outline: learner strengths, portfolio highlights, placement, and a contact for questions. I will post the full template in the feed this week.', 4],
   ], { charles: 98, joseph: 9, margaret: 9 });
 
-  // An incoming message request for Grace from Kisima (not connected to Mwangaza).
-  const req = await thread('direct', null, 'request', 'francis', ['francis', 'grace'], [
-    ['francis', 'Good afternoon Grace. Could two of our Form 3 science teachers observe a Grade 9 practical lesson at Mwangaza next month? We want to learn before our Senior School transition.', 2],
-  ], { grace: 24 });
-  await note(S.mwangaza, 'francis', 'message_request', 'Francis Mugambi Kiogora from Kisima Secondary School sent you a message request', 2, { thread: req, user: U.grace });
+  // Francis (Kisima) has asked to connect with Grace.
+  await link('francis', 'grace', 'pending', 'Could two of our Form 3 science teachers watch a Grade 9 practical at Mwangaza next month?', 2);
+  await note(S.mwangaza, 'francis', 'person_request', 'Francis Mugambi Kiogora from Kisima Secondary School wants to connect with you', 2, { user: U.grace });
+
+  // ── The sports day is a joint event: some schools are in, one is waiting for an answer.
+  await tx.query(`update network_posts set joint = true, joint_name = 'Nairobi & Kiambu Schools Sports Day', school_limit = 6 where id = $1`, [postId.sports]);
+  const joining: [string, string, string, number | null, string | null][] = [
+    [S.mwangaza, U.grace, 'accepted', 24, 'Two athletics teams and one relay team.'],
+    [S.elimu, U.ruth, 'accepted', 16, null],
+    [S.kisima, U.francis, 'applied', 30, 'We can also bring two trained judges.'],
+    [S.kilele, U.jacob, 'interested', null, null],
+  ];
+  for (const [inst, by, status, learners, words] of joining)
+    await tx.query(`insert into network_event_schools (post_id, institution_id, status, learners, note, asked_by, answered_by) values ($1,$2,$3,$4,$5,$6,$7)`, [postId.sports, inst, status, learners, words, by, status === 'accepted' ? U.joseph : null]);
 }

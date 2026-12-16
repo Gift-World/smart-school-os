@@ -1,17 +1,24 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { Printer, PaperPlaneTilt, Student, ShareNetwork, GearSix, Confetti, IdentificationCard, FileText, ChatCircleText, CalendarPlus, Envelope, Kanban, ListBullets } from '@phosphor-icons/react';
-import { CheckCircle2, Phone, Plus, Search, Clock, Users, ChevronRight, Lock, ArrowRight, Sparkles } from '../components/icons';
+import { Armchair, ArrowsLeftRight, ArrowUUpLeft, Printer, PaperPlaneTilt, Student, ShareNetwork, GearSix, IdentificationCard, FileText, ChatCircleText, CalendarPlus, Envelope, Kanban, ListBullets, Wallet } from '@phosphor-icons/react';
+import { CheckCircle2, Plus, Search, Clock, Users, ChevronRight, ArrowRight } from '../components/icons';
 import { useApi } from '../lib/hooks';
-import { api, ApiError, fieldError } from '../lib/api';
-import { useTerms, termsFor } from '../lib/terms';
-import { fmtDate, fmtLongDate, fmtMoney, timeAgo } from '../lib/format';
-import { Alert, Avatar, Badge, Button, Card, CopyField, EmptyState, ErrorState, Field, Input, Logo, Modal, PageHeader, Select, Skeleton, Spinner, Stat, Toggle, useToast, type Tone } from '../components/ui';
+import { api, fieldError } from '../lib/api';
+import { useTerms } from '../lib/terms';
+import { fmtDate, fmtMoney, schoolToday, timeAgo } from '../lib/format';
+import { Alert, Avatar, Badge, Button, Card, CopyField, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Select, Skeleton, Spinner, Stat, Toggle, useToast, type Tone } from '../components/ui';
+import { Deposits, Photos, ReplyBy, TransferSummary, type FasterDetail } from '../components/admissions/DrawerExtras';
+import { NextStrip, type Desk } from '../components/admissions/NextStrip';
+import { PlacesModal } from '../components/admissions/PlacesModal';
+import { ReturningModal } from '../components/admissions/ReturningModal';
+import { SharePanel } from '../components/admissions/SharePanel';
+import { TransferInModal } from '../components/admissions/TransferIn';
+import { useOverPlaces } from '../components/admissions/over';
 
 /**
  * Admissions.
- *   ApplyPage (/apply/:slug): a warm, school-branded public application form, phone first.
+ *   The public form and the progress page for families live in components/admissions.
  *   AdmissionsPage (/app/admissions): the staff pipeline (board on desktop, list on phones),
  *   applicant drawer with interview, offer letter, guardian messages, notes and one-click enrolment.
  */
@@ -45,15 +52,17 @@ const RELATIONSHIPS = [['mother', 'Mother'], ['father', 'Father'], ['guardian', 
 
 interface Row {
   id: string; reference: string; intakeYear: number; levelId: string | null; levelName: string; programme: string | null; firstName: string; lastName: string; gender: string | null;
-  guardianName: string; guardianPhone: string; status: Status; source: 'online' | 'walk_in'; createdAt: string; statusChangedAt: string; interviewAt: string | null;
+  guardianName: string; guardianPhone: string; status: Status; source: 'online' | 'walk_in' | 'transfer'; createdAt: string; statusChangedAt: string; interviewAt: string | null;
   interviewLocation: string | null; studentId: string | null; previousSchool: string | null; daysInStage: number; noteCount: number;
+  replyBy?: string | null; offerExpired?: boolean; depositPaid?: number | boolean; photoCount?: number;
 }
 interface Stats {
   intakeYear: number; years: number[]; open: boolean; total: number; byStatus: Record<Status, number>; byLevel: { level: string; total: number; byStatus: Partial<Record<Status, number>> }[];
   conversionRate: number | null; offerAcceptanceRate: number | null; avgDaysToDecision: number | null; medianDaysToDecision: number | null; interviewsThisWeek: number; newThisWeek: number; waitingOverAWeek: number;
 }
 interface SettingsData {
-  settings: { isOpen: boolean; intakeYear: number; levelIds: string[]; programmes: string[]; requiredDocuments: string[]; feeNote: string | null; closesOn: string | null; intro: string | null };
+  settings: { isOpen: boolean; intakeYear: number; levelIds: string[]; programmes: string[]; requiredDocuments: string[]; feeNote: string | null; closesOn: string | null; intro: string | null; depositAmount?: number | null; depositNote?: string | null };
+  faster?: boolean; canDeposit?: boolean;
   levels: { id: string; name: string }[]; programmeSuggestions: string[]; publicUrl: string; applyPath: string;
 }
 
@@ -61,308 +70,24 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday:
 const fullName = (r: { firstName: string; lastName: string }) => `${r.firstName} ${r.lastName}`;
 const what = (r: { levelName: string; programme: string | null }) => (r.programme ? `${r.programme} · ${r.levelName}` : r.levelName);
 
-// ════════════════ Public application page
-interface PublicInfo {
-  open: boolean;
-  school: { name: string; slug: string; type: string; motto: string | null; logoUrl: string | null; primaryColor: string; phone: string | null; email: string | null; region: string | null };
-  intakeYear: number | null; levels?: { id: string; name: string }[]; programmes?: string[]; requiredDocuments?: string[]; feeNote?: string | null; closesOn?: string | null; intro?: string | null; closedOn?: string | null;
-}
-const emptyForm = () => ({
-  levelId: '', programme: '', firstName: '', lastName: '', otherNames: '', gender: '' as '' | 'female' | 'male', dateOfBirth: '', previousSchool: '', previousLevel: '',
-  guardian: { fullName: '', phone: '', email: '', relationship: 'mother' },
-  documents: [] as { name: string; url: string }[],
-  note: '',
-  consents: { core_records: false, sms_notifications: true, parent_portal: true, photos: false },
-  website: '',
-});
-
-function Section({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
-  return (
-    <section className="card p-5 sm:p-6">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white" style={{ background: 'var(--school)' }}>{n}</span>
-        <div>
-          <h2 className="title-2 font-semibold">{title}</h2>
-          {hint && <p className="caption-5 mt-0.5 text-ink-soft">{hint}</p>}
-        </div>
-      </div>
-      <div className="space-y-4">{children}</div>
-    </section>
-  );
-}
-
-export function ApplyPage() {
-  const { slug = '' } = useParams();
-  const { data, error, loading } = useApi<PublicInfo>(`/public/admissions/${encodeURIComponent(slug)}`);
-  const [form, setForm] = useState(emptyForm);
-  const [err, setErr] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ reference: string; learner: string; level: string; programme: string | null; intakeYear: number; confirmationSent: boolean } | null>(null);
-  const t = termsFor(data?.school.type);
-
-  useEffect(() => {
-    if (data?.school) document.title = `Apply to ${data.school.name} · Owlbrain`;
-  }, [data?.school]);
-  useEffect(() => {
-    // One link field per required document, ready to fill.
-    if (data?.requiredDocuments && form.documents.length === 0) setForm((f) => ({ ...f, documents: data.requiredDocuments!.map((name) => ({ name, url: '' })) }));
-    if (data?.levels?.length === 1 && !form.levelId) setForm((f) => ({ ...f, levelId: data.levels![0].id }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
-
-  const set = (patch: Partial<ReturnType<typeof emptyForm>>) => setForm((f) => ({ ...f, ...patch }));
-  const setG = (patch: Partial<ReturnType<typeof emptyForm>['guardian']>) => setForm((f) => ({ ...f, guardian: { ...f.guardian, ...patch } }));
-  const fe = (n: string) => fieldError(err, n);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const missing: Record<string, string[]> = {};
-    if (!form.levelId) missing.levelId = [`Choose a ${t.level}`];
-    if (data?.programmes?.length && !form.programme) missing.programme = ['Choose a programme'];
-    if (form.firstName.trim().length < 2) missing.firstName = ['Enter the first name'];
-    if (form.lastName.trim().length < 2) missing.lastName = ['Enter the last name'];
-    if (!form.gender) missing.gender = ['Choose one'];
-    if (form.guardian.fullName.trim().length < 3) missing['guardian.fullName'] = ['Enter your full name'];
-    if (form.guardian.phone.replace(/\D/g, '').length < 9) missing['guardian.phone'] = ['Enter a mobile number'];
-    if (!form.consents.core_records) missing.consents = ['Please agree so the school can keep this application'];
-    if (Object.keys(missing).length) {
-      setErr(new ApiError(422, 'A few details are missing. They are highlighted below.', missing));
-      document.getElementById(Object.keys(missing)[0])?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-    setBusy(true);
-    setErr(null);
-    try {
-      const payload = {
-        ...form,
-        gender: form.gender,
-        programme: form.programme || undefined,
-        documents: form.documents.filter((d) => d.url.trim()).map((d) => ({ name: d.name.trim() || 'Document', url: d.url.trim() })),
-      };
-      setDone(await api.post(`/public/admissions/${encodeURIComponent(slug)}/apply`, payload));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (e2) {
-      setErr(e2);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const color = data?.school.primaryColor ?? '#2563eb';
-  const shell = (children: ReactNode) => (
-    <div className="min-h-screen bg-surface-sunken" style={{ ['--school' as any]: color }}>
-      <header className="text-white" style={{ background: color }}>
-        <div className="mx-auto max-w-2xl px-4 pb-16 pt-6 sm:px-6">
-          <div className="flex items-center gap-3">
-            {data?.school.logoUrl ? <img src={data.school.logoUrl} alt="" className="h-10 w-10 rounded-xl bg-white object-contain p-1" /> : <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white/15"><Student weight="fill" className="h-6 w-6" /></span>}
-            <div className="min-w-0">
-              <p className="truncate text-base font-semibold">{data?.school.name ?? 'Admissions'}</p>
-              {data?.school.motto && <p className="truncate text-xs text-white/80">{data.school.motto}</p>}
-            </div>
-          </div>
-          {data?.open && !done && (
-            <div className="mt-8 animate-rise">
-              <p className="eyebrow text-white/80">Admissions {data.intakeYear}</p>
-              <h1 className="heading-4 mt-2 text-white">Apply for a place</h1>
-              <p className="body-5 mt-2 max-w-lg text-white/85">{data.intro ?? `Tell us about your ${t.learner}. It takes about five minutes, and you will get a reference number straight away.`}</p>
-              <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
-                {data.closesOn && <span className="rounded-full bg-white/15 px-3 py-1">Closes {fmtLongDate(data.closesOn)}</span>}
-                <span className="rounded-full bg-white/15 px-3 py-1">{data.levels?.map((l) => l.name).join(' · ')}</span>
-              </div>
-            </div>
-          )}
-        </div>
-      </header>
-      <main id="main" className="mx-auto -mt-10 max-w-2xl px-4 pb-16 sm:px-6">{children}</main>
-      <footer className="flex items-center justify-center gap-2 pb-10 text-xs text-ink-faint">Admissions by <Logo className="scale-75" /></footer>
-    </div>
-  );
-
-  if (loading && !data) return shell(<div className="card space-y-3 p-6"><Skeleton className="h-8 w-2/3" /><Skeleton className="h-10" /><Skeleton className="h-10" /><Skeleton className="h-10" /></div>);
-  if (error) return shell(<div className="card p-6"><EmptyState icon={<Lock />} title="We couldn’t open this page" description={error.message} /></div>);
-  if (!data) return null;
-
-  if (!data.open)
-    return shell(
-      <div className="card p-6 text-center sm:p-10">
-        <div className="mx-auto mb-4 inline-flex rounded-2xl bg-sky-soft p-3 text-brand"><Clock className="h-7 w-7" /></div>
-        <h1 className="heading-5">Online applications are closed</h1>
-        <p className="body-6 mx-auto mt-2 max-w-md text-ink-soft">
-          {data.closedOn ? `Applications closed on ${fmtLongDate(data.closedOn)}.` : `${data.school.name} is not taking applications online right now.`} You can still contact the school office.
-        </p>
-        <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
-          {data.school.phone && <a href={`tel:${data.school.phone}`} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white"><Phone className="h-4 w-4" /> Call {data.school.phone}</a>}
-          {data.school.email && <a href={`mailto:${data.school.email}`} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-surface-line bg-white px-4 text-sm font-semibold"><Envelope className="h-4 w-4" /> Email the school</a>}
-        </div>
-      </div>,
-    );
-
-  if (done)
-    return shell(
-      <div className="card animate-rise overflow-hidden">
-        <div className="p-6 text-center sm:p-10">
-          <div className="mx-auto mb-4 inline-flex rounded-full bg-growth-soft p-4 text-growth"><Confetti weight="duotone" className="h-9 w-9" /></div>
-          <h1 className="heading-5">Application received</h1>
-          <p className="body-5 mx-auto mt-2 max-w-md text-ink-soft">Thank you. {data.school.name} has {done.learner}’s application for {done.programme ? `${done.programme} (${done.level})` : done.level}, {done.intakeYear}.</p>
-          <div className="mx-auto mt-6 max-w-xs rounded-2xl border border-dashed border-surface-line bg-surface-sunken p-4">
-            <p className="caption-3 text-ink-soft">Your reference number</p>
-            <p className="mt-1 font-mono text-2xl font-bold tracking-wide text-ink">{done.reference}</p>
-            <button className="mt-2 text-xs font-semibold text-brand hover:underline" onClick={() => navigator.clipboard?.writeText(done.reference)}>Copy</button>
-          </div>
-        </div>
-        <div className="border-t border-surface-line bg-surface-sunken/60 p-6 sm:px-10">
-          <p className="title-3 font-semibold">What happens next</p>
-          <ol className="mt-3 space-y-3">
-            {[
-              done.confirmationSent ? 'We have sent a confirmation by SMS' + (form.guardian.email ? ' and email.' : '.') : 'Keep your reference number: you chose not to get SMS updates.',
-              'The admissions team reviews every application, usually within a week.',
-              `If shortlisted, you will be invited for a short interview or visit${data.requiredDocuments?.length ? `. Bring: ${data.requiredDocuments.join(', ')}` : ''}.`,
-            ].map((s, i) => (
-              <li key={i} className="flex gap-3"><span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold ring-1 ring-surface-line">{i + 1}</span><span className="body-6 text-ink-soft">{s}</span></li>
-            ))}
-          </ol>
-          <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-            <Button variant="secondary" onClick={() => { setDone(null); setForm({ ...emptyForm(), guardian: form.guardian, consents: form.consents, documents: (data.requiredDocuments ?? []).map((name) => ({ name, url: '' })) }); window.scrollTo({ top: 0 }); }}>
-              <Plus className="h-4 w-4" /> Apply for another child
-            </Button>
-            {data.school.phone && <a href={`tel:${data.school.phone}`} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-ink-soft hover:text-ink"><Phone className="h-4 w-4" /> {data.school.phone}</a>}
-          </div>
-        </div>
-      </div>,
-    );
-
-  const e = err as Error | null;
-  return shell(
-    <form onSubmit={submit} className="space-y-4" noValidate>
-      {e && <div className="animate-rise"><Alert tone="bad">{e.message}</Alert></div>}
-
-      <Section n={1} title={`The ${t.learner}`} hint="As written on the birth certificate.">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="First name" error={fe('firstName')}><Input id="firstName" value={form.firstName} onChange={(x) => set({ firstName: x.target.value })} autoComplete="off" error={fe('firstName')} /></Field>
-          <Field label="Surname" error={fe('lastName')}><Input id="lastName" value={form.lastName} onChange={(x) => set({ lastName: x.target.value })} autoComplete="off" error={fe('lastName')} /></Field>
-          <Field label="Other names (optional)"><Input value={form.otherNames} onChange={(x) => set({ otherNames: x.target.value })} /></Field>
-          <Field label="Date of birth (optional)" error={fe('dateOfBirth')}><Input type="date" value={form.dateOfBirth} onChange={(x) => set({ dateOfBirth: x.target.value })} /></Field>
-        </div>
-        <div id="gender">
-          <span className="label">Gender</span>
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Gender">
-            {(['female', 'male'] as const).map((g) => (
-              <button key={g} type="button" role="radio" aria-checked={form.gender === g} onClick={() => set({ gender: g })}
-                className={clsx('h-11 rounded-xl border text-sm font-semibold transition duration-300 ease-out', form.gender === g ? 'border-transparent text-white shadow-sm' : 'border-surface-line bg-white text-ink hover:border-ink/20')}
-                style={form.gender === g ? { background: color } : undefined}>
-                {g === 'female' ? 'Girl' : 'Boy'}
-              </button>
-            ))}
-          </div>
-          {fe('gender') && <p className="caption-4 mt-1 text-bad">{fe('gender')}</p>}
-        </div>
-        {!!data.programmes?.length && (
-          <Field label="Programme" error={fe('programme')}>
-            <Select id="programme" value={form.programme} onChange={(x) => set({ programme: x.target.value })} error={fe('programme')}>
-              <option value="">Choose a programme…</option>
-              {data.programmes.map((p) => <option key={p}>{p}</option>)}
-            </Select>
-          </Field>
-        )}
-        <div id="levelId">
-          <span className="label">{t.Level} applying for, {data.intakeYear}</span>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {data.levels!.map((l) => (
-              <button key={l.id} type="button" onClick={() => set({ levelId: l.id })} aria-pressed={form.levelId === l.id}
-                className={clsx('min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition duration-300 ease-out', form.levelId === l.id ? 'border-transparent text-white shadow-sm' : 'border-surface-line bg-white hover:border-ink/20')}
-                style={form.levelId === l.id ? { background: color } : undefined}>
-                {l.name}
-              </button>
-            ))}
-          </div>
-          {fe('levelId') && <p className="caption-4 mt-1 text-bad">{fe('levelId')}</p>}
-        </div>
-      </Section>
-
-      <Section n={2} title="Current or previous school" hint="Leave blank if this is their first school.">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="School name"><Input value={form.previousSchool} onChange={(x) => set({ previousSchool: x.target.value })} /></Field>
-          <Field label={`${t.Level} completed`}><Input value={form.previousLevel} onChange={(x) => set({ previousLevel: x.target.value })} placeholder={data.school.type === 'university' || data.school.type === 'tvet' ? 'e.g. Form 4 (KCSE)' : 'e.g. Grade 6'} /></Field>
-        </div>
-      </Section>
-
-      <Section n={3} title={`You, the ${t.guardian === 'sponsor' ? 'sponsor or parent' : 'parent or guardian'}`} hint="We use this to send you updates about the application.">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Your full name" error={fe('guardian.fullName')}><Input id="guardian.fullName" value={form.guardian.fullName} onChange={(x) => setG({ fullName: x.target.value })} autoComplete="name" error={fe('guardian.fullName')} /></Field>
-          <Field label="Relationship">
-            <Select value={form.guardian.relationship} onChange={(x) => setG({ relationship: x.target.value })}>
-              {RELATIONSHIPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </Select>
-          </Field>
-          <Field label="Mobile number" error={fe('guardian.phone')} hint="We send updates by SMS.">
-            <Input id="guardian.phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0712 345 678" value={form.guardian.phone} onChange={(x) => setG({ phone: x.target.value })} error={fe('guardian.phone')} />
-          </Field>
-          <Field label="Email (optional)" error={fe('guardian.email')}>
-            <Input type="email" inputMode="email" autoComplete="email" value={form.guardian.email} onChange={(x) => setG({ email: x.target.value })} error={fe('guardian.email')} />
-          </Field>
-        </div>
-      </Section>
-
-      <Section n={4} title="Documents" hint="Optional now: paste a link (Google Drive, OneDrive, Dropbox) or bring the originals to the interview.">
-        {form.documents.map((d, i) => (
-          <div key={i} className="grid gap-2 sm:grid-cols-[minmax(0,180px)_1fr]">
-            <Input aria-label="Document name" value={d.name} onChange={(x) => set({ documents: form.documents.map((o, j) => (j === i ? { ...o, name: x.target.value } : o)) })} />
-            <Input aria-label={`Link to ${d.name || 'document'}`} type="url" inputMode="url" placeholder="https://" value={d.url} onChange={(x) => set({ documents: form.documents.map((o, j) => (j === i ? { ...o, url: x.target.value } : o)) })} error={fe(`documents.${i}.url`)} />
-          </div>
-        ))}
-        {fe('documents') && <p className="caption-4 text-bad">{fe('documents')}</p>}
-        {form.documents.length < 10 && (
-          <button type="button" className="inline-flex items-center gap-1.5 text-sm font-semibold hover:underline" style={{ color }} onClick={() => set({ documents: [...form.documents, { name: '', url: '' }] })}>
-            <Plus className="h-4 w-4" /> Add another link
-          </button>
-        )}
-        {data.feeNote && <Alert tone="brand">{data.feeNote}</Alert>}
-        <Field label="Anything else we should know? (optional)">
-          <textarea className="input min-h-[88px]" value={form.note} maxLength={1000} onChange={(x) => set({ note: x.target.value })} placeholder="e.g. a sibling at the school, special needs, transport" />
-        </Field>
-      </Section>
-
-      <Section n={5} title="Your consent" hint="Kenya Data Protection Act 2019: you choose what the school may do with this information.">
-        <div id="consents" className="space-y-4">
-          <Toggle checked={form.consents.core_records} onChange={(v) => set({ consents: { ...form.consents, core_records: v } })} label="Keep this application on record (required)" description={`${data.school.name} stores these details to process the application and, if admitted, the ${t.learner}’s school records.`} />
-          <Toggle checked={form.consents.sms_notifications} onChange={(v) => set({ consents: { ...form.consents, sms_notifications: v } })} label="Send me updates by SMS and email" description="Interview invitations, offers and reminders. You can stop them at any time." />
-          <Toggle checked={form.consents.parent_portal} onChange={(v) => set({ consents: { ...form.consents, parent_portal: v } })} label="Invite me to the parent portal if admitted" description="See attendance, fees and reports on your phone." />
-          <Toggle checked={form.consents.photos} onChange={(v) => set({ consents: { ...form.consents, photos: v } })} label="Photos in school publications" description="Newsletters and noticeboards only. Never sold or shared with advertisers." />
-          {fe('consents') && <p className="caption-4 text-bad">{fe('consents')}</p>}
-        </div>
-      </Section>
-
-      {/* Honeypot: hidden from people and screen readers. */}
-      <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
-        <label>Website<input tabIndex={-1} autoComplete="off" value={form.website} onChange={(x) => set({ website: x.target.value })} /></label>
-      </div>
-
-      <div className="sticky bottom-0 -mx-4 border-t border-surface-line bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:rounded-2xl sm:border-0 sm:bg-transparent sm:p-0">
-        <button type="submit" disabled={busy} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-base font-semibold text-white shadow-sm transition duration-300 ease-out hover:-translate-y-px hover:shadow-lift disabled:opacity-60" style={{ background: color }}>
-          {busy ? 'Sending…' : <>Submit application <ArrowRight className="h-4 w-4" /></>}
-        </button>
-        <p className="caption-5 mt-2 text-center text-ink-faint">No payment is taken online.</p>
-      </div>
-    </form>,
-  );
-}
-
 // ════════════════ Staff: pipeline
 export function AdmissionsPage() {
   const t = useTerms();
-  const toast = useToast();
   const stats = useApi<Stats>('/admissions/stats');
   const settings = useApi<SettingsData>('/admissions/settings');
   const [filters, setFilters] = useState<{ q: string; levelId: string; status: '' | Status }>({ q: '', levelId: '', status: '' });
   const qs = new URLSearchParams(Object.entries({ ...filters, intakeYear: String(stats.data?.intakeYear ?? '') }).filter(([, v]) => v)).toString();
   const list = useApi<Row[]>(stats.data ? `/admissions/applications${qs ? `?${qs}` : ''}` : null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [modal, setModal] = useState<null | 'settings' | 'new'>(null);
+  const desk = useApi<Desk>('/admissions/desk', { live: true });
+  const faster = !!settings.data?.faster;
+  const [modal, setModal] = useState<null | 'settings' | 'new' | 'share' | 'places' | 'returning' | 'transfer'>(null);
   const [view, setView] = useState<'board' | 'list'>('board');
 
   const reloadAll = () => {
     stats.reload();
     list.reload();
+    desk.reload();
   };
 
   if (stats.error) return <ErrorState error={stats.error} onRetry={stats.reload} />;
@@ -380,16 +105,25 @@ export function AdmissionsPage() {
         description={s.open ? 'Applications are open. Share your link with families.' : 'Online applications are closed. Open them in Settings.'}
         actions={
           <>
-            {shareUrl && (
-              <Button variant="secondary" onClick={async () => { await navigator.clipboard?.writeText(shareUrl); toast('Application link copied'); }}>
-                <ShareNetwork className="h-4 w-4" /> Copy apply link
-              </Button>
-            )}
+            {shareUrl && <Button variant="secondary" onClick={() => setModal('share')}><ShareNetwork className="h-4 w-4" /> Share</Button>}
             <Button variant="secondary" onClick={() => setModal('settings')}><GearSix className="h-4 w-4" /> Settings</Button>
             <Button onClick={() => setModal('new')}><Plus className="h-4 w-4" /> Walk-in</Button>
           </>
         }
       />
+
+      {desk.data && <NextStrip desk={desk.data} waiting={s.waitingOverAWeek} onOpen={setOpenId} onReview={() => setFilters({ ...filters, status: 'submitted' })} onChanged={reloadAll} />}
+
+      {faster && (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {([['places', <Armchair key="i" />, 'Places', `How many each ${t.level} can take`], ['returning', <ArrowUUpLeft key="i" />, 'Who is returning', 'Ask families about next year'], ['transfer', <ArrowsLeftRight key="i" />, 'Transfer code', `Receive a ${t.learner} from another school`]] as const).map(([k, icon, title, sub]) => (
+            <button key={k} onClick={() => setModal(k)} className="card flex min-h-14 items-center gap-3 p-3 text-left transition duration-300 ease-out hover:-translate-y-0.5 hover:shadow-pop">
+              <span className="rounded-xl bg-brand-soft p-2 text-brand [&>svg]:h-5 [&>svg]:w-5">{icon}</span>
+              <span className="min-w-0"><span className="body-5 block font-semibold">{title}</span><span className="caption-5 block text-ink-soft">{sub}</span></span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Applications" value={s.total} sub={s.newThisWeek ? `${s.newThisWeek} new this week` : 'None new this week'} icon={<FileText />} />
@@ -399,14 +133,6 @@ export function AdmissionsPage() {
         {/* Fifth figure only where a row of five fits; phones keep a tidy 2×2. */}
         <div className="hidden lg:block [&>div]:h-full"><Stat label="Days to decision" value={s.avgDaysToDecision ?? '—'} sub={s.medianDaysToDecision != null ? `Median ${s.medianDaysToDecision}` : 'Average'} tone={s.avgDaysToDecision != null && s.avgDaysToDecision > 14 ? 'warn' : undefined} icon={<Clock />} /></div>
       </div>
-
-      {s.waitingOverAWeek > 0 && (
-        <button className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left transition duration-300 ease-out hover:shadow-pop" onClick={() => setFilters({ ...filters, status: 'submitted' })}>
-          <Sparkles className="h-5 w-5 shrink-0 text-amber-600" />
-          <span className="body-5 flex-1 text-amber-900"><strong>{s.waitingOverAWeek} {s.waitingOverAWeek === 1 ? 'family has' : 'families have'} waited over a week</strong> without hearing back. A quick “we’re reviewing” keeps them with you.</span>
-          <ChevronRight className="h-4 w-4 text-amber-700" />
-        </button>
-      )}
 
       <ByLevelCard stats={s} levelLabel={t.Level} />
 
@@ -445,7 +171,7 @@ export function AdmissionsPage() {
       ) : rows.length === 0 ? (
         <div className="card">
           <EmptyState icon={<Users />} title={s.total ? 'No applicants match' : 'No applications yet'} description={s.total ? 'Try another search or status.' : 'Share your application link with families, or record a walk-in.'}
-            action={shareUrl ? <Button variant="secondary" onClick={async () => { await navigator.clipboard?.writeText(shareUrl); toast('Application link copied'); }}>Copy apply link</Button> : undefined} />
+            action={shareUrl ? <Button variant="secondary" onClick={() => setModal('share')}>Share the link</Button> : undefined} />
         </div>
       ) : (
         <>
@@ -459,7 +185,11 @@ export function AdmissionsPage() {
       )}
 
       {openId && <ApplicantDrawer id={openId} onClose={() => setOpenId(null)} onChanged={reloadAll} />}
-      {settings.data && <SettingsModal open={modal === 'settings'} data={settings.data} onClose={() => setModal(null)} onSaved={() => { settings.reload(); stats.reload(); }} />}
+      {settings.data && <SettingsModal open={modal === 'settings'} data={settings.data} onClose={() => setModal(null)} onSaved={() => { settings.reload(); reloadAll(); }} />}
+      {modal === 'share' && shareUrl && settings.data && <SharePanel url={shareUrl} slug={settings.data.applyPath.split('/').filter(Boolean).pop()!} year={settings.data.settings.intakeYear} open={s.open} onClose={() => setModal(null)} />}
+      {modal === 'places' && <PlacesModal onClose={() => setModal(null)} onSaved={reloadAll} />}
+      {modal === 'returning' && <ReturningModal onClose={() => setModal(null)} />}
+      {modal === 'transfer' && settings.data && <TransferInModal levels={settings.data.levels} onClose={() => setModal(null)} onDone={(id) => { reloadAll(); setOpenId(id); }} />}
       {settings.data && <WalkInModal open={modal === 'new'} levels={settings.data.levels} onClose={() => setModal(null)} onSaved={(id) => { reloadAll(); setOpenId(id); }} />}
     </div>
   );
@@ -520,6 +250,9 @@ function AppCard({ r, onOpen }: { r: Row; onOpen: (id: string) => void }) {
       {soon && (
         <p className="caption-4 mt-2 flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-amber-800"><CalendarPlus className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{when(r.interviewAt!)}</span></p>
       )}
+      {r.offerExpired ? <p className="caption-4 mt-2 rounded-lg bg-amber-50 px-2 py-1 text-amber-800">No reply in time</p>
+        : r.depositPaid ? <p className="caption-4 mt-2 rounded-lg bg-growth-soft px-2 py-1 text-navy">Deposit paid</p>
+        : r.status === 'offered' && r.replyBy ? <p className="caption-5 mt-2 text-ink-soft">Reply by {fmtDate(r.replyBy)}</p> : null}
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="caption-5 font-mono text-ink-faint">{r.reference}</span>
         <span className={clsx('caption-5', stale ? 'font-semibold text-warn' : 'text-ink-faint')}>{r.daysInStage === 0 ? 'Today' : `${r.daysInStage}d`}</span>
@@ -564,7 +297,7 @@ function ApplicantList({ rows, onOpen }: { rows: Row[]; onOpen: (id: string) => 
                   {what(r)}{r.status === 'interview_scheduled' && r.interviewAt ? ` · ${when(r.interviewAt)}` : ` · ${timeAgo(r.createdAt)}`}
                 </span>
               </span>
-              <Badge tone={STATUS[r.status].tone} className="shrink-0">{STATUS[r.status].label}</Badge>
+              <Badge tone={r.offerExpired ? 'warn' : STATUS[r.status].tone} className="shrink-0">{r.offerExpired ? 'No reply' : STATUS[r.status].label}</Badge>
               <ChevronRight className="hidden h-4 w-4 shrink-0 text-ink-faint sm:block" />
             </button>
           </li>
@@ -575,7 +308,7 @@ function ApplicantList({ rows, onOpen }: { rows: Row[]; onOpen: (id: string) => 
 }
 
 // ════════════════ Applicant drawer
-interface Detail {
+interface Detail extends Partial<FasterDetail> {
   id: string; reference: string; intakeYear: number; levelId: string | null; levelName: string; programme: string | null; firstName: string; lastName: string; otherNames: string | null;
   gender: string | null; dateOfBirth: string | null; previousSchool: string | null; previousLevel: string | null;
   guardian: { fullName: string; phone: string; email: string | null; relationship: string };
@@ -597,6 +330,7 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const over = useOverPlaces();
 
   const refresh = () => {
     reload();
@@ -606,9 +340,11 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
     if (status === 'offered' && !d?.offerText) return setPanel('offer');
     setBusy(status);
     try {
-      const r = await api.post<{ notified: { sms: boolean; email: boolean; skipped?: string } | null }>(`/admissions/applications/${id}/status`, { status, notify });
-      toast(`${STATUS[status].label}${r.notified?.sms ? ' · guardian told by SMS' : r.notified?.skipped ? ' · no message (no consent)' : ''}`);
-      refresh();
+      await over.attempt(async (overPlaces) => {
+        const r = await api.post<{ notified: { sms: boolean; email: boolean; skipped?: string } | null }>(`/admissions/applications/${id}/status`, { status, notify, overPlaces });
+        toast(`${STATUS[status].label}${r.notified?.sms ? ' · guardian told by SMS' : r.notified?.skipped ? ' · no message (no consent)' : ''}`);
+        refresh();
+      });
     } catch (e) {
       toast((e as Error).message, 'bad');
     } finally {
@@ -646,9 +382,11 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
                 <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>
                 <span className="caption-4 font-mono text-ink-soft">{d.reference}</span>
                 {d.source === 'walk_in' && <Badge>Walk-in</Badge>}
+                {d.source === 'transfer' && <Badge tone="brand">From another school</Badge>}
               </div>
               <p className="body-5 mt-1 font-semibold">{d.programme ? `${d.programme} · ` : ''}{d.levelName}, {d.intakeYear}</p>
               <p className="caption-5 text-ink-soft">Applied {fmtDate(d.createdAt, { day: 'numeric', month: 'short', year: 'numeric' })} · {STATUS[d.status].label.toLowerCase()} since {fmtDate(d.statusChangedAt)}</p>
+              {d.place && !d.student && <p className={clsx('caption-4 mt-1', d.place.left > 0 ? 'text-ink-soft' : 'text-warn')}>{d.levelName}: {d.place.left > 0 ? `${d.place.left} of ${d.place.places} places left` : `full, ${d.place.taken} of ${d.place.places} taken`}</p>}
             </div>
           </div>
 
@@ -673,6 +411,9 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
               </label>
             </div>
           )}
+
+          {over.notice}
+          {d.faster && d.status === 'offered' && <ReplyBy key={d.replyBy ?? ''} appId={id} replyBy={d.replyBy ?? null} expired={!!d.offerExpired} onChanged={refresh} />}
 
           {d.interview && (
             <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -712,8 +453,9 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
             {d.documents.length ? (
               <ul className="space-y-1">{d.documents.map((doc, i) => <li key={i}><a href={doc.url} target="_blank" rel="noopener noreferrer nofollow" className="body-6 font-medium text-brand hover:underline">{doc.name}</a></li>)}</ul>
             ) : (
-              <p className="body-6 text-ink-soft">No links shared{d.requiredDocuments.length ? `. Ask for: ${d.requiredDocuments.join(', ')}.` : '.'}</p>
+              !d.photos?.length && <p className="body-6 text-ink-soft">Nothing added yet{d.requiredDocuments.length ? `. Ask for: ${d.requiredDocuments.join(', ')}.` : '.'}</p>
             )}
+            {d.faster && <Photos appId={id} photos={d.photos ?? []} onChanged={refresh} />}
             <div className="mt-3 flex flex-wrap gap-1.5">
               {[['core_records', 'Records'], ['sms_notifications', 'SMS updates'], ['parent_portal', 'Parent portal'], ['photos', 'Photos']].map(([k, l]) => (
                 <Badge key={k} tone={d.consents[k] ? 'ok' : 'neutral'}>{d.consents[k] ? '✓' : '✕'} {l}</Badge>
@@ -721,6 +463,12 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
             </div>
             {d.note && <p className="body-6 mt-3 rounded-xl bg-surface-sunken p-3 text-ink-soft">“{d.note}”</p>}
           </InfoBlock>
+
+          {d.transfer && <InfoBlock icon={<ArrowsLeftRight />} title="From the last school"><TransferSummary t={d.transfer} /></InfoBlock>}
+
+          {d.faster && (d.deposits!.length > 0 || (['offered', 'accepted'].includes(d.status) && (d.depositAmount || d.canDeposit))) && (
+            <InfoBlock icon={<Wallet />} title="Deposit"><Deposits key={d.deposits!.length} appId={id} d={d as FasterDetail} status={d.status} onChanged={refresh} /></InfoBlock>
+          )}
 
           {d.offerText && (
             <InfoBlock icon={<Envelope />} title="Offer letter" action={<Button size="sm" variant="secondary" onClick={() => printLetter(d)}><Printer className="h-4 w-4" /> Print</Button>}>
@@ -843,20 +591,24 @@ function InterviewForm({ d, onDone, onCancel }: { d: Detail; onDone: () => void;
 function OfferForm({ d, onDone, onCancel }: { d: Detail; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   const [text, setText] = useState(d.offerText ?? '');
+  const [replyBy, setReplyBy] = useState(d.replyBy ?? '');
+  const over = useOverPlaces();
   const [notify, setNotify] = useState(d.canMessage);
   const [err, setErr] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!d.offerText) api.get<{ text: string }>(`/admissions/applications/${d.id}/offer-draft`).then((r) => setText(r.text)).catch(() => {});
+    if (!d.offerText) api.get<{ text: string; replyBy?: string | null }>(`/admissions/applications/${d.id}/offer-draft`).then((r) => { setText(r.text); setReplyBy((v) => v || (r.replyBy ?? '')); }).catch(() => {});
   }, [d.id, d.offerText]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
-      await api.post(`/admissions/applications/${d.id}/offer`, { offerText: text, notify });
-      toast(d.status === 'offered' ? 'Offer letter updated' : `Offer made to ${d.firstName}`);
-      onDone();
+      await over.attempt(async (overPlaces) => {
+        await api.post(`/admissions/applications/${d.id}/offer`, { offerText: text, notify, ...(d.faster ? { replyBy: replyBy || null, overPlaces } : {}) });
+        toast(d.status === 'offered' ? 'Offer letter updated' : `Offer made to ${d.firstName}`);
+        onDone();
+      });
     } catch (e2) {
       setErr(e2 as Error);
     } finally {
@@ -868,6 +620,8 @@ function OfferForm({ d, onDone, onCancel }: { d: Detail; onDone: () => void; onC
       <form onSubmit={submit} className="space-y-3" noValidate>
         {err && <Alert tone="bad">{err.message}</Alert>}
         {!text ? <Skeleton className="h-64" /> : <textarea aria-label="Offer letter" className="input min-h-[280px] font-[inherit] leading-relaxed" value={text} onChange={(e) => setText(e.target.value)} />}
+        {d.faster && d.status !== 'offered' && <Field label="Reply by (optional)" hint="After this date the place is free again."><Input type="date" className="min-h-11" min={schoolToday()} value={replyBy} onChange={(e) => setReplyBy(e.target.value)} /></Field>}
+        {over.notice}
         {d.canMessage && d.status !== 'offered' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--brand))]" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Send the good news by SMS{d.guardian.email ? ' and the letter by email' : ''}</label>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
@@ -888,14 +642,17 @@ function EnrolForm({ d, learner, onDone, onCancel }: { d: Detail; learner: strin
   const [notify, setNotify] = useState(d.canMessage);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ studentId: string; admissionNo: string; className: string; guardianReused: boolean; invoice: { invoiceNo: string; amount: number } | null; invoiceNote: string | null } | null>(null);
+  const [result, setResult] = useState<{ studentId: string; admissionNo: string; className: string; guardianReused: boolean; invoice: { invoiceNo: string; amount: number } | null; invoiceNote: string | null; deposits?: { amount: number; receiptNo: string }[] } | null>(null);
+  const over = useOverPlaces();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
-      setResult(await api.post(`/admissions/applications/${d.id}/enrol`, { classId, admissionNo, createInvoice: invoice, notify }));
-      toast(`${d.firstName} is enrolled`);
+      await over.attempt(async (overPlaces) => {
+        setResult(await api.post(`/admissions/applications/${d.id}/enrol`, { classId, admissionNo, createInvoice: invoice, notify, overPlaces }));
+        toast(`${d.firstName} is enrolled`);
+      });
     } catch (e2) {
       setErr(e2);
     } finally {
@@ -904,11 +661,12 @@ function EnrolForm({ d, learner, onDone, onCancel }: { d: Detail; learner: strin
   };
   if (result)
     return (
-      <Panel title={`${d.firstName} is enrolled 🎉`}>
+      <Panel title={`${d.firstName} is enrolled`}>
         <ul className="body-6 space-y-1.5">
           <li className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> {fullName(d)} joined {result.className}, admission number <strong>{result.admissionNo}</strong>.</li>
           <li className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> {result.guardianReused ? `${d.guardian.fullName} was already on file (a sibling), so we linked them.` : `${d.guardian.fullName} was added as the primary guardian, with their consent choices.`}</li>
           <li className="flex gap-2"><CheckCircle2 weight="fill" className={clsx('mt-0.5 h-4 w-4 shrink-0', result.invoice ? 'text-growth' : 'text-ink-faint')} /> {result.invoice ? `Invoice ${result.invoice.invoiceNo} for ${fmtMoney(result.invoice.amount)} issued.` : result.invoiceNote ?? 'No invoice created.'}</li>
+          {result.deposits?.map((p) => <li key={p.receiptNo} className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> The {fmtMoney(p.amount)} deposit is now on their fees, receipt {p.receiptNo}.</li>)}
         </ul>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onDone}>Close</Button>
@@ -931,6 +689,7 @@ function EnrolForm({ d, learner, onDone, onCancel }: { d: Detail; learner: strin
         <Toggle checked={invoice} onChange={setInvoice} disabled={!d.feeStructure} label="Issue this term’s invoice"
           description={d.feeStructure ? `${d.feeStructure.name}: ${fmtMoney(d.feeStructure.total)}` : 'No fee structure matches this class this term.'} />
         {d.canMessage && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--brand))]" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Send a welcome SMS with the admission number</label>}
+        {over.notice}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button><Button type="submit" loading={busy} disabled={!classId}>Enrol {d.firstName}</Button></div>
       </form>
     </Panel>
@@ -1058,6 +817,12 @@ function SettingsModal({ open, data, onClose, onSaved }: { open: boolean; data: 
         )}
         <Field label="Documents to bring (one per line)"><textarea className="input min-h-[88px]" value={docs} onChange={(e) => setDocs(e.target.value)} /></Field>
         <Field label="Fees note (optional)" hint="Shown on the form and in offer letters."><Input value={s.feeNote ?? ''} onChange={(e) => setS({ ...s, feeNote: e.target.value })} placeholder="e.g. No application fee. Term 1 fees are due on reporting day." /></Field>
+        {data.faster && data.canDeposit && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Deposit to hold a place (optional)" hint="Families see this after an offer. It becomes part of their fees." error={fieldError(err, 'depositAmount')}><Input inputMode="numeric" value={s.depositAmount ?? ''} onChange={(e) => setS({ ...s, depositAmount: Number(e.target.value.replace(/\D/g, '')) || null })} placeholder="No deposit" /></Field>
+            <Field label="How to pay it (optional)" hint="For example, bank details." error={fieldError(err, 'depositNote')}><Input value={s.depositNote ?? ''} maxLength={300} onChange={(e) => setS({ ...s, depositNote: e.target.value })} /></Field>
+          </div>
+        )}
         <Field label="Welcome message (optional)"><textarea className="input min-h-[72px]" value={s.intro ?? ''} maxLength={600} onChange={(e) => setS({ ...s, intro: e.target.value })} /></Field>
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy}>Save</Button></div>
       </form>

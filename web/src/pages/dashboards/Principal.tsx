@@ -30,7 +30,7 @@ export interface Insight {
 export default function PrincipalDashboard() {
   const { me, can } = useAuth();
   const t = useTerms();
-  const { data, error, loading, reload } = useApi<any>('/dashboard/principal');
+  const { data, error, loading, reload } = useApi<any>('/dashboard/principal', { live: true });
 
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <DashboardSkeleton />;

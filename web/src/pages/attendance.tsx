@@ -269,7 +269,7 @@ export function RegisterPage() {
   );
 }
 
-/** Full-screen QR for a tablet or monitor at the gate. Token rotates every 30 seconds. */
+/** Full-screen QR for any phone, tablet or computer at the gate (the guard's phone is enough). Token rotates every 30 seconds. */
 export function KioskPage() {
   const { me } = useAuth();
   const [state, setState] = useState<{ url: string; secondsLeft: number } | null>(null);
@@ -303,7 +303,7 @@ export function KioskPage() {
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-navy p-6 text-white">
-      <Link to="/app/attendance" className="absolute left-5 top-5 inline-flex items-center gap-1 text-sm text-white/60 hover:text-white"><ArrowLeft className="h-4 w-4" /> Exit kiosk</Link>
+      <Link to="/app" className="absolute left-5 top-5 inline-flex items-center gap-1 text-sm text-white/60 hover:text-white"><ArrowLeft className="h-4 w-4" /> Back</Link>
       <button onClick={() => document.documentElement.requestFullscreen?.()} className="absolute right-5 top-5 rounded-lg p-2 text-white/60 hover:text-white" aria-label="Full screen"><Maximize2 className="h-5 w-5" /></button>
       <p className="text-sm font-medium uppercase tracking-widest text-sky">{me?.institution?.name}</p>
       <p className="mt-2 text-5xl font-semibold tabular-nums">{fmtTime(now.toISOString())}</p>
