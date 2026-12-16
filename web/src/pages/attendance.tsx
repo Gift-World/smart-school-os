@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -41,14 +42,14 @@ function AttendanceOverview() {
       {waiting > 0 && <QueueBanner count={waiting} onSynced={reload} />}
       <div className="mb-4 inline-flex rounded-lg border border-surface-line bg-white p-0.5 text-sm" role="tablist">
         {(['learners', 'staff'] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={clsx('rounded-md px-4 py-1.5 capitalize', tab === t ? 'bg-brand text-white' : 'text-ink-soft')}>{t}</button>
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={clsx('rounded-md px-4 py-1.5 capitalize', tab === t ? 'bg-brand text-white' : 'text-ink-soft')}>{say(t)}</button>
         ))}
       </div>
       {loading && !data ? <Spinner /> : tab === 'learners' ? (
         <Card title={`${totals.taken} of ${data.classes.filter((c: any) => c.learners).length} registers taken`} subtitle={`${totals.present} present · ${totals.absent} absent`}>
           <div className="overflow-x-auto">
             <table className="w-full md:min-w-[640px]">
-              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Class</th><th className="th hidden md:table-cell">Class teacher</th><th className="th">Present</th><th className="th hidden sm:table-cell">Absent</th><th className="th hidden sm:table-cell">Late</th><th className="th hidden sm:table-cell">Taken at</th><th className="th" /></tr></thead>
+              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">{say('Class')}</th><th className="th hidden md:table-cell">{say('Class teacher')}</th><th className="th">Present</th><th className="th hidden sm:table-cell">Absent</th><th className="th hidden sm:table-cell">Late</th><th className="th hidden sm:table-cell">Taken at</th><th className="th" /></tr></thead>
               <tbody className="divide-y divide-surface-line">
                 {data.classes.map((c: any) => {
                   const marked = c.present + c.late + c.absent + c.excused;
@@ -60,7 +61,7 @@ function AttendanceOverview() {
                       <td className="td">{marked ? <div className="flex items-center gap-2"><div className="hidden w-20 sm:block"><Progress value={r ?? 0} tone={r! >= 90 ? 'ok' : r! >= 85 ? 'warn' : 'bad'} /></div><span className="text-xs tabular-nums">{c.present + c.late}/{c.learners}</span></div> : '—'}</td>
                       <td className="td hidden tabular-nums sm:table-cell">{marked ? c.absent : '—'}</td>
                       <td className="td hidden tabular-nums sm:table-cell">{marked ? c.late : '—'}</td>
-                      <td className="td hidden text-xs sm:table-cell">{c.recordedAt ? fmtTime(c.recordedAt) : c.learners ? <Badge tone="warn">Not taken</Badge> : <span className="text-ink-faint">No learners</span>}</td>
+                      <td className="td hidden text-xs sm:table-cell">{c.recordedAt ? fmtTime(c.recordedAt) : c.learners ? <Badge tone="warn">Not taken</Badge> : <span className="text-ink-faint">{say('No learners')}</span>}</td>
                       <td className="td text-right">{c.learners > 0 && <Link to={`/app/attendance/register/${c.id}?date=${date}`} className="text-xs font-medium text-brand">{c.recordedAt ? 'View' : 'Take'} →</Link>}</td>
                     </tr>
                   );
@@ -160,7 +161,7 @@ export function RegisterPage() {
   const counts = STATUSES.map((s) => ({ ...s, n: Object.values(marks).filter((v) => v === s.key).length }));
 
   const save = async () => {
-    if (unmarked.length) return toast(`${unmarked.length} learner(s) still unmarked`, 'bad');
+    if (unmarked.length) return toast(say`${unmarked.length} learner(s) still unmarked`, 'bad');
     setBusy(true);
     const entries = data.entries.map((e: any) => {
       // A stable client reference per learner+date makes retries idempotent.
@@ -220,13 +221,13 @@ export function RegisterPage() {
       {offline && <div className="mb-3"><Alert tone="warn" title="Unsaved marks on this device"><span className="flex items-center gap-1.5"><WifiOff className="h-3.5 w-3.5" /> These marks haven’t reached the server yet. Save when you’re back online.</span></Alert></div>}
       {saved?.guardianNotifications && (saved.guardianNotifications.queued > 0 || saved.guardianNotifications.skipped > 0) && (
         <div className="mb-3">
-          <Alert tone="brand" title={`${saved.guardianNotifications.queued} guardian SMS alert${saved.guardianNotifications.queued === 1 ? '' : 's'} queued`}>
-            {saved.guardianNotifications.provider === 'simulated' ? 'Simulated: recorded in Messages & SMS but not sent until an SMS provider is connected. ' : 'Guardians will receive an SMS shortly. '}
+          <Alert tone="brand" title={say`${saved.guardianNotifications.queued} guardian SMS alert${saved.guardianNotifications.queued === 1 ? '' : 's'} queued`}>
+            {saved.guardianNotifications.provider === 'simulated' ? 'Simulated: recorded in Messages & SMS but not sent until an SMS provider is connected. ' : say('Guardians will receive an SMS shortly. ')}
             {saved.guardianNotifications.skipped > 0 && `${saved.guardianNotifications.skipped} skipped (no SMS consent or already alerted today).`}
           </Alert>
         </div>
       )}
-      {data.entries.length === 0 ? <Card><EmptyState title="No learners in this class" /></Card> : (
+      {data.entries.length === 0 ? <Card><EmptyState title={say('No learners in this class')} /></Card> : (
         <Card>
           <ul className="divide-y divide-surface-line">
             {data.entries.map((e: any) => (
@@ -247,7 +248,7 @@ export function RegisterPage() {
                   </div>
                 </div>
                 {(marks[e.studentId] === 'absent' || marks[e.studentId] === 'excused') && (
-                  <Input className="mt-2 py-1.5 text-sm" placeholder="Reason, if known (e.g. unwell, guardian called)" value={notes[e.studentId] ?? ''} onChange={(ev) => setNotes((n) => ({ ...n, [e.studentId]: ev.target.value }))} maxLength={200} />
+                  <Input className="mt-2 py-1.5 text-sm" placeholder={say('Reason, if known (e.g. unwell, guardian called)')} value={notes[e.studentId] ?? ''} onChange={(ev) => setNotes((n) => ({ ...n, [e.studentId]: ev.target.value }))} maxLength={200} />
                 )}
               </li>
             ))}

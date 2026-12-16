@@ -1,8 +1,9 @@
+import { say } from '../lib/say';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import {
-  Briefcase, Buildings, ChatCircleText, Envelope, GlobeHemisphereEast, GraduationCap, Handshake, MagnifyingGlass, Medal, PencilSimple, Phone, Plus, Prohibit, SealCheck, Trash, Trophy, UserPlus, UsersThree,
+  BookOpen, Briefcase, Buildings, ChatCircleText, Envelope, GlobeHemisphereEast, GraduationCap, Handshake, IdentificationCard, MagnifyingGlass, Medal, PencilSimple, Phone, Plus, Prohibit, SealCheck, Trash, Trophy, UserPlus, UsersThree,
 } from '@phosphor-icons/react';
 import { ArrowLeft, Check } from '../components/icons';
 import { Alert, Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Skeleton, Spinner, Toggle, useToast } from '../components/ui';
@@ -21,7 +22,7 @@ export type Relation = 'me' | 'colleague' | 'connected' | 'asked' | 'asks_me' | 
 export interface PersonCard {
   userId: string; institutionId: string; name: string; photoUrl: string | null; titles: string[]; title: string | null; subjects: string[];
   departments: { id: string; name: string; role: string }[]; school: { id: string; name: string; primaryColor: string; region: string | null } | null;
-  relation?: Relation; connectionId?: string | null;
+  relation?: Relation; connectionId?: string | null; why?: string | null;
 }
 interface Connection { id: string; note: string | null; createdAt: string; person: PersonCard }
 interface Connections { waiting: Connection[]; asked: Connection[]; connected: Connection[]; blocked: Connection[] }
@@ -73,7 +74,7 @@ export function ConnectButton({ p, onChanged, size }: { p: PersonCard; onChanged
       <Modal open={asking} onClose={() => setAsking(false)} title={`Connect with ${p.name}`}>
         <div className="space-y-4">
           {err && <Alert tone="bad">{err.message}</Alert>}
-          <div className="flex items-center gap-3"><Avatar name={p.name} src={p.photoUrl} size={48} /><div className="min-w-0"><p className="title-4 font-semibold">{p.name}</p><p className="caption-5 text-ink-soft">{[p.title, p.school?.name].filter(Boolean).join(' · ')}</p></div></div>
+          <div className="flex items-center gap-3"><Avatar art name={p.name} src={p.photoUrl} size={48} /><div className="min-w-0"><p className="title-4 font-semibold">{p.name}</p><p className="caption-5 text-ink-soft">{[p.title, p.school?.name].filter(Boolean).join(' · ')}</p></div></div>
           <Field label="Say hello (optional)"><textarea className="input min-h-[5rem] py-2" maxLength={280} value={note} onChange={(e) => setNote(e.target.value)} placeholder="I would like to share Grade 7 science ideas." /></Field>
           <p className="caption-5 text-ink-soft">Once they accept, you can chat. They will see your profile. Your phone number and email stay private.</p>
           <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setAsking(false)}>Cancel</Button><Button loading={busy} onClick={ask}>Ask to connect</Button></div>
@@ -91,15 +92,15 @@ export function ColleaguesPage() {
   const [q, setQ] = useState('');
   const [word, setWord] = useState('');
   useEffect(() => { const id = setTimeout(() => setWord(q.trim()), 250); return () => clearTimeout(id); }, [q]);
-  const list = useApi<{ available: boolean; listed: boolean; people: PersonCard[]; total: number }>(tab === 'connections' ? null : `/people?where=${tab}&q=${encodeURIComponent(word)}`);
+  const list = useApi<{ available: boolean; listed: boolean; visible: boolean; people: PersonCard[]; total: number }>(tab === 'connections' ? null : `/people?where=${tab}&q=${encodeURIComponent(word)}`);
   const links = useApi<Connections>('/people/connections', { live: true });
   const changed = () => { list.reload(); links.reload(); };
   const waiting = links.data?.waiting.length ?? 0;
-  if (list.data && !list.data.available) return <NotReady what="Colleagues" />;
-  const tabs: [Tab, string, number][] = [['school', 'My school', 0], ['others', 'Other schools', 0], ['connections', 'Connections', waiting]];
+  if (list.data && !list.data.available) return <NotReady what="Connect" />;
+  const tabs: [Tab, string, number][] = [['school', 'My school', 0], ['others', 'Other schools', 0], ['connections', 'My connections', waiting]];
   return (
     <div>
-      <PageHeader title="Colleagues" description="Find people in your school, and teachers in other schools to share ideas with." actions={<Link to={`/app/people/${me?.user?.id}`}><Button variant="secondary"><PencilSimple className="h-4 w-4" /> My profile</Button></Link>} />
+      <PageHeader title="Connect" description={say('Find teachers in other schools, ask to connect, then chat.')} actions={<Link to={`/app/people/${me?.user?.id}`}><Button variant="secondary"><PencilSimple className="h-4 w-4" /> My profile</Button></Link>} />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex gap-1 overflow-x-auto rounded-xl bg-surface-sunken p-1" role="tablist">
           {tabs.map(([k, label, n]) => (
@@ -111,7 +112,7 @@ export function ColleaguesPage() {
         {tab !== 'connections' && (
           <div className="relative sm:w-80">
             <MagnifyingGlass className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" placeholder="Name, subject or department" aria-label="Find a colleague" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" placeholder={say('Name, subject or department')} aria-label="Find a colleague" />
           </div>
         )}
       </div>
@@ -119,11 +120,12 @@ export function ColleaguesPage() {
       {tab === 'connections' ? <ConnectionLists data={links.data} error={links.error} onChanged={changed} /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-36" />)}</div>
       ) : tab === 'others' && !list.data.listed ? (
-        <Card><EmptyState icon={<GlobeHemisphereEast />} title="Your school is not in the Network yet" description="Once a school leader turns it on, you can find teachers in other schools." action={can('institution.manage') ? <Link to="/app/network?tab=settings"><Button>Open Network settings</Button></Link> : undefined} /></Card>
+        <Card><EmptyState icon={<GlobeHemisphereEast />} title="Your school is not in the Network yet" description={say('Once a school leader turns it on, you can find teachers in other schools.')} action={can('institution.manage') ? <Link to="/app/network?tab=settings"><Button>Open Network settings</Button></Link> : undefined} /></Card>
       ) : !list.data.people.length ? (
-        <Card><EmptyState icon={<UsersThree />} title={word ? 'Nobody matches that' : tab === 'others' ? 'Nobody to show yet' : 'No colleagues here yet'} description={tab === 'others' && !word ? 'Teachers appear here when they choose to be found by other schools. You can be the first: open your profile and turn it on.' : undefined} /></Card>
+        <Card><EmptyState icon={<UsersThree />} title={word ? 'Nobody matches that' : tab === 'others' ? 'Nobody to show yet' : 'No colleagues here yet'} description={tab === 'others' && !word ? say('Teachers appear here when they choose to be found by other schools. You can be the first: open your profile and turn it on.') : undefined} /></Card>
       ) : (
         <>
+          {tab === 'others' && !list.data.visible && <BeFound onChanged={changed} />}
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{list.data.people.map((p) => <PersonTile key={p.userId} p={p} showSchool={tab === 'others'} onChanged={changed} />)}</ul>
           {list.data.total > list.data.people.length && <p className="caption-5 mt-4 text-center text-ink-soft">Showing {list.data.people.length} of {list.data.total}. Search to find someone else.</p>}
         </>
@@ -132,16 +134,34 @@ export function ColleaguesPage() {
   );
 }
 
+/** Asking only works if people can be found, so this is one tap rather than a setting deep in a form. */
+function BeFound({ onChanged }: { onChanged: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const on = async () => {
+    setBusy(true);
+    try { await api.put('/people/me/visible', { on: true }); toast('Other schools can now find you'); onChanged(); } catch (e) { toast((e as Error).message, 'bad'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-brand-soft p-4">
+      <GlobeHemisphereEast weight="duotone" className="h-8 w-8 shrink-0 text-brand" />
+      <span className="min-w-[12rem] flex-1"><span className="body-5 block font-semibold">Other schools cannot find you yet</span><span className="caption-5 block text-ink-soft">They will see your profile. Your phone and email stay private.</span></span>
+      <Button size="sm" loading={busy} onClick={on}>Let them find me</Button>
+    </div>
+  );
+}
+
 function PersonTile({ p, showSchool, onChanged }: { p: PersonCard; showSchool?: boolean; onChanged: () => void }) {
   return (
     <li className="card flex flex-col p-4 transition duration-300 ease-out hover:shadow-pop">
       <Link to={`/app/people/${p.userId}`} className="group flex flex-1 items-start gap-3">
-        <Avatar name={p.name} src={p.photoUrl} size={52} />
+        <Avatar art name={p.name} src={p.photoUrl} size={60} />
         <span className="min-w-0 flex-1">
           <span className="title-4 block font-semibold leading-snug group-hover:text-brand">{p.name}</span>
           <span className="caption-5 mt-0.5 line-clamp-2 block text-ink-soft">{p.titles.slice(0, 3).join(' · ') || 'Staff'}</span>
           {showSchool && p.school ? <span className="caption-5 mt-1 flex items-center gap-1 text-ink-faint"><Buildings className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{p.school.name}{p.school.region && `, ${p.school.region}`}</span></span>
             : p.departments.length > 0 && <span className="caption-5 mt-1 block truncate text-ink-faint">{p.departments.map((d) => d.name).join(', ')}</span>}
+          {p.why && <span className="mt-2 block"><Badge tone="ok">{p.why}</Badge></span>}
         </span>
       </Link>
       <div className="mt-3 flex justify-end"><ConnectButton p={p} size="sm" onChanged={onChanged} /></div>
@@ -163,7 +183,7 @@ function ConnectionLists({ data, error, onChanged }: { data: Connections | null 
           {list.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
               <Link to={`/app/people/${c.person.userId}`} className="flex min-w-[12rem] flex-1 items-center gap-3">
-                <Avatar name={c.person.name} src={c.person.photoUrl} size={44} />
+                <Avatar art name={c.person.name} src={c.person.photoUrl} size={48} />
                 <span className="min-w-0"><span className="body-5 block font-semibold">{c.person.name}</span><span className="caption-5 block text-ink-soft">{[c.person.title, c.person.school?.name].filter(Boolean).join(' · ')}</span>{c.note && <span className="body-6 mt-1 block">“{c.note}”</span>}</span>
               </Link>
               {relation === 'blocked' ? <Button size="sm" variant="secondary" onClick={() => unblock(c.id)}>Unblock</Button> : <ConnectButton size="sm" p={{ ...c.person, relation, connectionId: c.id }} onChanged={onChanged} />}
@@ -173,7 +193,7 @@ function ConnectionLists({ data, error, onChanged }: { data: Connections | null 
       </Card>
     );
   if (!data.waiting.length && !data.asked.length && !data.connected.length && !data.blocked.length)
-    return <Card><EmptyState icon={<Handshake />} title="No connections yet" description="Look under Other schools, and ask a teacher to connect. When they accept, you can chat." /></Card>;
+    return <Card><EmptyState icon={<Handshake />} title="No connections yet" description={say('Look under Other schools, and ask a teacher to connect. When they accept, you can chat.')} /></Card>;
   return <div className="space-y-4">{group('Waiting for your answer', data.waiting, 'asks_me')}{group('Connected', data.connected, 'connected')}{group('You asked', data.asked, 'asked')}{group('Blocked', data.blocked, 'blocked')}</div>;
 }
 
@@ -182,6 +202,7 @@ interface Full extends PersonCard {
   here: boolean; headline: string | null; about: string | null; skills: string[]; since: string | null; staffId: string | null; phone: string | null; email: string | null; canChat: boolean; note: string | null;
   qualifications: { title: string; place: string; year: number | null }[]; experience: { role: string; place: string; from: number | null; to: number | null }[]; achievements: { title: string; year: number | null }[];
   recognitions: { id: string; title: string; reason: string; createdAt: string }[];
+  counts: { connections: number; classes: number }; both: PersonCard[]; also: PersonCard[];
 }
 
 export function PersonPage() {
@@ -196,6 +217,16 @@ export function PersonPage() {
   const mine = p.relation === 'me';
   const color = p.school?.primaryColor ?? '#2563EB';
   const empty = !p.about && !p.qualifications.length && !p.experience.length && !p.achievements.length && !p.skills.length;
+  const first = p.name.replace(/^(Dr|Prof|Mr|Mrs|Ms|Rev|Sr|Fr)\.? /i, '').split(' ')[0];
+  const start = Math.min(...p.experience.map((e) => e.from ?? Infinity));
+  const years = Number.isFinite(start) ? new Date().getFullYear() - start : 0;
+  const facts = ([
+    [<Briefcase key="i" />, years, years === 1 ? 'year working' : 'years working'],
+    [<BookOpen key="i" />, p.subjects.length, p.subjects.length === 1 ? 'subject' : 'subjects'],
+    [<UsersThree key="i" />, p.counts.classes, p.counts.classes === 1 ? 'class' : 'classes'],
+    [<Handshake key="i" />, p.counts.connections, p.counts.connections === 1 ? 'connection' : 'connections'],
+  ] as [ReactNode, number, string][]).filter(([, n]) => n > 0);
+  const todo = ([['one line about you', p.headline], ['about me', p.about], ['experience', p.experience.length], ['qualifications', p.qualifications.length], ['what you are good at', p.skills.length]] as [string, unknown][]).filter(([, v]) => !v).map(([k]) => k);
   const act = async (answer: 'remove' | 'block') => {
     try {
       await api.post(`/people/connections/${p.connectionId}/answer`, { answer });
@@ -214,7 +245,7 @@ export function PersonPage() {
         </div>
         <div className="px-5 pb-5 sm:px-7">
           <div className="relative -mt-12 flex flex-wrap items-end justify-between gap-3 sm:-mt-14">
-            <span className="rounded-full border-4 border-white bg-white">{mine ? <ProfilePhoto size={96} /> : <Avatar name={p.name} src={p.photoUrl} size={96} />}</span>
+            <span className="rounded-full border-4 border-white bg-white">{mine ? <ProfilePhoto size={112} /> : <Avatar art name={p.name} src={p.photoUrl} size={112} />}</span>
             <div className="flex flex-wrap gap-2">{mine ? <Button onClick={() => setEditing(true)}><PencilSimple className="h-4 w-4" /> Edit profile</Button> : <ConnectButton p={p} onChanged={reload} />}</div>
           </div>
           <h1 className="heading-5 sm:heading-4 mt-3">{p.name}</h1>
@@ -233,16 +264,37 @@ export function PersonPage() {
         </div>
       </section>
 
-      {mine && empty && <Alert tone="brand" title="Tell colleagues about yourself">Add your qualifications, where you have taught and what you are proud of. It takes about three minutes. <button onClick={() => setEditing(true)} className="font-semibold text-brand underline">Start</button></Alert>}
+      {facts.length > 0 && (
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {facts.map(([icon, n, label]) => (
+            <div key={label} className="card flex items-center gap-3 p-4">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand [&>svg]:h-5 [&>svg]:w-5" aria-hidden>{icon}</span>
+              <div className="flex min-w-0 flex-col-reverse"><dt className="caption-5 text-ink-soft">{say(label)}</dt><dd className="title-2 font-semibold tabular-nums">{n}</dd></div>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {mine && todo.length > 0 && (
+        <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-brand-soft p-4">
+          <span className="min-w-[14rem] flex-1">
+            <span className="body-5 block font-semibold">Your profile is {(5 - todo.length) * 20}% ready</span>
+            <span className="mt-2 block h-2 overflow-hidden rounded-full bg-white" aria-hidden><span className="block h-full rounded-full bg-brand transition-all duration-500" style={{ width: `${(5 - todo.length) * 20}%` }} /></span>
+            <span className="caption-5 mt-2 block text-ink-soft">Still to add: {todo.join(', ')}</span>
+          </span>
+          <Button size="sm" onClick={() => setEditing(true)}>Add now</Button>
+        </div>
+      )}
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
           {p.about && <Card title="About"><p className="body-5 whitespace-pre-line p-5">{p.about}</p></Card>}
           {p.experience.length > 0 && <Timeline title="Experience" icon={<Briefcase />} rows={p.experience.map((e) => ({ a: e.role, b: e.place, c: e.from ? `${e.from} to ${e.to ?? 'now'}` : e.to ? `Until ${e.to}` : null }))} />}
           {p.qualifications.length > 0 && <Timeline title="Qualifications" icon={<GraduationCap />} rows={p.qualifications.map((e) => ({ a: e.title, b: e.place, c: e.year ? String(e.year) : null }))} />}
-          {!mine && empty && !p.recognitions.length && <Card><EmptyState title={`${p.name.split(' ')[0]} has not filled this in yet`} /></Card>}
+          {!mine && empty && !p.recognitions.length && <Card><EmptyState icon={<IdentificationCard />} title={`${first} has not written a profile yet`} description={p.canChat ? 'Say hello in chat instead.' : undefined} /></Card>}
         </div>
         <div className="space-y-5">
+          {p.subjects.length > 0 && <Card title="Teaches"><p className="flex flex-wrap gap-2 p-5">{p.subjects.map((s) => <Badge key={s} tone="brand" className="py-1">{s}</Badge>)}</p></Card>}
           {p.recognitions.length > 0 && (
             <Card title="Recognised by the school">
               <ul className="divide-y divide-surface-line">{p.recognitions.map((r) => <li key={r.id} className="flex gap-3 px-5 py-3"><Medal weight="fill" className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" /><span><span className="body-5 block font-semibold">{r.title}</span><span className="caption-5 block text-ink-soft">{r.reason}</span><span className="caption-5 block text-ink-faint">{fmtDate(r.createdAt, { month: 'short', year: 'numeric' })}</span></span></li>)}</ul>
@@ -250,6 +302,8 @@ export function PersonPage() {
           )}
           {p.achievements.length > 0 && <Timeline title="Achievements" icon={<Trophy />} rows={p.achievements.map((e) => ({ a: e.title, b: '', c: e.year ? String(e.year) : null }))} />}
           {p.skills.length > 0 && <Card title="Good at"><p className="flex flex-wrap gap-2 p-5">{p.skills.map((s) => <Badge key={s} className="py-1">{s}</Badge>)}</p></Card>}
+          <Faces title="You both know" people={p.both} />
+          <Faces title={p.here ? 'Works with' : `Also at ${p.school?.name ?? 'this school'}`} people={p.also} />
           {p.relation === 'connected' && <div className="flex flex-wrap gap-2"><Button size="sm" variant="ghost" onClick={() => act('remove')}>Remove connection</Button><Button size="sm" variant="ghost" onClick={() => setBlocking(true)}><Prohibit className="h-4 w-4" /> Block</Button></div>}
         </div>
       </div>
@@ -259,6 +313,24 @@ export function PersonPage() {
         <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" onClick={() => setBlocking(false)}>Cancel</Button><Button variant="danger" onClick={() => act('block')}>Block</Button></div>
       </Modal>
     </div>
+  );
+}
+
+function Faces({ title, people }: { title: string; people: PersonCard[] }) {
+  if (!people.length) return null;
+  return (
+    <Card title={title}>
+      <ul className="p-2">
+        {people.map((x) => (
+          <li key={x.userId}>
+            <Link to={`/app/people/${x.userId}`} className="flex items-center gap-3 rounded-xl p-2.5 transition duration-200 hover:bg-surface-sunken">
+              <Avatar art name={x.name} src={x.photoUrl} size={40} />
+              <span className="min-w-0"><span className="body-5 block truncate font-semibold">{x.name}</span><span className="caption-5 block truncate text-ink-soft">{x.title ?? 'Staff'}</span></span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
@@ -396,7 +468,7 @@ function EditProfile({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
             <div className="flex gap-2"><Input value={skill} maxLength={40} onChange={(e) => setSkill(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }} placeholder="Drama, coding club, football" aria-label="Something you are good at" /><Button variant="secondary" className="shrink-0" onClick={addSkill}>Add</Button></div>
           </div>
           <div className="rounded-xl border border-surface-line p-4">
-            <Toggle checked={f.visibleToSchools} onChange={(v) => setF({ ...f, visibleToSchools: v })} label="Other schools can find me" description={`Teachers at other schools see this page and can ask to connect. Your phone and email stay private.${data.schoolListed ? '' : ' This starts working once your school joins the Network.'}`} />
+            <Toggle checked={f.visibleToSchools} onChange={(v) => setF({ ...f, visibleToSchools: v })} label="Other schools can find me" description={say`Teachers at other schools see this page and can ask to connect. Your phone and email stay private.${data.schoolListed ? '' : ' This starts working once your school joins the Network.'}`} />
           </div>
           <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy === 'save'} onClick={save}>Save profile</Button></div>
         </div>

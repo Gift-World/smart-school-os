@@ -4,7 +4,7 @@ import type { AssistantContext, Engine, Proposal, Reply } from './types.js';
 import { after, cap, classRef, has, levenshtein, longDate, matchClasses, nameCandidates, parse, resolveDay, type Parsed } from './nlp.js';
 import { canOpen, findPage, PAGES, pageLabel } from './pages.js';
 import { link, list, money, plural } from './format.js';
-import { announcementProposal, calendarEventProposal, coverProposal, feeRemindersProposal, insightAckProposal, leaveProposal, smsProposal, type Built, type SmsAudience } from './actions.js';
+import { announcementProposal, calendarEventProposal, coverProposal, feeRemindersProposal, insightAckProposal, leaveProposal, smsProposal, setupProposal, type Built, type SmsAudience } from './actions.js';
 import { pct, rateTone, sanitizeBlocks, table, type Block, type Tone } from './blocks.js';
 
 /**
@@ -941,6 +941,11 @@ function help(ctx: Ctx): Out {
 // ───── Router
 const OVERVIEW_RE = /\b(dashboard|overview|snapshot|at a glance|how (is|s) (the )?school|how the school|school today|how are things|how is (it|everything) going|state of the school|daily summary|summary of (today|the day)|(child|children|kids|son|daughter) day)\b/;
 
+// Building the school by talking: "add French under Languages", "create a Music department".
+const SETUP_RE = /^\s*(please\s+|can you\s+|could you\s+|tafadhali\s+)*(add|create|make|set ?up|put|remove|delete|we (also )?(have|teach|offer)|we don'?t teach|grade \d+ has|form \d has|ongeza|tunafundisha)\b/i;
+const SETUP_THING = /\b(subjects?|learning areas?|units?|departments?|facult(y|ies)|streams?|somo|masomo|idara|under|teach|offer|grade \d+ has|form \d has|add (grade|form|year) \d+|(junior|senior|primary|pre-?primary) (school|section)?)\b/i;
+const SETUP_NOT = /\b(learners?|students?|pupils?|teachers?|staff|parents?|guardians?|homework|assignment|book|exam|paper|marks?|fees?|payment|lesson|meeting|reminder)\b/i;
+
 export async function builtinReply(ctx: Ctx, message: string): Promise<Out> {
   const p = parse(message);
   const t = p.text;
@@ -950,6 +955,11 @@ export async function builtinReply(ctx: Ctx, message: string): Promise<Out> {
     return pageSummary(ctx, p);
   if (has(p, 'announcement', 'announce', 'notice') && (has(p, 'draft', 'write', 'create', 'make', 'post', 'publish', 'prepare', 'new', 'announce') || /^announce/.test(t))) return draftAnnouncement(ctx, p);
   if (has(p, 'calendar', 'event') && /^\s*(please\s+)?(can you\s+)?(add|put|create|schedule)\b/i.test(p.raw)) return addEvent(ctx, p);
+  if (SETUP_RE.test(p.raw) && SETUP_THING.test(p.raw) && !SETUP_NOT.test(p.raw)) {
+    const b = await setupProposal(ctx, p.raw);
+    if (b && 'error' in b) return out('setup', b.error);
+    if (b) return out('setup', 'Is this right? Nothing changes until you confirm.', { proposals: [b] });
+  }
   if (has(p, 'reminder', 'reminders', 'remind') && has(p, 'fee', 'fees', 'balance', 'balances', 'arrears', 'owing', 'pay')) return feeReminders(ctx, p);
   if (has(p, 'sms', 'text', 'message', 'messages') && has(p, 'send', 'tell', 'notify') && !has(p, 'fee', 'fees')) return sendSms(ctx, p);
   if (has(p, 'leave') || (has(p, 'approve', 'decline', 'reject') && has(p, 'request', 'requests'))) return leave(ctx, p);

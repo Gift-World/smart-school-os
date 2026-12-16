@@ -6,7 +6,10 @@ import { withSystem, withTenant } from '../db/client.js';
 import { hashPassword, verifyPassword, sha256 } from './crypto.js';
 import { createSession, clearSessionCookie, requireAuth, audit, demoLoginEnabled, type Env } from './context.js';
 import { body, HttpError, zEmail, zPhone, zUuid } from '../lib/http.js';
-import { createInstitution } from '../tenancy/bootstrap.js';
+import { curriculumLabel, isSection, planningYear, sectionChoices, sectionsFor, structureFor, tidySections, typeFor } from '../../operations/academics/sections.js';
+import { understand } from '../../operations/academics/understand.js';
+import { clock } from '../lib/time.js';
+import { createInstitution, roleNameFor } from '../tenancy/bootstrap.js';
 import { buildMe } from './me.js';
 import { startTwoFactorChallenge, completeLogin } from './security.js';
 import { issueCode, verifyCode, deliverCode, isTrustedDevice, trustDevice, deviceCheckEnabled } from './onboarding.js';
@@ -42,8 +45,15 @@ export function resetThrottle() {
 const registerSchema = z.object({
   institution: z.object({
     name: z.string().trim().min(3, 'Enter the institution name').max(120),
-    type: z.enum(['primary', 'comprehensive', 'junior', 'senior', 'secondary', 'tvet', 'college', 'university']),
-    curriculum: z.string().trim().min(2).max(40).default('CBE'),
+    type: z.enum(['primary', 'comprehensive', 'junior', 'senior', 'secondary', 'tvet', 'college', 'university']).optional(),
+    /** What the school runs; its type follows from this. */
+    sections: z.array(z.string()).max(13).optional(),
+    dayBoarding: z.enum(['day', 'boarding', 'both']).optional(),
+    ownership: z.enum(['public', 'private', 'faith', 'community']).optional(),
+    learnerMix: z.enum(['mixed', 'boys', 'girls']).optional(),
+    divisionWord: z.enum(['department', 'school', 'faculty']).optional(),
+    website: z.string().trim().max(300).optional().transform((v) => (v ? (/^https?:\/\//i.test(v) ? v : `https://${v}`) : undefined)).refine((v) => !v || /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(v), 'Check the website address'),
+    curriculum: z.string().trim().min(2).max(40).optional(),
     country: z.string().toUpperCase().refine(isSupportedCountry, 'Owlbrain is not available in this country yet').default('KE'),
     region: z.string().trim().max(60).optional(),
     phone: zPhone.optional(),
@@ -73,6 +83,29 @@ authRoutes.post('/signup/send-code', async (c) => {
   return c.json({ codeId: r.id, ...(await deliverCode({ email: input.email, code: r.code, purpose: 'signup', lang: input.language })) });
 });
 
+/** The kinds of school to choose from, as they stand this year. */
+authRoutes.get('/school-options', (c) => {
+  const year = planningYear(clock.now());
+  return c.json({ year, choices: sectionChoices(year) });
+});
+
+/** What a chosen mix of sections would set up: shown while signing up. */
+authRoutes.get('/school-preview', (c) => {
+  const sections = tidySections((c.req.query('sections') ?? '').split(',').filter(isSection));
+  if (!sections.length) return c.json({ type: null, levels: [], subjects: [], departments: [], periods: [] });
+  const s = structureFor(sections, planningYear(clock.now()));
+  return c.json({
+    type: s.type, curriculum: s.curriculum, periodKind: s.periodKind, periods: s.periods.map((p) => p.name),
+    levels: s.levels.filter((l) => l.on).map((l) => l.name), subjects: s.subjects.filter((x) => x.on).map((x) => x.name), departments: s.departments.map((d) => d.name),
+  });
+});
+
+/** "We are a girls' boarding high school in Kisii": fills the form from a sentence. Nothing is stored. */
+authRoutes.post('/understand-school', async (c) => {
+  const input = await body(c, z.object({ text: z.string().trim().min(2).max(600) }));
+  return c.json({ changes: understand(input.text, { subjects: [], departments: [], levels: [], sections: [] }, planningYear(clock.now())).filter((x) => !x.op.includes('.')) });
+});
+
 authRoutes.post('/register-institution', async (c) => {
   // Phone numbers are validated for the country being registered, not the server's default.
   const raw = (await c.req.json().catch(() => ({}))) as { institution?: { country?: unknown } };
@@ -97,15 +130,18 @@ authRoutes.post('/register-institution', async (c) => {
         passwordHash,
       ])
     ).rows[0];
-    const inst = await createInstitution(tx, { ...input.institution, email: input.admin.email });
+    const asked = tidySections((input.institution.sections ?? []).filter(isSection));
+    const sections = asked.length ? asked : sectionsFor(input.institution.type ?? 'comprehensive');
+    const type = asked.length ? typeFor(asked) : (input.institution.type ?? 'comprehensive');
+    const inst = await createInstitution(tx, { ...input.institution, type, sections, curriculum: input.institution.curriculum ?? curriculumLabel(sections), email: input.admin.email });
     for (const key of ['owner', 'principal']) {
       await tx.query(`insert into memberships (institution_id, user_id, role_id) values ($1,$2,$3)`, [inst.id, user.id, inst.roleIds[key]]);
     }
     await tx.query(
-      `insert into staff (institution_id, user_id, staff_no, full_name, email, phone, job_title, is_teaching) values ($1,$2,'STF-001',$3,$4,$5,'Principal',false)`,
-      [inst.id, user.id, input.admin.fullName, input.admin.email, input.admin.phone ?? null],
+      `insert into staff (institution_id, user_id, staff_no, full_name, email, phone, job_title, is_teaching) values ($1,$2,'STF-001',$3,$4,$5,$6,false)`,
+      [inst.id, user.id, input.admin.fullName, input.admin.email, input.admin.phone ?? null, roleNameFor(type, 'principal')],
     );
-    await audit(tx, { institutionId: inst.id, user }, 'institution.registered', 'institution', inst.id, { type: input.institution.type });
+    await audit(tx, { institutionId: inst.id, user }, 'institution.registered', 'institution', inst.id, { type, sections });
     await createSession(c, tx, user.id, inst.id, inst.roleIds.principal);
     await trustDevice(c, tx, user.id); // email just proven on this device
   });

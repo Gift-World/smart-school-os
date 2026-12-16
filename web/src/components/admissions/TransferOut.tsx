@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useState } from 'react';
 import { ArrowsLeftRight } from '@phosphor-icons/react';
 import { Alert, Button, Checkbox, CopyField, ErrorState, Field, Input, Modal, Select, Skeleton, useToast } from '../ui';
@@ -84,7 +85,7 @@ function TransferOut({ studentId, name, q, onClose, onChanged }: { studentId: st
               <Alert tone="ok" title={`Received by ${p.receivedBy ?? 'the new school'}`}>{p.receivedAt && fmtDate(p.receivedAt, { day: 'numeric', month: 'long', year: 'numeric' })}</Alert>
               {d.learnerStatus === 'active' ? (
                 <>
-                  <p className="body-6 text-ink-soft">When {name} has left, mark it here. They come off your class lists and registers. Their records stay.</p>
+                  <p className="body-6 text-ink-soft">When {name}{say(' has left, mark it here. They come off your class lists and registers. Their records stay.')}</p>
                   <div className="flex justify-end gap-2">
                     <Button variant="ghost" onClick={onClose}>Not yet</Button>
                     <Button loading={busy === 'out'} onClick={() => act('out', async () => { await api.post(`/students/${studentId}/transferred-out`); onChanged(); }, `${name} is marked as transferred`)}>Mark as transferred</Button>

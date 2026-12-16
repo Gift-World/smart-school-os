@@ -43,6 +43,8 @@ writeFileSync(
     {
       version: 3,
       routes: [
+        // Other websites may not put the app inside their own page. The news box under /api sets its own rule.
+        { src: '^/(?!api/).*$', headers: { 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Content-Type-Options': 'nosniff' }, continue: true },
         { src: '^/api/(.*)$', dest: '/api?__eduos_path=/api/$1' },
         { handle: 'filesystem' },
         { src: '^/assets/(.*)$', status: 404 },

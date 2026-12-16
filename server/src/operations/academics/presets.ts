@@ -6,7 +6,7 @@
  * standards (TVET) and their senate-approved programmes (universities).
  */
 export type Stage = 'pre_primary' | 'lower_primary' | 'upper_primary' | 'junior' | 'senior' | 'secondary' | 'tertiary';
-export type InstitutionType = 'primary' | 'comprehensive' | 'junior' | 'senior' | 'secondary' | 'tvet' | 'college' | 'university';
+export type InstitutionType = 'primary' | 'comprehensive' | 'junior' | 'senior' | 'secondary' | 'combined' | 'international' | 'tvet' | 'college' | 'university';
 
 /** CBE Senior School pathways (Grade 10–12). */
 export type Pathway = 'STEM' | 'Social Sciences' | 'Arts & Sports Science';
@@ -21,6 +21,8 @@ export interface PresetSubject {
   pathway?: Pathway;
   /** Department, trade or school that usually offers it (TVET / university). */
   department?: string;
+  /** Not every school offers it: shown in the list, but not ticked to begin with. */
+  optional?: boolean;
 }
 
 export interface Preset {
@@ -30,19 +32,20 @@ export interface Preset {
   departments: string[];
 }
 
-const PRE_PRIMARY = [
+export const PRE_PRIMARY = [
   { name: 'PP1', stage: 'pre_primary' as const },
   { name: 'PP2', stage: 'pre_primary' as const },
 ];
-const LOWER = [1, 2, 3].map((g) => ({ name: `Grade ${g}`, stage: 'lower_primary' as const }));
-const UPPER = [4, 5, 6].map((g) => ({ name: `Grade ${g}`, stage: 'upper_primary' as const }));
-const JUNIOR = [7, 8, 9].map((g) => ({ name: `Grade ${g}`, stage: 'junior' as const }));
-const SENIOR = [10, 11, 12].map((g) => ({ name: `Grade ${g}`, stage: 'senior' as const }));
-const FORMS = [1, 2, 3, 4].map((f) => ({ name: `Form ${f}`, stage: 'secondary' as const }));
+export const LOWER = [1, 2, 3].map((g) => ({ name: `Grade ${g}`, stage: 'lower_primary' as const }));
+export const UPPER = [4, 5, 6].map((g) => ({ name: `Grade ${g}`, stage: 'upper_primary' as const }));
+export const JUNIOR = [7, 8, 9].map((g) => ({ name: `Grade ${g}`, stage: 'junior' as const }));
+export const SENIOR = [10, 11, 12].map((g) => ({ name: `Grade ${g}`, stage: 'senior' as const }));
+export const FORMS = [1, 2, 3, 4].map((f) => ({ name: `Form ${f}`, stage: 'secondary' as const }));
 
 const LA = (name: string, ...stages: Stage[]): PresetSubject => ({ name, kind: 'learning_area', stages });
 const SUB = (name: string, ...stages: Stage[]): PresetSubject => ({ name, kind: 'subject', stages });
 const ELECTIVE = (name: string, pathway: Pathway): PresetSubject => ({ name, kind: 'subject', stages: ['senior'], pathway });
+const RARE = (name: string, pathway: Pathway): PresetSubject => ({ ...ELECTIVE(name, pathway), optional: true });
 
 const CBE_AREAS: PresetSubject[] = [
   LA('Language Activities', 'pre_primary'),
@@ -64,6 +67,9 @@ const CBE_AREAS: PresetSubject[] = [
   LA('Creative Arts & Sports', 'junior'),
   // Senior School core (every pathway)
   LA('Community Service Learning', 'senior'),
+  // Learners outside STEM take Essential Mathematics instead of (core) Mathematics.
+  LA('Essential Mathematics', 'senior'),
+  LA('ICT Skills', 'senior'),
   LA('Physical Education', 'senior'),
   // Senior School electives by pathway (learners take three)
   ELECTIVE('Biology', 'STEM'),
@@ -80,22 +86,42 @@ const CBE_AREAS: PresetSubject[] = [
   ELECTIVE('Music & Dance', 'Arts & Sports Science'),
   ELECTIVE('Theatre & Film', 'Arts & Sports Science'),
   ELECTIVE('Sports & Recreation', 'Arts & Sports Science'),
+  // Offered where the school has the teachers and the workshops.
+  RARE('General Science', 'STEM'),
+  RARE('Home Science', 'STEM'),
+  RARE('Building Construction', 'STEM'),
+  RARE('Electricity', 'STEM'),
+  RARE('Metalwork', 'STEM'),
+  RARE('Woodwork', 'STEM'),
+  RARE('Power Mechanics', 'STEM'),
+  RARE('Aviation', 'STEM'),
+  RARE('Marine & Fisheries Technology', 'STEM'),
+  RARE('Media Technology', 'STEM'),
+  RARE('Fasihi ya Kiswahili', 'Social Sciences'),
+  RARE('Indigenous Languages', 'Social Sciences'),
+  RARE('Kenyan Sign Language', 'Social Sciences'),
+  RARE('Islamic Religious Education', 'Social Sciences'),
+  RARE('Hindu Religious Education', 'Social Sciences'),
+  RARE('French', 'Social Sciences'),
+  RARE('German', 'Social Sciences'),
+  RARE('Arabic', 'Social Sciences'),
+  RARE('Mandarin Chinese', 'Social Sciences'),
 ];
 
-const pick = (stages: Stage[]) => CBE_AREAS.filter((s) => s.stages.some((st) => stages.includes(st)));
+export const pick = (stages: Stage[]) => CBE_AREAS.filter((s) => s.stages.some((st) => stages.includes(st)));
 
-const K12_DEPARTMENTS = ['Languages', 'Mathematics', 'Sciences', 'Humanities', 'Creative Arts & Sports', 'Administration'];
-const SENIOR_DEPARTMENTS = ['Languages', 'Mathematics', 'Sciences', 'Technical & Applied Sciences', 'Humanities & Social Sciences', 'Creative Arts & Sports', 'Guidance & Counselling', 'Administration'];
+export const K12_DEPARTMENTS = ['Languages', 'Mathematics', 'Sciences', 'Humanities', 'Creative Arts & Sports', 'Administration'];
+export const SENIOR_DEPARTMENTS = ['Languages', 'Mathematics', 'Sciences', 'Technical & Applied Sciences', 'Humanities & Social Sciences', 'Creative Arts & Sports', 'Guidance & Counselling', 'Administration'];
 
 /** 8-4-4 (KCSE) subjects. Kenya is phasing 8-4-4 out as CBE reaches Senior School. */
-const KCSE_SUBJECTS = ['English', 'Kiswahili', 'Mathematics', 'Biology', 'Chemistry', 'Physics', 'History & Government', 'Geography', 'CRE', 'IRE', 'Business Studies', 'Agriculture', 'Home Science', 'Computer Studies'].map((n) =>
+export const KCSE_SUBJECTS = ['English', 'Kiswahili', 'Mathematics', 'Biology', 'Chemistry', 'Physics', 'History & Government', 'Geography', 'CRE', 'IRE', 'Business Studies', 'Agriculture', 'Home Science', 'Computer Studies'].map((n) =>
   SUB(n, 'secondary'),
 );
 
 const U = (code: string, name: string, department: string, kind: 'unit' | 'course' = 'unit'): PresetSubject => ({ name, code, kind, stages: ['tertiary'], department });
 
 /** KNQF Level 4–6 programmes: common units plus a starter set of trade units per department. */
-const TVET_UNITS: PresetSubject[] = [
+export const TVET_UNITS: PresetSubject[] = [
   U('CMS 101', 'Communication Skills', 'Liberal Studies'),
   U('ENT 102', 'Entrepreneurship', 'Liberal Studies'),
   U('DLT 103', 'Digital Literacy', 'Liberal Studies'),
@@ -121,7 +147,7 @@ const TVET_UNITS: PresetSubject[] = [
 ];
 
 /** Starter course units for a university (common university units, computing and business). */
-const UNIVERSITY_UNITS: PresetSubject[] = [
+export const UNIVERSITY_UNITS: PresetSubject[] = [
   U('UCU 101', 'Communication Skills', 'Common University Units', 'course'),
   U('UCU 102', 'HIV/AIDS & Society', 'Common University Units', 'course'),
   U('UCU 103', 'Entrepreneurship & Innovation', 'Common University Units', 'course'),
@@ -151,8 +177,13 @@ const UNIVERSITY_UNITS: PresetSubject[] = [
   U('BCM 214', 'Macroeconomics', 'School of Business & Economics', 'course'),
 ];
 
+/** The whole starter list for a type of school. Schools that mix sections use sections.ts instead. */
 export function presetFor(type: InstitutionType): Preset {
   switch (type) {
+    case 'combined':
+      return { ...presetFor('comprehensive'), levels: [...PRE_PRIMARY, ...LOWER, ...UPPER, ...JUNIOR, ...SENIOR], subjects: CBE_AREAS, departments: SENIOR_DEPARTMENTS };
+    case 'international':
+      return { periodKind: 'term', levels: [], subjects: [], departments: SENIOR_DEPARTMENTS };
     case 'primary':
       return { periodKind: 'term', levels: [...PRE_PRIMARY, ...LOWER, ...UPPER], subjects: pick(['pre_primary', 'lower_primary', 'upper_primary']), departments: K12_DEPARTMENTS };
     case 'comprehensive':
@@ -196,12 +227,19 @@ export function departmentKind(name: string): 'academic' | 'administrative' | 'f
 }
 
 /** Suggested calendar for a year. Editable: schools must align with the MoE/senate calendar. */
-export function suggestedPeriods(kind: 'term' | 'semester', year: number) {
+/** Ministry of Education dates where they are published (2027: circular of 19 October 2026). */
+export function suggestedPeriods(kind: 'term' | 'semester', year: number, upperOnly = false) {
   if (kind === 'semester')
     return [
       { name: 'Semester 1', startsOn: `${year}-01-12`, endsOn: `${year}-04-30` },
       { name: 'Semester 2', startsOn: `${year}-05-11`, endsOn: `${year}-08-28` },
       { name: 'Semester 3', startsOn: `${year}-09-07`, endsOn: `${year}-12-18` },
+    ];
+  if (year === 2027)
+    return [
+      { name: 'Term 1', startsOn: '2027-01-04', endsOn: upperOnly ? '2027-04-02' : '2027-04-09' },
+      { name: 'Term 2', startsOn: '2027-05-03', endsOn: '2027-07-30' },
+      { name: 'Term 3', startsOn: '2027-08-30', endsOn: '2027-11-05' },
     ];
   return [
     { name: 'Term 1', startsOn: `${year}-01-05`, endsOn: `${year}-04-02` },

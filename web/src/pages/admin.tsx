@@ -7,6 +7,8 @@ import { useAuth } from '../lib/auth';
 import { fmtDate, timeAgo, TYPE_LABEL, fmtNum } from '../lib/format';
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Select, Spinner, Stat, useToast } from '../components/ui';
 import { ViewAsMenu } from '../components/DemoSwitcher';
+import { Link } from 'react-router-dom';
+import { LogoUpload } from '../components/website/LogoUpload';
 
 // ═════════════ Settings: institution profile + attendance policy
 export function SettingsPage({ section }: { section?: 'attendance' }) {
@@ -32,12 +34,13 @@ function InstitutionSettings() {
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
-  useEffect(() => { if (data) setF({ name: data.name, motto: data.motto ?? '', region: data.region ?? '', email: data.email ?? '', primaryColor: data.primaryColor, logoUrl: data.logoUrl ?? '', currency: data.currency, locale: data.locale, timezone: data.timezone }); }, [data]);
+  useEffect(() => { if (data) setF({ name: data.name, motto: data.motto ?? '', region: data.region ?? '', phone: data.phone ?? '', email: data.email ?? '', primaryColor: data.primaryColor, logoUrl: data.logoUrl ?? '', currency: data.currency, locale: data.locale, timezone: data.timezone }); }, [data]);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!f) return <Spinner />;
   const save = async () => {
     setBusy(true); setErr(null);
-    try { await api.patch('/institution', f); toast('Institution updated'); await refresh(); } catch (e) { setErr(e); } finally { setBusy(false); }
+    try { await api.patch('/institution', { ...f, phone: f.phone || undefined, logoUrl: undefined }); // the logo saves by itself
+      toast('Institution updated'); await refresh(); } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   return (
     <Card title="Institution profile" subtitle={TYPE_LABEL[data.type]}>
@@ -56,12 +59,17 @@ function InstitutionSettings() {
               <Input value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })} />
             )}
           </Field>
+          <Field label="Phone" error={fieldError(err, 'phone')}><Input type="tel" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
           <Field label="Email" error={fieldError(err, 'email')}><Input value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
           <Field label="Brand colour" error={fieldError(err, 'primaryColor')} hint="Used for buttons and highlights across your school’s workspace">
             <div className="flex gap-2"><input type="color" value={f.primaryColor} onChange={(e) => setF({ ...f, primaryColor: e.target.value })} className="h-9 w-12 cursor-pointer rounded-lg border border-surface-line" aria-label="Pick colour" /><Input value={f.primaryColor} onChange={(e) => setF({ ...f, primaryColor: e.target.value })} /></div>
           </Field>
-          <Field label="Logo URL (https)" error={fieldError(err, 'logoUrl')} hint="Logo upload arrives with file storage"><Input value={f.logoUrl} onChange={(e) => setF({ ...f, logoUrl: e.target.value })} placeholder="https://…" /></Field>
+          <div><p className="label">Logo</p><LogoUpload value={f.logoUrl} name={f.name} onChange={(url) => setF((x: any) => ({ ...x, logoUrl: url ?? '' }))} /></div>
         </div>
+        <Link to="/app/settings/website" className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-surface-line p-4 transition duration-300 ease-out hover:bg-surface-sunken">
+          <span><span className="body-4 block">Your website</span><span className="caption-5 mt-1 block text-ink-soft">Fill details from your website, add an Apply button to it, or use a free page.</span></span>
+          <span aria-hidden className="text-ink-faint">→</span>
+        </Link>
         <div className="rounded-2xl bg-surface-sunken p-4">
           <p className="body-4">Regional settings</p>
           <p className="caption-5 mt-1 text-ink-soft">Dates, lateness rules and phone formats follow these, not the server. Country: {me?.country?.name ?? data.country}.</p>
@@ -232,7 +240,7 @@ export function PlatformPage() {
       <PageHeader
         title={<span className="flex items-center gap-2"><ShieldCheck className="h-6 w-6 text-brand" /> Platform console</span>}
         description="Institutions, subscriptions and usage. Learner records are not accessible from here."
-        actions={<><ViewAsMenu /><Button variant="secondary" onClick={async () => { await logout(); location.href = '/login'; }}>Sign out</Button></>}
+        actions={<><Link to="/platform/posts"><Button variant="secondary">Public posts</Button></Link><ViewAsMenu /><Button variant="secondary" onClick={async () => { await logout(); location.href = '/login'; }}>Sign out</Button></>}
       />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Institutions" value={data.totals.institutions} />

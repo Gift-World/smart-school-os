@@ -11,7 +11,7 @@ import { DemoPicker } from '../components/DemoSwitcher';
 import { TwoFactorPrompt } from './security';
 import { CodeEntry, type CodeSent } from '../components/CodeEntry';
 import { LandingPage } from '../components/landing/LandingPage';
-import { TYPE_LABEL, firstNameOf, fmtTime } from '../lib/format';
+import { firstNameOf, fmtTime } from '../lib/format';
 import { useLang, useT } from '../lib/i18n';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 
@@ -24,7 +24,7 @@ function BrandLink({ dark }: { dark?: boolean }) {
 }
 
 // ───── Auth layout: form on the left, calm navy panel with a live-feeling insight on the right
-function AuthLayout({ title, subtitle, children, aside }: { title: string; subtitle?: ReactNode; children: ReactNode; aside?: ReactNode }) {
+export function AuthLayout({ title, subtitle, children, aside }: { title: string; subtitle?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="grid min-h-screen bg-white lg:grid-cols-[1fr_minmax(0,560px)]">
       <div className="flex flex-col px-4 py-6 sm:px-10">
@@ -252,158 +252,6 @@ export function Login() {
           <p className="caption-5 mt-1 text-ink-soft">{t('auth.justLookingSub')}</p>
           <Button variant="secondary" className="mt-3" onClick={() => setShowPassword(true)}>{t('auth.exploreDemo')} <ArrowRight className="h-4 w-4" /></Button>
         </div>
-      )}
-    </AuthLayout>
-  );
-}
-
-// ───── Register institution (2 steps)
-export function Register() {
-  const { refresh } = useAuth();
-  const t = useT();
-  const { lang } = useLang();
-  const navigate = useNavigate();
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [sent, setSent] = useState<CodeSent | null>(null);
-  const [codeError, setCodeError] = useState<string | null>(null);
-  const [inst, setInst] = useState({ name: '', type: 'comprehensive', curriculum: 'CBE', country: 'KE', region: '', phone: '' });
-  const [countries, setCountries] = useState<{ code: string; name: string; currency: string; regionLabel: string; regions?: string[]; phone: { example: string }; curricula: string[]; dataProtection: string }[]>([]);
-  useEffect(() => {
-    api.get<any[]>('/auth/countries').then(setCountries).catch(() => setCountries([]));
-  }, []);
-  const country = countries.find((c) => c.code === inst.country);
-  const [admin, setAdmin] = useState({ fullName: '', email: '', phone: '', password: '' });
-  const [consent, setConsent] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-
-  const fe = (n: string) => fieldError(error, n);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (step === 1) {
-      if (inst.name.trim().length < 3) return setError(new ApiError(422, t('reg.enterInstName'), { 'institution.name': [t('reg.enterInstName')] }));
-      setError(null);
-      return setStep(2);
-    }
-    // Step 2: check the details, then email a code to prove the address.
-    if (admin.fullName.trim().length < 3) return setError(new ApiError(422, t('reg.enterFullName'), { 'admin.fullName': [t('reg.enterFullName')] }));
-    if (!/^\S+@\S+\.\S+$/.test(admin.email)) return setError(new ApiError(422, t('reg.enterWorkEmail'), { 'admin.email': [t('reg.validEmail')] }));
-    if (admin.password.length < 10) return setError(new ApiError(422, t('reg.longerPassword'), { 'admin.password': [t('reg.passwordHint')] }));
-    if (!consent) return setError(new ApiError(422, t('reg.authorised'), { consent: [t('reg.authorisedLong')] }));
-    setBusy(true);
-    setError(null);
-    try {
-      await sendCode();
-      setStep(3);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const sendCode = async () => {
-    setSent(await api.post<CodeSent>('/auth/signup/send-code', { email: admin.email, language: lang }));
-    setCodeError(null);
-  };
-  const create = async (code: string) => {
-    setBusy(true);
-    setCodeError(null);
-    try {
-      await api.post('/auth/register-institution', {
-        institution: { ...inst, region: inst.region || undefined, phone: inst.phone || undefined, curriculum: ['tvet', 'college', 'university'].includes(inst.type) ? inst.curriculum || 'CBET' : inst.curriculum },
-        admin: { ...admin, phone: admin.phone || undefined },
-        consent,
-        verification: { codeId: sent!.codeId, code },
-      });
-      await refresh();
-      navigate('/app/setup/academics');
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 410 || err.status === 429 || fieldError(err, 'code'))) return setCodeError(err.message);
-      setError(err);
-      setStep(fieldError(err, 'institution') ? 1 : 2);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <AuthLayout
-      title={step === 1 ? t('auth.registerInstitution') : step === 2 ? t('reg.title2') : t('reg.title3')}
-      subtitle={<>{t('reg.step', { n: step })} · {t('reg.already')} <Link to="/login" className="font-medium text-brand hover:underline">{t('auth.signIn')}</Link></>}
-    >
-      {step === 3 && sent ? (
-        <CodeEntry sent={sent} onComplete={create} onResend={sendCode} busy={busy} error={codeError} submitLabel={t('reg.createInstitution')}>
-          <button type="button" className="text-sm font-medium text-ink-soft hover:text-ink" onClick={() => setStep(2)}>{t('reg.changeEmail')}</button>
-        </CodeEntry>
-      ) : (
-      <form onSubmit={submit} className="space-y-4" noValidate>
-        {error instanceof Error && !(error instanceof ApiError && error.fields && Object.keys(error.fields).length) && <Alert tone="bad">{error.message}</Alert>}
-        {step === 1 ? (
-          <>
-            <Field label={t('reg.instName')} error={fe('institution.name')}>
-              <Input value={inst.name} onChange={(e) => setInst({ ...inst, name: e.target.value })} placeholder={t('reg.instNamePh')} autoFocus />
-            </Field>
-            <Field label={t('reg.instType')} hint={t('reg.instTypeHint')}>
-              <Select value={inst.type} onChange={(e) => setInst({ ...inst, type: e.target.value })}>
-                {Object.entries(TYPE_LABEL).map(([k, v]) => (
-                  <option key={k} value={k}>{v}</option>
-                ))}
-              </Select>
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t('reg.country')} error={fe('institution.country')} hint={country ? t('reg.currencyHint', { c: country.currency }) : undefined}>
-                <Select value={inst.country} onChange={(e) => setInst({ ...inst, country: e.target.value, region: '' })}>
-                  {(countries.length ? countries : [{ code: 'KE', name: 'Kenya' }]).map((c) => (
-                    <option key={c.code} value={c.code}>{c.name}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label={!country || country.regionLabel === 'County' ? t('reg.county') : country.regionLabel} error={fe('institution.region')}>
-                {country?.regions ? (
-                  <Select value={inst.region} onChange={(e) => setInst({ ...inst, region: e.target.value })}>
-                    <option value="">{t('reg.select', { x: (country.regionLabel === 'County' ? t('reg.county') : country.regionLabel).toLowerCase() })}</option>
-                    {country.regions.map((r) => (
-                      <option key={r} value={r}>{r}</option>
-                    ))}
-                  </Select>
-                ) : (
-                  <Input value={inst.region} onChange={(e) => setInst({ ...inst, region: e.target.value })} />
-                )}
-              </Field>
-            </div>
-            <Field label={t('reg.schoolPhone')} error={fe('institution.phone')}>
-              <Input value={inst.phone} onChange={(e) => setInst({ ...inst, phone: e.target.value })} placeholder={country?.phone.example ?? '0712 345 678'} inputMode="tel" />
-            </Field>
-            <Button type="submit" size="lg" className="w-full">{t('common.continue')} <ArrowRight className="h-4 w-4" /></Button>
-          </>
-        ) : (
-          <>
-            <Field label={t('reg.fullName')} error={fe('admin.fullName')}>
-              <Input value={admin.fullName} onChange={(e) => setAdmin({ ...admin, fullName: e.target.value })} autoComplete="name" autoFocus />
-            </Field>
-            <Field label={t('reg.workEmail')} error={fe('admin.email') ?? fe('email')}>
-              <Input type="email" value={admin.email} onChange={(e) => setAdmin({ ...admin, email: e.target.value })} autoComplete="email" />
-            </Field>
-            <Field label={t('reg.mobile')} error={fe('admin.phone')}>
-              <Input value={admin.phone} onChange={(e) => setAdmin({ ...admin, phone: e.target.value })} placeholder={country?.phone.example ?? '0712 345 678'} inputMode="tel" />
-            </Field>
-            <Field label={t('auth.password')} error={fe('admin.password')} hint={t('reg.passwordHint')}>
-              <PasswordInput value={admin.password} onChange={(e) => setAdmin({ ...admin, password: e.target.value })} autoComplete="new-password" />
-            </Field>
-            <label className="flex items-start gap-2.5 text-sm text-ink-soft">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--brand))]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-              <span>
-                {t('reg.consentA')} <Link to="/legal/terms" className="font-semibold text-brand">{t('reg.terms')}</Link> {t('reg.consentB', { law: country?.dataProtection ?? 'Data Protection Act, 2019', country: country ? ` (${country.name})` : '' })}
-              </span>
-            </label>
-            {fe('consent') && <p className="text-xs text-bad">{fe('consent')}</p>}
-            <div className="flex gap-2">
-              <Button type="button" variant="secondary" size="lg" className="shrink-0" onClick={() => setStep(1)}>{t('reg.back')}</Button>
-              <Button type="submit" size="lg" className="min-w-0 flex-1" loading={busy}>{t('reg.emailMeCode')}</Button>
-            </div>
-          </>
-        )}
-      </form>
       )}
     </AuthLayout>
   );

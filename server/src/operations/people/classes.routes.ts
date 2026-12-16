@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { attachSubjects, schoolProfile } from '../academics/setup.js';
+import { sectionOf } from '../academics/sections.js';
 import { subjectsILead } from '../departments/service.js';
 import { z } from 'zod';
 import { requirePerm, tenant, audit, can, myStaffId, type Env } from '../../core/identity/context.js';
@@ -10,10 +12,11 @@ export const classRoutes = new Hono<Env>();
 classRoutes.get('/classes', async (c) => {
   const auth = requirePerm(c, 'classes.view', 'classes.manage');
   const today = localDate();
-  const rows = await tenant(auth, async (tx) =>
-    (
-      await tx.query(
-        `select c.id, c.name, c.stream, c.room, c.capacity, l.id as "levelId", l.name as level, l.stage,
+  const rows = await tenant(auth, async (tx) => {
+    const { type } = await schoolProfile(tx, auth.institutionId);
+    const list = (
+      await tx.query<any>(
+        `select c.id, c.name, c.stream, c.room, c.capacity, l.id as "levelId", l.name as level, l.stage, to_jsonb(l) ->> 'curriculum' as curriculum,
           c.class_teacher_id as "classTeacherId", t.full_name as "classTeacher",
           (select count(*) from students s where s.class_id = c.id and s.status = 'active')::int as learners,
           (select count(*) from class_subjects cs where cs.class_id = c.id)::int as subjects,
@@ -23,8 +26,9 @@ classRoutes.get('/classes', async (c) => {
         order by l.sort_order, c.name`,
         [today],
       )
-    ).rows,
-  );
+    ).rows;
+    return list.map((r) => ({ ...r, section: sectionOf(r.stage, r.curriculum, type) }));
+  });
   return c.json(rows);
 });
 
@@ -53,12 +57,7 @@ classRoutes.post('/classes', async (c) => {
           [auth.institutionId, input.levelId, year?.id ?? null, name, input.stream ?? null, input.room ?? null, input.capacity ?? null, input.classTeacherId ?? null],
         )
       ).rows[0];
-      // Attach learning areas that apply to this level's stage.
-      await tx.query(
-        `insert into class_subjects (institution_id, class_id, subject_id)
-         select $1, $2, s.id from subjects s where $3 = any(s.stages) on conflict do nothing`,
-        [auth.institutionId, cls.id, level.stage],
-      );
+      await attachSubjects(tx, auth.institutionId, cls.id);
       await audit(tx, auth, 'class.created', 'class', cls.id, { name });
       return { id: cls.id, name };
     });

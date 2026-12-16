@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -279,7 +280,7 @@ function Details({ paper, doc, change, setContent }: { paper: PaperFull; doc: Do
       {tab === 'details' && (
         <div className="space-y-4 border-t border-surface-line p-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Class"><Input aria-label="Class" value={c.header.classLabel} maxLength={80} onChange={(e) => head({ classLabel: e.target.value })} /></Field>
+            <Field label={say('Class')}><Input aria-label={say('Class')} value={c.header.classLabel} maxLength={80} onChange={(e) => head({ classLabel: e.target.value })} /></Field>
             <Field label="Term"><Input aria-label="Term" value={c.header.term} maxLength={80} onChange={(e) => head({ term: e.target.value })} /></Field>
             <Field label="Time allowed"><Input aria-label="Time allowed" value={c.header.time} maxLength={60} placeholder="e.g. 1 hour 30 minutes" onChange={(e) => head({ time: e.target.value })} /></Field>
             <Field label="Out of how many marks?">
@@ -294,7 +295,7 @@ function Details({ paper, doc, change, setContent }: { paper: PaperFull; doc: Do
           <Field label="Instructions" hint="One on each line. They are numbered for you.">
             <RichText value={c.header.instructions} onChange={(instructions) => head({ instructions })} label="Instructions" placeholder="e.g. Answer all the questions." maxLength={2000} />
           </Field>
-          <Toggle label="Spaces for name, number, class and date" checked={c.header.boxes} onChange={(boxes) => head({ boxes })} />
+          <Toggle label={say('Spaces for name, number, class and date')} checked={c.header.boxes} onChange={(boxes) => head({ boxes })} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="body-4">Language of the headings</span>
             <Segmented label="Language of the headings" value={c.lang} onChange={(lang) => setContent((x) => ({ ...x, lang }))} options={[{ value: 'en', label: 'English' }, { value: 'sw', label: 'Kiswahili' }]} />
@@ -311,9 +312,9 @@ function Details({ paper, doc, change, setContent }: { paper: PaperFull; doc: Do
               </button>
             ))}
           </div>
-          <Toggle label="Lines for answers" description="Turn off if learners write in a separate answer book." checked={c.look.lines} onChange={(lines) => look({ lines })} />
+          <Toggle label="Lines for answers" description={say('Turn off if learners write in a separate answer book.')} checked={c.look.lines} onChange={(lines) => look({ lines })} />
           <Toggle label="School logo" description={paper.school.logoUrl ? undefined : <>Your school has no logo yet. A school leader can add it in <Link to="/app/settings" className="font-medium text-brand hover:underline">Settings</Link>.</>} checked={c.look.logo} onChange={(logo) => look({ logo })} />
-          <Toggle label={`“Set by ${paper.setterName ?? 'the teacher'}” at the bottom`} checked={c.look.setBy} onChange={(setBy) => look({ setBy })} />
+          <Toggle label={`“Set by ${paper.setterName ?? say('the teacher')}” at the bottom`} checked={c.look.setBy} onChange={(setBy) => look({ setBy })} />
         </div>
       )}
     </section>

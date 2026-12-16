@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -138,7 +139,7 @@ export function TransportPage() {
   ]);
   return (
     <div>
-      <PageHeader eyebrow="Campus" title="Transport" description={canOperate && !canManage ? 'Your route for today. Start the trip, tick each learner, finish the trip.' : 'Bus routes, riders and today’s trips, live.'} />
+      <PageHeader eyebrow="Campus" title="Transport" description={canOperate && !canManage ? say('Your route for today. Start the trip, tick each learner, finish the trip.') : 'Bus routes, riders and today’s trips, live.'} />
       {bar}
       {tab === 'my' && <DriverView />}
       {tab === 'today' && <TransportToday />}
@@ -220,7 +221,7 @@ function TripSheet({ id, onBack }: { id: string; onBack: () => void }) {
     try {
       const r = await api.post<any>(`/transport/trips/${id}/marks`, { studentId, status, notify });
       setData({ ...data, riders: riders.map((x: any) => (x.studentId === studentId ? { ...x, boardedAt: r.boardedAt, droppedAt: r.droppedAt, absent: r.absent } : x)) });
-      if (r.sms?.queued) toast(`Parent texted.`);
+      if (r.sms?.queued) toast(say(`Parent texted.`));
     } catch (e) {
       toast(errText(e), 'bad');
     } finally {
@@ -260,7 +261,7 @@ function TripSheet({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
       {canMark && !done && (
         <div className="card mb-4 p-4">
-          <Toggle checked={notify} onChange={setNotify} label="Text parents" description={`An SMS when their child ${evening ? 'boards and is dropped off' : 'boards and arrives'}. Only parents who agreed to SMS.`} />
+          <Toggle checked={notify} onChange={setNotify} label={say('Text parents')} description={say`An SMS when their child ${evening ? 'boards and is dropped off' : 'boards and arrives'}. Only parents who agreed to SMS.`} />
         </div>
       )}
       {!riders.length && <Card><EmptyState icon={<Users />} title="No riders on this trip" /></Card>}
@@ -1004,7 +1005,7 @@ function GateBoarders() {
     <div className="mt-5 grid gap-5 lg:grid-cols-2">
       {data.overdue > 0 && (
         <div className="lg:col-span-2">
-          <Alert tone="bad" title={`${data.overdue} boarder${data.overdue === 1 ? '' : 's'} not back on time`}>Tell the boarding master or house parent. Sign them in as soon as they arrive.</Alert>
+          <Alert tone="bad" title={`${data.overdue} boarder${data.overdue === 1 ? '' : 's'} not back on time`}>{say('Tell the boarding master or house parent. Sign them in as soon as they arrive.')}</Alert>
         </div>
       )}
       <Card title={`Boarders leaving today · ${data.leaving.length}`} subtitle="Approved exeats. Check the collector is on the pick-up list.">
@@ -1048,7 +1049,7 @@ function VisitorForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
           <Field label="Phone"><Input type="tel" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
           <Field label="ID: last 4 digits" error={fieldError(err, 'idLast4')} hint="Never the full number"><Input inputMode="numeric" maxLength={4} value={f.idLast4} onChange={(e) => setF({ ...f, idLast4: e.target.value })} /></Field>
         </div>
-        <Field label="Purpose of visit" error={fieldError(err, 'purpose')}><Input value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} placeholder="Meeting the class teacher" /></Field>
+        <Field label="Purpose of visit" error={fieldError(err, 'purpose')}><Input value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} placeholder={say('Meeting the class teacher')} /></Field>
         <PersonPicker kind="staff" value={host} onChange={setHost} label="Visiting (optional)" />
         <Field label="Vehicle registration (optional)"><Input value={f.vehicleReg} onChange={(e) => setF({ ...f, vehicleReg: e.target.value })} /></Field>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={saving} onClick={save}>Sign in</Button></div>
@@ -1093,7 +1094,7 @@ function PickupFlow({ onClose }: { onClose: () => void }) {
         </div>
         {!result.released && (
           <div className="mt-4 space-y-3">
-            <Field label="Release anyway? Say who approved it" error={fieldError(err, 'overrideNote')} hint="Only with a phone call to the parent or the principal’s approval."><Input value={override} onChange={(e) => setOverride(e.target.value)} placeholder="Principal phoned the mother at 11:05, she confirmed" /></Field>
+            <Field label="Release anyway? Say who approved it" error={fieldError(err, 'overrideNote')} hint={say('Only with a phone call to the parent or the principal’s approval.')}><Input value={override} onChange={(e) => setOverride(e.target.value)} placeholder="Principal phoned the mother at 11:05, she confirmed" /></Field>
             <Button variant="danger" className="w-full" loading={saving} disabled={override.length < 10} onClick={async () => { setResult(null); await submit(override); }}>Release on override</Button>
           </div>
         )}
@@ -1219,7 +1220,7 @@ function SickBay() {
                 <Badge tone={OUTCOME[v.outcome].tone}>{OUTCOME[v.outcome].label}</Badge>
                 {v.date === data.today && v.outcome === 'resting' && (
                   <div className="flex gap-1">
-                    <Button size="sm" variant="secondary" onClick={() => update(v.id, 'back_to_class')}>Back to class</Button>
+                    <Button size="sm" variant="secondary" onClick={() => update(v.id, 'back_to_class')}>{say('Back to class')}</Button>
                     <Button size="sm" variant="secondary" onClick={() => update(v.id, 'sent_home')}>Send home</Button>
                   </div>
                 )}
@@ -1273,7 +1274,7 @@ function VisitForm({ onClose, onSaved, learnerWord }: { onClose: () => void; onS
             ))}
           </div>
         </div>
-        {(f.outcome === 'sent_home' || f.outcome === 'referred') && <Toggle checked={f.notify} onChange={(v) => setF({ ...f, notify: v })} label="Text the parent" description={`Only if the parent agreed to SMS from the school about this ${learnerWord}.`} />}
+        {(f.outcome === 'sent_home' || f.outcome === 'referred') && <Toggle checked={f.notify} onChange={(v) => setF({ ...f, notify: v })} label={say('Text the parent')} description={say`Only if the parent agreed to SMS from the school about this ${learnerWord}.`} />}
         {err && !fieldError(err, 'complaint') ? <Alert tone="bad">{errText(err)}</Alert> : null}
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={saving} disabled={!who} onClick={save}>Save visit</Button></div>
       </div>

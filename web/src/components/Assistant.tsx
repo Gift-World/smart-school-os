@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -141,9 +142,9 @@ export function AiBriefCard() {
             <li key={i.key} className="flex items-start gap-3 px-5 py-3.5">
               <span className={clsx('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold', i.severity === 3 ? 'bg-red-50 text-bad' : i.severity === 2 ? 'bg-amber-50 text-warn' : 'bg-brand-soft text-brand')}>{idx + 1}</span>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-ink">{i.title}</p>
+                <p className="text-sm font-semibold text-ink">{say(i.title)}</p>
                 <p className="caption-5 mt-0.5 text-ink-soft">
-                  {i.detail}
+                  {say(i.detail)}
                   {i.owner ? ` Owner: ${i.owner}.` : ''}
                 </p>
               </div>

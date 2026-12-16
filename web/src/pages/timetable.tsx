@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -102,7 +103,7 @@ export function TimetablePage() {
       <PageHeader
         eyebrow="Timetable"
         title={week.data?.title ?? 'Timetable'}
-        description={editable ? 'Tap a lesson to change it. Teachers can never be booked in two places at once.' : 'The weekly lesson plan. Today is highlighted and the current lesson is marked.'}
+        description={editable ? say('Tap a lesson to change it. Teachers can never be booked in two places at once.') : 'The weekly lesson plan. Today is highlighted and the current lesson is marked.'}
         actions={
           m.canManage ? (
             <>
@@ -127,8 +128,8 @@ export function TimetablePage() {
           }}
         >
           {m.myStaffId && <option value="mine">My timetable</option>}
-          <optgroup label="Classes">{m.classes.map((c) => <option key={c.id} value={`class:${c.id}`}>{c.name}</option>)}</optgroup>
-          <optgroup label="Teachers">{m.teachers.map((t) => <option key={t.id} value={`teacher:${t.id}`}>{t.name}</option>)}</optgroup>
+          <optgroup label={say('Classes')}>{m.classes.map((c) => <option key={c.id} value={`class:${c.id}`}>{c.name}</option>)}</optgroup>
+          <optgroup label={say('Teachers')}>{m.teachers.map((t) => <option key={t.id} value={`teacher:${t.id}`}>{t.name}</option>)}</optgroup>
         </Select>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="sm" aria-label="Previous week" onClick={() => setWeekOf(shiftDate(weekOf, -7))}><CaretLeft className="h-4 w-4" /></Button>
@@ -143,9 +144,9 @@ export function TimetablePage() {
       ) : !week.data ? (
         <Spinner />
       ) : !week.data.hasStaffRecord ? (
-        <EmptyState icon={<CalendarClock className="h-6 w-6" />} title="No personal timetable" description="Your account is not linked to a staff record, so there is no timetable of your own. Pick a class or teacher above." />
+        <EmptyState icon={<CalendarClock className="h-6 w-6" />} title="No personal timetable" description={say('Your account is not linked to a staff record, so there is no timetable of your own. Pick a class or teacher above.')} />
       ) : week.data.slots.length === 0 && !editable ? (
-        <EmptyState icon={<CalendarClock className="h-6 w-6" />} title="No lessons yet" description={m.canManage ? 'Use Auto-generate to build the timetable from class allocations.' : 'The timetable has not been published yet.'} />
+        <EmptyState icon={<CalendarClock className="h-6 w-6" />} title="No lessons yet" description={m.canManage ? say('Use Auto-generate to build the timetable from class allocations.') : 'The timetable has not been published yet.'} />
       ) : (
         <WeekGrid week={week.data} onCell={editable ? (weekday, period, slot) => setEdit({ weekday, period, slot }) : undefined} />
       )}
@@ -163,7 +164,7 @@ function SlotCard({ slot, view, current }: { slot: Slot; view: Week['view']; cur
   return (
     <div className={clsx('h-full rounded-lg border px-2 py-1.5 text-left', slot.isCover ? 'border-dashed border-brand bg-brand-soft text-ink' : subjectColour(slot.subjectName), current && 'ring-2 ring-brand ring-offset-1')}>
       <p className="truncate text-xs font-semibold">{slot.subjectName}</p>
-      <p className="truncate text-[11px] opacity-80">{view === 'class' ? slot.teacherName ?? 'No teacher' : slot.className}{slot.room ? ` · ${slot.room}` : ''}</p>
+      <p className="truncate text-[11px] opacity-80">{view === 'class' ? slot.teacherName ?? say('No teacher') : slot.className}{slot.room ? ` · ${slot.room}` : ''}</p>
       {slot.isCover && <p className="truncate text-[11px] font-semibold text-brand">Cover for {slot.coveringFor ?? 'a colleague'}</p>}
       {slot.cover && <p className="truncate text-[11px] font-semibold text-brand">Cover: {slot.cover.teacherName}</p>}
     </div>
@@ -233,7 +234,7 @@ function WeekGrid({ week, onCell }: { week: Week; onCell?: (weekday: number, per
                   {week.days.map((d) => {
                     const here = at(d.weekday, p.id);
                     return (
-                      <td key={d.weekday} className={clsx('h-16 p-1 align-top', d.weekday === todayWd && 'bg-brand-soft/40')}>
+                      <td key={d.weekday} className={clsx('h-16 p-1 align-top', d.weekday === todayWd && 'bg-brand-soft')}>
                         <button
                           className={clsx('flex h-full w-full flex-col gap-1 rounded-lg text-left transition duration-300 ease-out', onCell && 'hover:-translate-y-px hover:shadow-pop', !onCell && 'cursor-default')}
                           disabled={!onCell}
@@ -286,17 +287,17 @@ function EditSlotModal({ meta, classId, className, defaultRoom, weekday, period,
         <p className="caption-4 text-ink-soft">{period.startsAt}–{period.endsAt}</p>
         {err && <Alert tone="bad" title="Not saved">{err}</Alert>}
         {options.length === 0 ? (
-          <Alert tone="warn">This class has no learning areas allocated yet. Add them in Classes first.</Alert>
+          <Alert tone="warn">{say('This class has no learning areas allocated yet. Add them in Classes first.')}</Alert>
         ) : (
           <>
-            <Field label="Learning area">
+            <Field label={say('Learning area')}>
               <Select value={subjectId} onChange={(e) => { setSubjectId(e.target.value); setTeacherId(options.find((o) => o.subjectId === e.target.value)?.teacherId ?? ''); }}>
                 {options.map((o) => <option key={o.subjectId} value={o.subjectId}>{o.subjectName}</option>)}
               </Select>
             </Field>
-            <Field label="Teacher" hint="Defaults to the teacher allocated to this learning area.">
+            <Field label={say('Teacher')} hint={say('Defaults to the teacher allocated to this learning area.')}>
               <Select value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-                <option value="">No teacher yet</option>
+                <option value="">{say('No teacher yet')}</option>
                 {meta.teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </Select>
             </Field>
@@ -341,7 +342,7 @@ function GenerateModal({ classId, className, onClose, onApplied }: { meta: Meta;
   return (
     <Modal open onClose={onClose} title="Auto-generate timetable" wide>
       <div className="space-y-4">
-        <p className="body-6 text-ink-soft">Owlbrain spreads each learning area across the week (at most two a day), using the teachers allocated in Classes and the weekly lesson counts for each grade. Nothing changes until you apply.</p>
+        <p className="body-6 text-ink-soft">{say('Owlbrain spreads each learning area across the week (at most two a day), using the teachers allocated in Classes and the weekly lesson counts for each grade. Nothing changes until you apply.')}</p>
         {classId && (
           <div className="inline-flex rounded-lg border border-surface-line bg-white p-0.5 text-sm" role="tablist">
             <button role="tab" aria-selected={scope === 'class'} onClick={() => { setScope('class'); setPlan(null); }} className={clsx('rounded-md px-4 py-1.5', scope === 'class' ? 'bg-brand text-white' : 'text-ink-soft')}>{className} only</button>
@@ -351,8 +352,8 @@ function GenerateModal({ classId, className, onClose, onApplied }: { meta: Meta;
         {err && <Alert tone="bad">{err}</Alert>}
         {plan && (
           <div className="space-y-3">
-            <Alert tone={plan.unplaced.length ? 'warn' : 'ok'} title={`${plan.lessons} lessons for ${plan.classes} class${plan.classes === 1 ? '' : 'es'}`}>
-              {plan.unplaced.length ? `${plan.unplaced.reduce((a, u) => a + u.missing, 0)} lesson(s) could not be placed. See below.` : 'Every lesson fits without a teacher clash.'}
+            <Alert tone={plan.unplaced.length ? 'warn' : 'ok'} title={say`${plan.lessons} lessons for ${plan.classes} class${plan.classes === 1 ? '' : 'es'}`}>
+              {plan.unplaced.length ? `${plan.unplaced.reduce((a, u) => a + u.missing, 0)} lesson(s) could not be placed. See below.` : say('Every lesson fits without a teacher clash.')}
             </Alert>
             {plan.unplaced.length > 0 && (
               <ul className="space-y-1 text-sm">
@@ -362,7 +363,7 @@ function GenerateModal({ classId, className, onClose, onApplied }: { meta: Meta;
             {plan.warnings.length > 0 && (
               <ul className="list-disc space-y-1 pl-5 text-xs text-ink-soft">{plan.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
             )}
-            <Alert tone="warn">Applying replaces the current timetable for {scope === 'class' ? className : 'every class'}, including any cover already assigned to those lessons.</Alert>
+            <Alert tone="warn">Applying replaces the current timetable for {scope === 'class' ? className : say('every class')}, including any cover already assigned to those lessons.</Alert>
           </div>
         )}
         <div className="flex justify-end gap-2">
@@ -480,7 +481,7 @@ export function CoverPage() {
       <PageHeader
         eyebrow="Timetable"
         title="Lesson cover"
-        description={data ? `${fmtLongDate(date)}. Lessons whose teacher is on leave${data.isToday ? ` or has not clocked in by ${data.schoolStartsAt}` : ''}.` : fmtLongDate(date)}
+        description={data ? say`${fmtLongDate(date)}. Lessons whose teacher is on leave${data.isToday ? ` or has not clocked in by ${data.schoolStartsAt}` : ''}.` : fmtLongDate(date)}
         actions={
           <>
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value || today)} className="w-auto" aria-label="Date" />
@@ -506,9 +507,9 @@ export function CoverPage() {
               </ul>
             )}
           </Card>
-          <Card title={data.lessons.length ? (open ? `${open} lesson${open === 1 ? '' : 's'} need cover` : 'All lessons are covered') : 'No lessons need cover'} subtitle={data.lessons.length ? 'Suggestions are free that period and present: same learning area first, then the lightest day.' : undefined}>
+          <Card title={data.lessons.length ? (open ? `${open} lesson${open === 1 ? '' : 's'} need cover` : 'All lessons are covered') : 'No lessons need cover'} subtitle={data.lessons.length ? say('Suggestions are free that period and present: same learning area first, then the lightest day.') : undefined}>
             {data.lessons.length === 0 ? (
-              <div className="p-5"><EmptyState icon={<CheckCircle2 className="h-6 w-6" />} title="Nothing to cover" description="No teacher with lessons on this day is away." /></div>
+              <div className="p-5"><EmptyState icon={<CheckCircle2 className="h-6 w-6" />} title="Nothing to cover" description={say('No teacher with lessons on this day is away.')} /></div>
             ) : (
               <ul className="divide-y divide-surface-line">
                 {data.lessons.map((l) => {
@@ -526,11 +527,11 @@ export function CoverPage() {
                           <Button size="sm" variant="ghost" onClick={() => remove(l)} loading={busy === l.slotId}>Remove</Button>
                         </div>
                       ) : !top ? (
-                        <Badge tone="bad">No free teacher this period</Badge>
+                        <Badge tone="bad">{say('No free teacher this period')}</Badge>
                       ) : (
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                           {l.suggestions.length > 1 && (
-                            <Select aria-label="Cover teacher" value={picked} onChange={(e) => setChoice({ ...choice, [l.slotId]: e.target.value })} className="h-8 py-0 text-xs sm:w-64">
+                            <Select aria-label={say('Cover teacher')} value={picked} onChange={(e) => setChoice({ ...choice, [l.slotId]: e.target.value })} className="h-8 py-0 text-xs sm:w-64">
                               {l.suggestions.map((s) => <option key={s.teacherId} value={s.teacherId}>{s.name}{s.sameSubject ? ' · same area' : ''} · {s.lessonsToday} lessons</option>)}
                             </Select>
                           )}
@@ -779,7 +780,7 @@ export function CorrectionsPage() {
   };
   return (
     <div>
-      <PageHeader eyebrow="Attendance" title="Register corrections" description={data.canReview ? 'Review changes teachers have asked for. Your own corrections apply straight away.' : 'Ask for a learner’s mark to be changed. A school leader reviews it before the register changes.'} />
+      <PageHeader eyebrow="Attendance" title="Register corrections" description={data.canReview ? say('Review changes teachers have asked for. Your own corrections apply straight away.') : say('Ask for a learner’s mark to be changed. A school leader reviews it before the register changes.')} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <CorrectionForm leader={data.canReview} onSaved={reload} />
         <div className="space-y-6">
@@ -863,19 +864,19 @@ function CorrectionForm({ leader, onSaved }: { leader: boolean; onSaved: () => v
     }
   };
   return (
-    <Card title={leader ? 'Correct a mark' : 'Ask for a correction'} subtitle={leader ? 'Applies immediately and is recorded in the audit log.' : 'Only for classes you teach.'}>
+    <Card title={leader ? 'Correct a mark' : 'Ask for a correction'} subtitle={leader ? 'Applies immediately and is recorded in the audit log.' : say('Only for classes you teach.')}>
       {!classes.data ? <Spinner /> : classes.data.length === 0 ? (
-        <div className="p-5"><EmptyState icon={<ClipboardList className="h-6 w-6" />} title="No classes" description="You are not assigned to any class yet." /></div>
+        <div className="p-5"><EmptyState icon={<ClipboardList className="h-6 w-6" />} title={say('No classes')} description={say('You are not assigned to any class yet.')} /></div>
       ) : (
         <div className="space-y-4 p-5">
           {err instanceof ApiError && <Alert tone="bad">{err.message}</Alert>}
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Class"><Select value={classId} onChange={(e) => { setClassId(e.target.value); setStudentId(''); }}>{classes.data.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+            <Field label={say('Class')}><Select value={classId} onChange={(e) => { setClassId(e.target.value); setStudentId(''); }}>{classes.data.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
             <Field label="Date" error={fieldError(err, 'date')}><Input type="date" value={date} max={schoolToday()} onChange={(e) => { setDate(e.target.value || schoolToday()); setStudentId(''); }} /></Field>
           </div>
-          <Field label="Learner">
+          <Field label={say('Learner')}>
             <Select value={studentId} onChange={(e) => setStudentId(e.target.value)} disabled={!marks.data}>
-              <option value="">{marks.loading ? 'Loading…' : 'Choose a learner'}</option>
+              <option value="">{marks.loading ? 'Loading…' : say('Choose a learner')}</option>
               {marks.data?.map((m) => <option key={m.id} value={m.id} disabled={m.pendingCorrection}>{m.name} · {markLabel(m.status)}{m.pendingCorrection ? ' (waiting for review)' : ''}</option>)}
             </Select>
           </Field>

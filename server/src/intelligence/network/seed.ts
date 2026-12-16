@@ -123,7 +123,6 @@ async function seedCrossSchool(
   const ahead = (days: number, hour: number) => `${days} days ${hour} hours`; // from today 00:00 UTC
 
   // Ruth (Elimu Bora) is open to contact; Elimu Bora is a peer school created by the core seed.
-  await tx.query(`insert into staff_profiles (user_id, about, visible_to_schools) values ($1,'Opening Grade 9 next year. Always keen to learn from other heads.',true) on conflict (user_id) do nothing`, [U.ruth]);
   await tx.query(`insert into staff_profiles (user_id, visible_to_schools) values ($1, true) on conflict (user_id) do nothing`, [U.charles]);
 
   // ── Accepted connections between sample schools (never a pending request into Mwangaza).

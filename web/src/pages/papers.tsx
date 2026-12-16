@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Exam, LockSimple, UserSwitch } from '@phosphor-icons/react';
@@ -63,16 +64,16 @@ export function PapersPage() {
   };
   const empty: Record<View, ReactNode> = {
     mine: <EmptyState icon={<Exam />} title="Set your first paper" description="Pick a ready start, type your questions and print it with the school’s name on top." action={<Button onClick={() => open('new')}><Plus className="h-4 w-4" /> New paper</Button>} />,
-    approve: <EmptyState icon={<CheckCircle2 />} title="Nothing to approve" description="Papers show here when a teacher sends them to you." />,
-    all: <EmptyState icon={<Exam />} title="No papers yet" description="Ask a teacher to set a paper, or start one yourself." action={<Button onClick={() => open('ask')}>Ask a teacher</Button>} />,
+    approve: <EmptyState icon={<CheckCircle2 />} title="Nothing to approve" description={say('Papers show here when a teacher sends them to you.')} />,
+    all: <EmptyState icon={<Exam />} title="No papers yet" description={say('Ask a teacher to set a paper, or start one yourself.')} action={<Button onClick={() => open('ask')}>{say('Ask a teacher')}</Button>} />,
   };
   return (
     <div>
       <PageHeader
         title="Exam papers"
-        description="Only the teacher setting a paper can open it until it is sent for approval."
+        description={say('Only the teacher setting a paper can open it until it is sent for approval.')}
         actions={<>
-          {leads && <Button variant="secondary" className="h-11" onClick={() => open('ask')}>Ask a teacher</Button>}
+          {leads && <Button variant="secondary" className="h-11" onClick={() => open('ask')}>{say('Ask a teacher')}</Button>}
           <Button className="h-11" onClick={() => open('new')}><Plus className="h-4 w-4" /> New paper</Button>
         </>}
       />
@@ -111,7 +112,7 @@ function PaperTile({ p, onGive, onRemove, showSetter }: { p: PaperCard; onGive: 
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy/5 text-ink-soft"><LockSimple className="h-5 w-5" weight="fill" aria-label="Locked" /></span>
         </div>
         <p className="caption-5 mt-2 text-ink-soft">
-          {p.setterGone ? 'The teacher setting this paper has left.' : <>Only <span className="font-semibold text-ink">{p.setterName}</span> can open this until it is sent for approval.</>}
+          {p.setterGone ? say('The teacher setting this paper has left.') : <>Only <span className="font-semibold text-ink">{p.setterName}</span> can open this until it is sent for approval.</>}
         </p>
         <div className="mt-auto flex min-h-[44px] flex-wrap items-center justify-between gap-2 pt-2">
           <span className="caption-5 text-ink-soft">{p.dueOn && writing(p) ? <Due on={p.dueOn} /> : p.status === 'changes_requested' ? 'Changes were asked for' : 'Being written'}</span>

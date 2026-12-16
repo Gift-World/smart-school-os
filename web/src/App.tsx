@@ -2,7 +2,7 @@ import { Navigate, Outlet, Route, Routes, useLocation, Link } from 'react-router
 import { useAuth } from './lib/auth';
 import { AppShell, PortalShell } from './components/AppShell';
 import { Spinner, EmptyState, Button, Logo } from './components/ui';
-import { Landing, Login, Register, AcceptInvite, ClockPage } from './pages/public';
+import { Landing, Login, AcceptInvite, ClockPage } from './pages/public';
 import { LegalPage } from './pages/legal';
 import { lazy, Suspense } from 'react';
 
@@ -15,7 +15,7 @@ const StaffDashboard = named(others, 'StaffDashboard');
 const StudentDashboard = named(others, 'StudentDashboard');
 const TeacherDashboard = named(others, 'TeacherDashboard');
 const setup = () => import('./pages/setup');
-const SetupChecklist = named(setup, 'SetupChecklist');
+const SetupPage = named(setup, 'SetupPage');
 const AcademicStructure = named(setup, 'AcademicStructure');
 const people = () => import('./pages/people');
 const StaffPage = named(people, 'StaffPage');
@@ -25,6 +25,7 @@ const StudentsPage = named(people, 'StudentsPage');
 const StudentDetail = named(people, 'StudentDetail');
 const attendance = () => import('./pages/attendance');
 const AttendancePage = named(attendance, 'AttendancePage');
+const SignUpPage = named(() => import('./pages/register'), 'Register');
 const RegisterPage = named(attendance, 'RegisterPage');
 const KioskPage = named(attendance, 'KioskPage');
 const admin = () => import('./pages/admin');
@@ -61,6 +62,17 @@ const ReportsPage = named(() => import('./pages/reports'), 'ReportsPage');
 const ReceiptsPage = named(() => import('./pages/receipts'), 'ReceiptsPage');
 const DepartmentsPage = named(() => import('./pages/departments'), 'DepartmentsPage');
 const DepartmentPage = named(() => import('./pages/departments'), 'DepartmentPage');
+const SupportPage = named(() => import('./pages/support'), 'SupportPage');
+const PlatformPostsPage = named(() => import('./pages/support'), 'PlatformPostsPage');
+const publicSupport = () => import('./pages/public-support');
+const SupportListPage = named(publicSupport, 'SupportListPage');
+const SupportNeedPage = named(publicSupport, 'SupportNeedPage');
+const SupportOfferPage = named(publicSupport, 'SupportOfferPage');
+const OfferSuggestPage = named(publicSupport, 'OfferSuggestPage');
+const publicJobs = () => import('./pages/public-jobs');
+const JobsListPage = named(publicJobs, 'JobsListPage');
+const JobPage = named(publicJobs, 'JobPage');
+const JobStatusPage = named(publicJobs, 'JobStatusPage');
 const RecognitionPage = named(() => import('./pages/recognition'), 'RecognitionPage');
 const ChatPage = named(() => import('./pages/chat'), 'ChatPage');
 const ColleaguesPage = named(() => import('./pages/colleagues'), 'ColleaguesPage');
@@ -79,6 +91,8 @@ const PaperPage = named(papers, 'PaperPage');
 const admissions = () => import('./pages/admissions');
 const AdmissionsPage = named(admissions, 'AdmissionsPage');
 const ApplyPage = named(() => import('./components/admissions/Apply'), 'ApplyPage');
+const SchoolSitePage = named(() => import('./components/website/SchoolPage'), 'SchoolSitePage');
+const WebsiteSettingsPage = named(() => import('./pages/website'), 'WebsiteSettingsPage');
 const ApplyStatusPage = named(() => import('./components/admissions/ApplyStatus'), 'ApplyStatusPage');
 const security = () => import('./pages/security');
 const ForgotPasswordPage = named(security, 'ForgotPasswordPage');
@@ -138,16 +152,25 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
+      <Route path="/register" element={<SignUpPage />} />
       <Route path="/invite/:token" element={<AcceptInvite />} />
       <Route path="/clock" element={<ClockPage />} />
       <Route path="/legal/:doc" element={<LegalPage />} />
+      <Route path="/school/:slug" element={<SchoolSitePage />} />
       <Route path="/apply/:slug" element={<ApplyPage />} />
       <Route path="/apply/:slug/status" element={<ApplyStatusPage />} />
+      <Route path="/support" element={<SupportListPage />} />
+      <Route path="/support/give" element={<OfferSuggestPage />} />
+      <Route path="/support/offers/:id" element={<SupportOfferPage />} />
+      <Route path="/support/:id" element={<SupportNeedPage />} />
+      <Route path="/jobs" element={<JobsListPage />} />
+      <Route path="/jobs/status" element={<JobStatusPage />} />
+      <Route path="/jobs/:id" element={<JobPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/platform" element={<PlatformPage />} />
+        <Route path="/platform/posts" element={<PlatformPostsPage />} />
         <Route path="/app/attendance/kiosk" element={<KioskPage />} />
         <Route path="/app" element={<TenantArea />}>
           <Route index element={<TodayPage />} />
@@ -163,13 +186,17 @@ export default function App() {
             <Route path="people" element={<ColleaguesPage />} />
             <Route path="people/:userId" element={<PersonPage />} />
           </Route>
+          {/* Managers run it; other staff only see the open jobs (the API decides too). */}
+          <Route element={<RequirePerm perms={['institution.manage', 'students.manage', 'finance.manage', 'staff.manage', 'attendance.clock', 'staff.view']} />}>
+            <Route path="support" element={<SupportPage />} />
+          </Route>
           <Route element={<RequirePerm perms={['children.view']} />}>
             <Route path="children" element={<ParentDashboard />} />
           </Route>
           <Route element={<RequirePerm perms={['attendance.record', 'attendance.record.any', 'students.view.assigned']} />}>
             <Route path="notes" element={<NotesPage />} />
           </Route>
-          <Route path="setup" element={<SetupChecklist />} />
+          <Route path="setup" element={<SetupPage />} />
           <Route element={<RequirePerm perms={['academics.manage']} />}>
             <Route path="setup/academics" element={<AcademicStructure />} />
           </Route>
@@ -280,6 +307,9 @@ export default function App() {
           <Route element={<RequirePerm perms={['institution.manage', 'attendance.policy.manage']} />}>
             <Route path="settings" element={<SettingsPage />} />
             <Route path="settings/attendance" element={<SettingsPage section="attendance" />} />
+          </Route>
+          <Route element={<RequirePerm perms={['institution.manage']} />}>
+            <Route path="settings/website" element={<WebsiteSettingsPage />} />
           </Route>
           <Route element={<RequirePerm perms={['audit.view']} />}>
             <Route path="audit" element={<AuditPage />} />

@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { ArrowDown, ArrowUp, Copy, ImageSquare, Trash, X, Plus } from '@phosphor-icons/react';
@@ -172,7 +173,7 @@ export function QuestionEditor({ q, no, paperId, lines, first, last, act }: { q:
       )}
 
       {(q.type === 'blanks' || (written && !parts)) && (
-        <Field label="Answer" hint="Only on the marking scheme. Learners never see it.">
+        <Field label="Answer" hint={say('Only on the marking scheme. Learners never see it.')}>
           <RichText value={q.answer} onChange={(answer) => set({ answer })} label={answerLabel} placeholder="What earns the marks?" maxLength={3000} />
         </Field>
       )}

@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useEffect, useState, type FormEvent } from 'react';
 import { clsx } from 'clsx';
 import { PaperPlaneTilt } from '@phosphor-icons/react';
@@ -53,7 +54,7 @@ function Setup({ data, onDone, onCancel }: { data: Data; onDone: () => void; onC
     setErr(null);
     try {
       await api.post('/admissions/returning', { forYear: year, levelIds: ids, replyBy });
-      toast('Parents can now answer in the app');
+      toast(say('Parents can now answer in the app'));
       onDone();
     } catch (e2) {
       setErr(e2);
@@ -61,7 +62,7 @@ function Setup({ data, onDone, onCancel }: { data: Data; onDone: () => void; onC
       setBusy(false);
     }
   };
-  if (!withLearners.length) return <EmptyState title={`No ${t.learners} in classes yet`} description={`Place ${t.learners} in classes first, then ask their families.`} />;
+  if (!withLearners.length) return <EmptyState title={say`No ${t.learners} in classes yet`} description={say`Place ${t.learners} in classes first, then ask their families.`} />;
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
       <p className="body-6 text-ink-soft">Each {t.guardian} sees one question per child in the app: is your child coming back? No SMS is sent.</p>
@@ -95,7 +96,7 @@ function Overview({ round: r, onClass, onSetup, onRemind, onChanged }: { round: 
     setBusy(true);
     try {
       await api.post(`/admissions/returning/${r.id}/close`);
-      toast('Closed. Parents can no longer answer');
+      toast(say('Closed. Parents can no longer answer'));
       onChanged();
     } catch (e) {
       toast((e as Error).message, 'bad');
@@ -154,13 +155,13 @@ function ClassAnswers({ round, cls, onBack }: { round: Round; cls: { id: string;
       <Back onClick={onBack} />
       <h3 className="title-2 font-semibold">{cls.name}</h3>
       <p className="body-6 mb-3 text-ink-soft">If a family answers by phone, tap their answer here.</p>
-      {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <Skeleton className="h-48" /> : !data.length ? <EmptyState title="Nobody in this class" /> : (
+      {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <Skeleton className="h-48" /> : !data.length ? <EmptyState title={say('Nobody in this class')} /> : (
         <ul className="divide-y divide-surface-line rounded-2xl border border-surface-line">
           {data.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
               <div className="min-w-[10rem] flex-1">
                 <p className="body-5 font-semibold">{s.name}</p>
-                {s.guardianPhone ? <a href={`tel:${s.guardianPhone}`} className="caption-5 inline-flex items-center gap-1 text-ink-soft hover:text-ink"><Phone className="h-3.5 w-3.5" /> {s.guardianName}</a> : <p className="caption-5 text-ink-faint">No parent phone on file</p>}
+                {s.guardianPhone ? <a href={`tel:${s.guardianPhone}`} className="caption-5 inline-flex items-center gap-1 text-ink-soft hover:text-ink"><Phone className="h-3.5 w-3.5" /> {s.guardianName}</a> : <p className="caption-5 text-ink-faint">{say('No parent phone on file')}</p>}
               </div>
               <div className="flex rounded-xl bg-navy/5 p-1" role="group" aria-label={`Answer for ${s.name}`}>
                 {ANSWER.map(([k, l]) => <button key={k} disabled={round.closed} aria-pressed={s.answer === k} onClick={() => save(s.id, k)} className={clsx('h-11 rounded-lg px-3 text-xs font-semibold transition duration-300 ease-out', s.answer === k ? 'bg-white text-ink shadow-sm' : 'text-ink-soft hover:text-ink')}>{l}</button>)}

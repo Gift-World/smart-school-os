@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState } from 'react';
 import { clsx } from 'clsx';
 import { PaperPlaneTilt, ArrowCounterClockwise } from '@phosphor-icons/react';
@@ -45,14 +46,14 @@ export function MessagesPage() {
       <PageHeader
         eyebrow="Communication"
         title="Messages & SMS"
-        description="Every SMS Owlbrain sends to guardians and staff, including automatic absence alerts."
+        description={say('Every SMS Owlbrain sends to guardians and staff, including automatic absence alerts.')}
         actions={can('messages.send') && <Button onClick={() => setComposing(true)}><PaperPlaneTilt className="h-4 w-4" /> New SMS</Button>}
       />
       <div className="mb-4">
         {m.provider.live ? (
           <Alert tone="ok" title="Live: Africa's Talking">{m.provider.description}</Alert>
         ) : (
-          <Alert tone="warn" title="Simulated: messages are recorded here but not sent">No SMS leaves Owlbrain until an SMS provider (Africa's Talking) is connected. Contact guardians directly for anything urgent.</Alert>
+          <Alert tone="warn" title="Simulated: messages are recorded here but not sent">{say('No SMS leaves Owlbrain until an SMS provider (Africa\'s Talking) is connected. Contact guardians directly for anything urgent.')}</Alert>
         )}
       </div>
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -186,9 +187,9 @@ function Outbox({ meta, onChange }: { meta: any; onChange: () => void }) {
 // ───── Compose
 type AudienceType = 'parents_all' | 'parents_classes' | 'parents_levels' | 'staff_all' | 'people';
 const AUDIENCES: { key: AudienceType; label: string; hint: string }[] = [
-  { key: 'parents_all', label: 'All parents', hint: 'Every guardian of an active learner' },
-  { key: 'parents_classes', label: 'Parents of classes', hint: 'Pick one or more classes' },
-  { key: 'parents_levels', label: 'Parents of grades', hint: 'Pick one or more grades' },
+  { key: 'parents_all', get label() { return say('All parents'); }, get hint() { return say('Every guardian of an active learner'); } },
+  { key: 'parents_classes', get label() { return say('Parents of classes'); }, get hint() { return say('Pick one or more classes'); } },
+  { key: 'parents_levels', get label() { return say('Parents of grades'); }, hint: 'Pick one or more grades' },
   { key: 'staff_all', label: 'All staff', hint: 'Teaching and support staff' },
   { key: 'people', label: 'People or a number', hint: 'Find a name, or type any phone number or email' },
 ];
@@ -281,7 +282,7 @@ function Compose({ meta, onClose, onSent }: { meta: any; onClose: () => void; on
           <span className="tabular-nums">{seg.units} / {seg.limit} characters</span>
           <span className={clsx('tabular-nums', seg.segments > 1 && 'text-warn')}>{seg.segments} SMS per person</span>
           {!seg.gsm && <span className="text-warn">Contains special characters or emoji: each SMS holds only 70 characters</span>}
-          <span className="flex items-center gap-1"><Info className="h-3.5 w-3.5" /> Counted with sample names; {'{guardian}'} becomes each parent’s first name, {'{learner}'} their children at the school.</span>
+          <span className="flex items-center gap-1"><Info className="h-3.5 w-3.5" /> Counted with sample names; {'{guardian}'}{say(' becomes each parent’s first name, ')}{'{learner}'} their children at the school.</span>
         </div>
 
         {preview && <PreviewPanel p={preview} />}
@@ -376,7 +377,7 @@ function PeoplePicker({ value, onChange }: { value: any[]; onChange: (v: any[]) 
           {results.filter((r) => !value.some((v) => v.id === r.id)).map((r) => (
             <li key={r.kind + r.id}>
               <button className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-surface-sunken" onClick={() => { onChange([...value, r]); setQ(''); }}>
-                <span><span className="body-5">{r.name}</span><span className="caption-5 block text-ink-soft">{r.kind === 'staff' ? 'Staff' : 'Guardian'}{r.detail ? ` · ${r.detail}` : ''}</span></span>
+                <span><span className="body-5">{r.name}</span><span className="caption-5 block text-ink-soft">{r.kind === 'staff' ? 'Staff' : say('Guardian')}{r.detail ? ` · ${r.detail}` : ''}</span></span>
                 {r.kind === 'guardian' && r.consent !== true && <Badge tone="warn">No SMS consent</Badge>}
               </button>
             </li>
@@ -400,7 +401,7 @@ function PreviewPanel({ p }: { p: any }) {
       {p.skipped > 0 && (
         <p className="caption-4 text-ink-soft">
           Not sent: {[p.skippedBreakdown.noConsent && `${p.skippedBreakdown.noConsent} without SMS consent`, p.skippedBreakdown.noPhone && `${p.skippedBreakdown.noPhone} without a phone number`, p.skippedBreakdown.duplicatePhone && `${p.skippedBreakdown.duplicatePhone} sharing a phone number`].filter(Boolean).join(', ')}.
-          {' '}Guardians with several children get one message.
+          {' '}{say('Guardians with several children get one message.')}
         </p>
       )}
       {p.emails > 0 && <p className="caption-4 text-ink-soft">{p.emails === 1 ? '1 goes' : `${p.emails} go`} by email (no SMS charge).</p>}

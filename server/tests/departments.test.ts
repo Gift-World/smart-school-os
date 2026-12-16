@@ -192,6 +192,34 @@ test('teachers at other schools: only those who chose to be found, and only afte
   assert.equal((await lake.get(`/api/people/${m}`)).status, 404);
 });
 
+test('connect: shared subjects come first, one tap to be found, and a profile shows only people you may see', async () => {
+  const winnie = await as('teacher@imara.test'); // teaches English, like Mary
+  const list = (await winnie.get('/api/people?where=others')).body;
+  assert.equal(list.visible, true);
+  const m = (await userId('teacher@mwangaza.test'))!;
+  assert.match(list.people.find((p: any) => p.userId === m).why, /Also teaches .*English/);
+  const why = list.people.map((p: any) => (p.why?.startsWith('Also teaches') ? 0 : p.why ? 1 : 2));
+  assert.deepEqual(why, [...why].sort());
+
+  const rosa = (await userId('rose.onyango@mwangaza.test'))!; // never turned it on
+  const page = (await winnie.get(`/api/people/${m}`)).body;
+  assert.ok(page.counts.classes > 0);
+  assert.equal([...page.also, ...page.both].some((p: any) => p.userId === rosa), false);
+  assert.ok([...page.also, ...page.both].every((p: any) => p.email === undefined && p.phone === undefined));
+  assert.ok((await caroline.get(`/api/people/${m}`)).body.also.length > 0); // colleagues do see each other
+
+  // Turning it off hides the person, and leaves the rest of the profile alone.
+  const me = (await userId('teacher@imara.test'))!;
+  const before = (await winnie.get('/api/people/me/profile')).body.profile;
+  assert.equal((await winnie.put('/api/people/me/visible', { on: false })).status, 200);
+  assert.equal((await mary.get(`/api/people/${me}`)).status, 404);
+  assert.deepEqual({ ...(await winnie.get('/api/people/me/profile')).body.profile, updatedAt: 0 }, { ...before, visibleToSchools: false, updatedAt: 0 });
+  assert.equal((await winnie.put('/api/people/me/visible', { on: true })).status, 200);
+  assert.equal((await mary.get(`/api/people/${me}`)).status, 200);
+  const parent = await as('parent@mwangaza.test');
+  assert.equal((await parent.put('/api/people/me/visible', { on: true })).status, 403);
+});
+
 test('recognition: leaders see suggestions first; nothing is public until they share it', async () => {
   assert.equal((await mary.get('/api/recognition/suggestions')).status, 403);
   const s = (await principal.get('/api/recognition/suggestions')).body;

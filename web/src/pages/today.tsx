@@ -15,6 +15,8 @@ import { AnnouncementList, ClockCard, StaffDashboard, TeacherDashboard } from '.
 import { TodayTimetableCard } from './timetable';
 import { ParentNotesCard } from './dashboards/Portal';
 import PrincipalDashboard from './dashboards/Principal';
+import { SectionCards } from './dashboards/Sections';
+import { say } from '../lib/say';
 import { NextThing, type TodayData } from './dashboards/NextThing';
 
 /**
@@ -171,6 +173,26 @@ function DoSomething() {
   );
 }
 
+/** A new school sees the next setup step here until everything is in place. */
+function SetupNext() {
+  const { can } = useAuth();
+  const t = useT();
+  const { data } = useApi<{ complete: boolean; steps: { key: string; label: string; done: boolean; href: string }[] }>(can('institution.manage') ? '/setup/checklist' : null);
+  const next = data?.steps.find((s) => !s.done);
+  if (!data || data.complete || !next) return null;
+  const done = data.steps.filter((s) => s.done).length;
+  return (
+    <Link to={done ? next.href : '/app/setup'} className="card mb-6 flex items-center gap-4 border-brand/30 p-4 transition duration-300 ease-out hover:border-brand">
+      <span className="min-w-0 flex-1">
+        <span className="caption-5 block text-ink-soft">{t('today.setup', { done, total: data.steps.length })}</span>
+        <span className="body-4 mt-0.5 block font-semibold">{say(next.label)}</span>
+        <span className="mt-2 block"><Progress value={(100 * done) / data.steps.length} /></span>
+      </span>
+      <ArrowRight className="h-5 w-5 shrink-0 text-brand" />
+    </Link>
+  );
+}
+
 export function TodayPage() {
   const { me, can } = useAuth();
   const t = useT();
@@ -194,6 +216,7 @@ export function TodayPage() {
         </div>
         {day.total > 0 && <><Ring done={day.done} total={day.total} /><span className="sr-only">{t('today.status.done', day)}</span></>}
       </header>
+      <SetupNext />
       {/* A trip not started or lunches to cook come before anything else, and never sit under an "All done". */}
       {duty && <div className="mb-6"><CampusDutyCards /></div>}
       <div className="grid items-start gap-6 lg:grid-cols-[1.1fr_1fr]">
@@ -207,6 +230,7 @@ export function TodayPage() {
         </div>
         <div className="space-y-6">
           <div className="hidden lg:block"><DoSomething /></div>
+          <SectionCards />
           {data ? <Numbers items={data.numbers} /> : !error && <Skeleton className="h-20" />}
           {!!news.data?.length && <Card title={t('today.news')} action={<Link to="/app/announcements" className="caption-3 text-brand">{t('common.seeAll')}</Link>}><AnnouncementList items={news.data.slice(0, 2)} /></Card>}
         </div>

@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -5,6 +6,7 @@ import { AlertOctagon, AlertTriangle, ArrowUpRight, Check, ChevronDown, Info, Us
 import { clsx } from 'clsx';
 import { useApi } from '../../lib/hooks';
 import { FeeSummaryCard } from './Others';
+import { SectionCards } from './Sections';
 import { MyCalendarCard } from '../calendar';
 import { BoardingDutyCard } from '../boarding';
 import { useTerms } from '../../lib/terms';
@@ -95,6 +97,8 @@ export default function PrincipalDashboard() {
         <Stat label="Enrolment" icon={<Users className="h-4 w-4" />} value={fmtNum(d.counts.learners)} sub={`${d.counts.classes} ${t.classes} · ${d.counts.teachers} ${t.teachers} · ${pct(d.counts.girls, d.counts.learners) ?? 0}% girls`} />
       </div>
 
+      <SectionCards />
+
       <AiBriefCard />
 
       {/* ── Three things requiring attention */}
@@ -124,7 +128,7 @@ export default function PrincipalDashboard() {
       <BoardingDutyCard />
 
       <div className="grid gap-4 lg:grid-cols-5">
-        <Card className="lg:col-span-3" title="Is attendance improving?" subtitle="Learner attendance and staff clock-in rate, last 15 school days">
+        <Card className="lg:col-span-3" title="Is attendance improving?" subtitle={say('Learner attendance and staff clock-in rate, last 15 school days')}>
           <div className="h-64 px-2 pb-3 pt-4">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={d.trend.map((t: any) => ({ ...t, label: fmtDate(t.date) }))} margin={{ left: -18, right: 12 }}>
@@ -152,7 +156,7 @@ export default function PrincipalDashboard() {
 
         <Card className="lg:col-span-2" title={`Which ${t.classes} are below target today?`} subtitle={`Share of ${t.learners} present, by ${t.klass}`}>
           {d.byClass.length === 0 ? (
-            <EmptyState title="No classes yet" action={<Link to="/app/classes"><Button size="sm">Create classes</Button></Link>} />
+            <EmptyState title={say('No classes yet')} action={<Link to="/app/classes"><Button size="sm">{say('Create classes')}</Button></Link>} />
           ) : (
             <div className="h-64 px-2 pb-3 pt-4">
               <ResponsiveContainer width="100%" height="100%">
@@ -243,16 +247,16 @@ function InsightCard({ insight: i, onChange }: { insight: Insight; onChange: () 
       <div className="flex items-start gap-3">
         <span className={clsx('mt-0.5 rounded-lg p-1.5', sevTone[i.severity])}>{sevIcon[i.severity]}</span>
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold leading-snug">{i.title}</h3>
-          <p className="mt-1 text-sm text-ink-soft">{i.what}</p>
+          <h3 className="text-sm font-semibold leading-snug">{say(i.title)}</h3>
+          <p className="mt-1 text-sm text-ink-soft">{say(i.what)}</p>
         </div>
       </div>
-      <p className="mt-3 text-sm"><span className="text-xs font-medium text-ink-faint">Next step · </span>{i.action}</p>
+      <p className="mt-3 text-sm"><span className="text-xs font-medium text-ink-faint">Next step · </span>{say(i.action)}</p>
       <div className="mt-2">
         <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 text-xs font-medium text-brand" aria-expanded={open}>
           Why{i.data.length > 0 && ` · ${i.data.length} records`} <ChevronDown className={clsx('h-3.5 w-3.5 transition', open && 'rotate-180')} />
         </button>
-        {open && <p className="mt-2 text-sm text-ink-soft">{i.why}</p>}
+        {open && <p className="mt-2 text-sm text-ink-soft">{say(i.why)}</p>}
         {open && i.data.length > 0 && (
             <ul className="mt-2 divide-y divide-surface-line rounded-lg border border-surface-line text-xs">
               {i.data.map((row) => (
@@ -265,7 +269,7 @@ function InsightCard({ insight: i, onChange }: { insight: Insight; onChange: () 
         )}
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-surface-line pt-3 text-xs">
-        <span className="text-ink-soft">Owner: <span className="font-medium text-ink">{i.responsible}</span></span>
+        <span className="text-ink-soft">Owner: <span className="font-medium text-ink">{say(i.responsible)}</span></span>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={i.status === 'open' ? 'warn' : i.status === 'acknowledged' ? 'brand' : 'ok'}>{i.status}</Badge>
           {can('insights.manage') && i.status === 'open' && <Button size="sm" variant="secondary" loading={busy} onClick={() => setStatus('acknowledged')}>Acknowledge</Button>}

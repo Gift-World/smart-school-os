@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState } from 'react';
 import { clsx } from 'clsx';
 import { Trash } from '@phosphor-icons/react';
@@ -32,7 +33,7 @@ export function RolesPage() {
       <PageHeader
         eyebrow="Settings"
         title="Roles & permissions"
-        description="Decide what each role can see and do. A person can hold several roles, for example a teacher who is also the registrar."
+        description={say('Decide what each role can see and do. A person can hold several roles, for example a teacher who is also the registrar.')}
         actions={<Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" /> New role</Button>}
       />
       <div className="mb-6 inline-flex rounded-xl bg-navy/5 p-1 text-sm" role="tablist">
@@ -51,7 +52,7 @@ export function RolesPage() {
                   <button onClick={() => setSelected(r.id)} className={clsx('flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition duration-300 ease-out', r.id === selected ? 'bg-brand-soft' : 'hover:bg-surface-sunken')}>
                     <span className="min-w-0">
                       <span className="body-5 flex items-center gap-1.5 font-semibold">{r.locked && <Lock className="h-3.5 w-3.5 text-ink-faint" />}{r.name}</span>
-                      <span className="caption-5 block text-ink-soft">{r.dashboardName}</span>
+                      <span className="caption-5 block text-ink-soft">{say(r.dashboardName)}</span>
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
                       <Badge>{r.memberCount} {r.memberCount === 1 ? 'person' : 'people'}</Badge>
@@ -108,7 +109,7 @@ function RoleEditor({ role, meta, people, onChange, onDeleted }: { role: any; me
             <Field label="Role name" error={fieldError(err, 'name')}><Input value={name} disabled={role.locked} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Lands on" hint="The home screen people with this role see first">
               <Select value={dashboard} disabled={role.locked} onChange={(e) => setDashboard(e.target.value)}>
-                {meta.dashboards.map((d: any) => <option key={d.key} value={d.key}>{d.name}</option>)}
+                {meta.dashboards.map((d: any) => <option key={d.key} value={d.key}>{say(d.name)}</option>)}
               </Select>
             </Field>
           </div>
@@ -124,11 +125,11 @@ function RoleEditor({ role, meta, people, onChange, onDeleted }: { role: any; me
         {meta.areas.map((a: any) => {
           const on = a.permissions.filter((p: any) => perms.includes(p.key)).length;
           return (
-            <Card key={a.key} title={<span className="flex items-center gap-2">{a.label} <Badge tone={on ? 'brand' : 'neutral'}>{on}/{a.permissions.length}</Badge></span>} subtitle={a.description}
+            <Card key={a.key} title={<span className="flex items-center gap-2">{say(a.label)} <Badge tone={on ? 'brand' : 'neutral'}>{on}/{a.permissions.length}</Badge></span>} subtitle={say(a.description)}
               action={!role.locked && <button className="caption-4 text-brand hover:underline" onClick={() => a.permissions.forEach((p: any) => toggle(p.key, on < a.permissions.length))}>{on < a.permissions.length ? 'Allow all' : 'Clear'}</button>}>
               <div className="p-2">
                 {a.permissions.map((p: any) => (
-                  <Checkbox key={p.key} label={p.description} description={p.key === 'roles.manage' ? 'At least one role with members must keep this, so the school cannot lock itself out' : undefined} checked={perms.includes(p.key)} disabled={role.locked} onChange={(v) => toggle(p.key, v)} />
+                  <Checkbox key={p.key} label={say(p.description)} description={p.key === 'roles.manage' ? 'At least one role with members must keep this, so the school cannot lock itself out' : undefined} checked={perms.includes(p.key)} disabled={role.locked} onChange={(v) => toggle(p.key, v)} />
                 ))}
               </div>
             </Card>
@@ -179,7 +180,7 @@ function CreateRole({ meta, onClose, onCreated }: { meta: any; onClose: () => vo
   return (
     <Modal open onClose={onClose} title="New role">
       <div className="space-y-4">
-        <Field label="Name" error={fieldError(err, 'name')} hint="For example Exams Officer, Librarian or Head of Department"><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+        <Field label="Name" error={fieldError(err, 'name')} hint={say('For example Exams Officer, Librarian or Head of Department')}><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
         <Field label="Start from">
           <Select value={source} onChange={(e) => setSource(e.target.value)}>
             <optgroup label="Owlbrain templates">{meta.templates.map((t: any) => <option key={t.key} value={`template:${t.key}`}>{t.name} template</option>)}</optgroup>
@@ -190,7 +191,7 @@ function CreateRole({ meta, onClose, onCreated }: { meta: any; onClose: () => vo
         <Field label="Lands on" hint="Leave as is to use the starting role’s home screen">
           <Select value={dashboard} onChange={(e) => setDashboard(e.target.value)}>
             <option value="">Same as the starting role</option>
-            {meta.dashboards.map((d: any) => <option key={d.key} value={d.key}>{d.name}</option>)}
+            {meta.dashboards.map((d: any) => <option key={d.key} value={d.key}>{say(d.name)}</option>)}
           </Select>
         </Field>
         {err instanceof Error && !fieldError(err, 'name') && <Alert tone="bad">{err.message}</Alert>}

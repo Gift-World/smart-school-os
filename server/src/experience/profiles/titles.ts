@@ -23,7 +23,7 @@ export async function titlesFor(tx: Tx, pairs: { institutionId: string; userId: 
   ready ||= !!(await tx.query<{ t: string | null }>(`select to_regclass('staff_titles')::text as t`)).rows[0]?.t;
   const rows = (
     await tx.query<any>(
-      `select s.id, p.inst, p.uid, ${ready ? 'coalesce(s.job_title, w.job)' : 's.job_title'} as job,
+      `select s.id, p.inst, p.uid, (select i.institution_type from institutions i where i.id = p.inst) as type, ${ready ? 'coalesce(s.job_title, w.job)' : 's.job_title'} as job,
          (select json_agg(x.name order by x.n desc, x.name) from (select su.name, count(*) as n from class_subjects cs join subjects su on su.id = cs.subject_id where cs.teacher_id = s.id group by su.name) x) as subjects,
          (select string_agg(c.name, ', ' order by c.name) from classes c where c.class_teacher_id = s.id) as classes
          ${
@@ -43,13 +43,13 @@ export async function titlesFor(tx: Tx, pairs: { institutionId: string; userId: 
     rows.map((r) => {
       const subjects: string[] = json(r.subjects);
       const departments: Titles['departments'] = json(r.departments);
-      const teaches = subjects.length ? `${list(subjects.slice(0, 2))} teacher` : null;
+      const teaches = subjects.length ? `${list(subjects.slice(0, 2))} ${r.type === 'tvet' ? 'trainer' : r.type === 'college' || r.type === 'university' ? 'lecturer' : 'teacher'}` : null;
       const titles = [
         ...(GENERIC.test(r.job) && teaches ? [] : [r.job]),
         ...json(r.extra),
-        ...departments.filter((d) => d.role !== 'member').map((d) => `${d.role === 'head' ? 'Head' : 'Assistant head'} of ${d.name}`),
+        ...departments.filter((d) => d.role !== 'member').map((d) => (/^(school|faculty) of/i.test(d.name) ? `${d.role === 'head' ? 'Dean' : 'Assistant dean'}, ${d.name}` : `${d.role === 'head' ? 'Head' : 'Assistant head'} of ${d.name}`)),
         ...(teaches ? [teaches] : []),
-        ...(r.classes ? [`Class teacher, ${r.classes}`] : []),
+        ...(r.classes ? [`${r.type === 'university' ? 'Cohort coordinator' : r.type === 'tvet' ? 'Class trainer' : r.type === 'college' ? 'Class lecturer' : 'Class teacher'}, ${r.classes}`] : []),
       ];
       return [`${r.inst}:${r.uid}`, { titles: [...new Set(titles.map(String))], subjects, departments, staffId: r.id }];
     }),

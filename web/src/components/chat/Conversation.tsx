@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -237,7 +238,7 @@ export function Conversation({ id, focusId, onBack, onChanged, onGone }: { id: s
         {!t ? <Skeleton className="h-11 w-56" /> : t.kind === 'direct' && t.userId ? <Link to={`/app/people/${t.userId}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 hover:bg-surface-sunken" aria-label={`${t.title}, open profile`}>{head}</Link> : <button onClick={() => setDetails(true)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 hover:bg-surface-sunken">{head}</button>}
         {t && <button onClick={() => setDetails(true)} className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-soft hover:bg-navy/5" aria-label="Chat details"><DotsThreeVertical weight="bold" className="h-5 w-5" />{!!open?.asking.length && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-brand" />}</button>}
       </header>
-      {t?.crossSchool && <p className="caption-5 flex shrink-0 items-center justify-center gap-1.5 border-b border-amber-100 bg-amber-50 px-3 py-1.5 text-center text-amber-800"><LockSimple weight="fill" className="h-3.5 w-3.5 shrink-0" /> Another school is in this chat. Keep learners’ names and details out of it.</p>}
+      {t?.crossSchool && <p className="caption-5 flex shrink-0 items-center justify-center gap-1.5 border-b border-amber-100 bg-amber-50 px-3 py-1.5 text-center text-amber-800"><LockSimple weight="fill" className="h-3.5 w-3.5 shrink-0" />{say(' Another school is in this chat. Keep learners’ names and details out of it.')}</p>}
 
       <div className="relative min-h-0 flex-1">
         <div ref={box} onScroll={onScroll} className="chat-paper h-full overflow-y-auto overscroll-contain px-3 py-3 sm:px-6" role="log" aria-label="Messages">
@@ -316,7 +317,7 @@ export function Conversation({ id, focusId, onBack, onChanged, onGone }: { id: s
         {info && open && <ReadBy m={info} members={open.members.filter((x) => !x.me)} />}
       </Modal>
       {report && <ReportModal m={report} onClose={() => setReport(null)} />}
-      <Confirm open={!!sure} title="Send this to another school?" text={`${sure?.message ?? ''} Learners’ details should stay in your school.`} yes="Send anyway" onYes={() => { const m = sure!.m; setSure(null); void deliver(m, true); }} onClose={() => { setText(sure!.m.body); setSure(null); }} />
+      <Confirm open={!!sure} title="Send this to another school?" text={say`${sure?.message ?? ''} Learners’ details should stay in your school.`} yes="Send anyway" onYes={() => { const m = sure!.m; setSure(null); void deliver(m, true); }} onClose={() => { setText(sure!.m.body); setSure(null); }} />
       {details && open && <Details open={open} onClose={() => setDetails(false)} onChanged={() => { void poll(); onChanged(); }} onLeft={() => { setDetails(false); onGone(); }} />}
       {photo && (
         <div role="dialog" aria-label="Photo" onClick={() => setPhoto(null)} className="fixed inset-0 z-[80] flex items-center justify-center bg-black/90 p-4">
@@ -421,7 +422,7 @@ function Details({ open, onClose, onChanged, onLeft }: { open: Open; onClose: ()
     <Modal open onClose={onClose} title={t.kind === 'direct' ? t.title : t.kind === 'channel' ? 'Channel' : 'Group'}>
       <div className="space-y-5">
         {t.kind !== 'direct' && (
-          <div className="flex items-center gap-4"><Face t={t} size={64} /><div className="min-w-0"><p className="title-2 font-semibold">{t.title}</p><p className="caption-5 text-ink-soft">{members.length} people{t.departmentId && ' · follows the department'}</p>{t.about && <p className="body-6 mt-1">{t.about}</p>}</div></div>
+          <div className="flex items-center gap-4"><Face t={t} size={64} /><div className="min-w-0"><p className="title-2 font-semibold">{t.title}</p><p className="caption-5 text-ink-soft">{members.length} people{t.departmentId && say(' · follows the department')}</p>{t.about && <p className="body-6 mt-1">{t.about}</p>}</div></div>
         )}
         {asking.length > 0 && (
           <div className="rounded-xl border border-brand/20 bg-brand-soft p-3">

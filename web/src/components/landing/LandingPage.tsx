@@ -625,7 +625,7 @@ function Stories() {
 // ───── FAQ
 const FAQS: { q: string; a: ReactNode }[] = [
   { q: 'Can I try it without signing up?', a: 'Yes. Open the live demo and choose a person, from the principal to a parent or the bus driver. No email or password is needed.' },
-  { q: 'Which institutions is Owlbrain for?', a: 'Primary, comprehensive, CBE junior and senior schools, 8-4-4 secondary schools during the transition, TVET institutions, colleges and universities. They share one platform; your type sets the levels, calendar and vocabulary.' },
+  { q: 'Which institutions is Owlbrain for?', a: 'Primary, comprehensive, CBE junior and senior schools, 8-4-4 secondary schools during the transition, Cambridge schools, TVET institutions, colleges and universities. You can tick more than one, for example primary, junior and senior together. What you choose sets the classes, subjects, words and dashboards.' },
   { q: 'Can parents pay fees with M-Pesa?', a: 'Yes, through M-Pesa STK Push with automatic allocation and receipts. It runs in simulation until your school connects its own Safaricom Daraja keys, so nothing pretends to be live before it is.' },
   { q: 'Is Owlbrain ready for CBE?', a: 'Levels from PP1 to Grade 12, CBE learning areas, rubric based assessments with EE, ME, AE and BE, report cards and KNEC SBA export are built in. 8-4-4 classes can run alongside while they finish.' },
   { q: 'Who can see our learners’ data?', a: 'Only people your school invites, and only what their role allows. Schools are isolated at the database level, and sensitive actions are written to an audit log your principal can read.' },
@@ -685,11 +685,12 @@ function Footer() {
   const cols = [
     { h: 'Product', l: [['#institutions', 'Institutions'], ['#how', 'How it works'], ['#roles', 'Roles'], ['#assistant', 'Assistant'], ['#fees', 'Fees and M-Pesa']] },
     { h: 'Get started', l: [['/login', 'Explore the live demo'], ['/register', 'Register your school'], ['/login', 'Sign in']] },
+    { h: 'Community', l: [['/support', 'Support a learner'], ['/support/give', 'Give a scholarship'], ['/jobs', 'Jobs in schools']] },
     { h: 'Trust', l: [['#trust', 'Data protection'], ['/legal/privacy', 'Privacy'], ['/legal/terms', 'Terms']] },
   ];
   return (
     <footer className="mx-auto max-w-6xl px-4 pb-10 pt-16 sm:px-6">
-      <div className="grid gap-10 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+      <div className="grid gap-10 md:grid-cols-[1.4fr_repeat(4,1fr)]">
         <div>
           <Logo />
           <p className="body-6 mt-4 max-w-xs text-ink-soft">The intelligence behind better education. We help every school notice every learner, in time.</p>

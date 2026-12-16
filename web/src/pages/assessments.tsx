@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -72,8 +73,8 @@ export function AssessmentsPage() {
   const subjects = [...new Map(areas.map((a) => [a.subjectId, a.subjectName])).entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   const shown = areas.filter((a) => (!classF || a.classId === classF) && (!subjectF || a.subjectId === subjectF));
   const tabs: { key: Tab; label: string }[] = [
-    { key: 'areas', label: data.seesAll ? 'School overview' : 'My learning areas' },
-    { key: 'summary', label: 'Class summary' },
+    { key: 'areas', label: data.seesAll ? 'School overview' : say('My learning areas') },
+    { key: 'summary', label: say('Class summary') },
     { key: 'attention', label: 'Needs attention' },
     ...(data.canManage ? [{ key: 'setup' as Tab, label: 'Rubric & strands' }] : []),
   ];
@@ -99,26 +100,26 @@ export function AssessmentsPage() {
         <>
           {data.seesAll && (
             <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Stat label="Coverage this term" value={data.totals.coveragePct == null ? '—' : `${data.totals.coveragePct}%`} sub="Learning areas with at least one assessment" tone={data.totals.coveragePct >= 90 ? 'ok' : data.totals.coveragePct >= 70 ? 'warn' : 'bad'} />
-              <Stat label="Assessed in last 14 days" value={data.totals.recentCoveragePct == null ? '—' : `${data.totals.recentCoveragePct}%`} sub="Of class learning areas" />
+              <Stat label={say('Coverage this term')} value={data.totals.coveragePct == null ? '—' : `${data.totals.coveragePct}%`} sub={say('Learning areas with at least one assessment')} tone={data.totals.coveragePct >= 90 ? 'ok' : data.totals.coveragePct >= 70 ? 'warn' : 'bad'} />
+              <Stat label="Assessed in last 14 days" value={data.totals.recentCoveragePct == null ? '—' : `${data.totals.recentCoveragePct}%`} sub={say('Of class learning areas')} />
               <Stat label="Results recorded" value={data.totals.recordedPct == null ? '—' : `${data.totals.recordedPct}%`} sub={`${data.totals.assessments} assessments`} />
               <Stat label="Waiting for results" value={data.totals.pending} sub="Assessments not fully recorded" tone={data.totals.pending ? 'warn' : 'ok'} />
             </div>
           )}
           {areas.length > 0 && (
             <div className="mb-4 flex flex-wrap gap-2">
-              <Select aria-label="Filter by class" value={classF} onChange={(e) => setClassF(e.target.value)} className="w-auto">
-                <option value="">All classes</option>
+              <Select aria-label={say('Filter by class')} value={classF} onChange={(e) => setClassF(e.target.value)} className="w-auto">
+                <option value="">{say('All classes')}</option>
                 {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>
-              <Select aria-label="Filter by learning area" value={subjectF} onChange={(e) => setSubjectF(e.target.value)} className="w-auto">
-                <option value="">All learning areas</option>
+              <Select aria-label={say('Filter by learning area')} value={subjectF} onChange={(e) => setSubjectF(e.target.value)} className="w-auto">
+                <option value="">{say('All learning areas')}</option>
                 {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </Select>
             </div>
           )}
           {areas.length === 0 ? (
-            <Card><EmptyState icon={<ClipboardList className="h-5 w-5" />} title="No learning areas assigned to you yet" description="Once you are allocated a class or learning area, it will appear here so you can record assessments." /></Card>
+            <Card><EmptyState icon={<ClipboardList className="h-5 w-5" />} title={say('No learning areas assigned to you yet')} description={say('Once you are allocated a class or learning area, it will appear here so you can record assessments.')} /></Card>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {shown.map((a) => <AreaCard key={`${a.classId}:${a.subjectId}`} a={a} canRecord={data.canRecord && (a.mine || data.canManage)} onNew={() => setCreating({ classId: a.classId, subjectId: a.subjectId })} onOpen={() => { setClassF(a.classId); setSubjectF(a.subjectId); }} />)}
@@ -143,7 +144,7 @@ function AreaCard({ a, canRecord, onNew, onOpen }: { a: any; canRecord: boolean;
       <button className="text-left" onClick={onOpen}>
         <p className="caption-4 text-ink-soft">{a.className}</p>
         <p className="title-3 font-semibold">{a.subjectName}</p>
-        <p className="caption-5 mt-0.5 text-ink-soft">{a.teacherName ?? <span className="text-warn">No teacher assigned</span>} · {a.learners} learners</p>
+        <p className="caption-5 mt-0.5 text-ink-soft">{a.teacherName ?? <span className="text-warn">{say('No teacher assigned')}</span>} · {a.learners}{say(' learners')}</p>
       </button>
       <div className="mt-3 flex items-center gap-2">
         <div className="flex-1"><Progress value={a.recordedPct ?? 0} tone={a.recordedPct == null ? 'brand' : a.recordedPct >= 95 ? 'ok' : a.recordedPct >= 70 ? 'warn' : 'bad'} /></div>
@@ -166,7 +167,7 @@ function AssessmentList({ periodId, classId, subjectId }: { periodId: string; cl
   const qs = new URLSearchParams({ periodId, ...(classId ? { classId } : {}), ...(subjectId ? { subjectId } : {}) });
   const { data, error, reload } = useApi<any[]>(`/assessments?${qs}`);
   return (
-    <Card className="mt-4" title="Assessments" subtitle={data ? `${data.length} this term` : undefined}>
+    <Card className="mt-4" title="Assessments" subtitle={data ? say`${data.length} this term` : undefined}>
       {error ? <div className="p-4"><ErrorState error={error} onRetry={reload} /></div> : !data ? <div className="p-4"><Progress value={30} /></div> : data.length === 0 ? (
         <EmptyState title="No assessments yet" description="Create one to start recording levels." />
       ) : (
@@ -213,7 +214,7 @@ function NewAssessmentModal({ areas, defaults, periodId, onClose }: { areas: any
         classId: f.classId, subjectId: f.subjectId, periodId, kind: f.kind, title: f.title.trim() || suggested, assessedOn: f.assessedOn,
         maxScore: f.kind === 'written_test' && f.maxScore ? Number(f.maxScore) : null, strandId: f.strandId || null, subStrandId: f.subStrandId || null, description: f.description || null,
       });
-      toast('Assessment created. Tap a level for each learner.');
+      toast(say('Assessment created. Tap a level for each learner.'));
       nav(`/app/assessments/${r.id}`);
     } catch (e) {
       setErr(e);
@@ -226,12 +227,12 @@ function NewAssessmentModal({ areas, defaults, periodId, onClose }: { areas: any
       <div className="space-y-4">
         {err instanceof ApiError && !err.fields && <Alert tone="bad">{err.message}</Alert>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Class">
+          <Field label={say('Class')}>
             <Select value={f.classId} onChange={(e) => { const c = e.target.value; setF({ ...f, classId: c, subjectId: areas.find((a) => a.classId === c)?.subjectId ?? '', strandId: '', subStrandId: '' }); }}>
               {classes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </Select>
           </Field>
-          <Field label="Learning area" error={fieldError(err, 'subjectId')}>
+          <Field label={say('Learning area')} error={fieldError(err, 'subjectId')}>
             <Select value={f.subjectId} onChange={(e) => setF({ ...f, subjectId: e.target.value, strandId: '', subStrandId: '' })}>
               {subjects.map((s) => <option key={s.subjectId} value={s.subjectId}>{s.subjectName}</option>)}
             </Select>
@@ -247,7 +248,7 @@ function NewAssessmentModal({ areas, defaults, periodId, onClose }: { areas: any
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Strand (optional)" error={fieldError(err, 'strandId')}>
             <Select value={f.strandId} onChange={(e) => setF({ ...f, strandId: e.target.value, subStrandId: '' })}>
-              <option value="">Whole learning area</option>
+              <option value="">{say('Whole learning area')}</option>
               {strands?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </Select>
           </Field>
@@ -279,15 +280,15 @@ function ClassSummary({ classes, periodId }: { classes: { id: string; name: stri
   const [classId, setClassId] = useState(classes[0]?.id ?? '');
   const [printing, setPrinting] = useState(false);
   const { data, error, loading, reload } = useApi<any>(classId ? `/assessments/summary?classId=${classId}&periodId=${periodId}` : null);
-  if (!classes.length) return <Card><EmptyState title="No classes to summarise" /></Card>;
+  if (!classes.length) return <Card><EmptyState title={say('No classes to summarise')} /></Card>;
   const flagged = data?.learners.filter((l: any) => l.flagged).length ?? 0;
   return (
     <Card
-      title={data ? `${data.class.name}: learning areas this term` : 'Class summary'}
-      subtitle={data ? `${data.learners.length} learners · ${flagged} below expectation in 2 or more areas` : undefined}
+      title={data ? say`${data.class.name}: learning areas this term` : say('Class summary')}
+      subtitle={data ? say`${data.learners.length} learners · ${flagged} below expectation in 2 or more areas` : undefined}
       action={
         <div className="flex flex-wrap gap-2">
-          <Select aria-label="Class" value={classId} onChange={(e) => setClassId(e.target.value)} className="h-8 w-auto py-1 text-sm">
+          <Select aria-label={say('Class')} value={classId} onChange={(e) => setClassId(e.target.value)} className="h-8 w-auto py-1 text-sm">
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
           {classId && <a href={`/api/assessments/export?classId=${classId}&periodId=${periodId}`} download><Button variant="secondary" size="sm"><DownloadSimple className="h-4 w-4" /> KNEC SBA CSV</Button></a>}
@@ -296,13 +297,13 @@ function ClassSummary({ classes, periodId }: { classes: { id: string; name: stri
       }
     >
       {printing && data && <BulkReportCards classId={classId} className={data.class.name} periodId={periodId} onClose={() => setPrinting(false)} />}
-      {error ? <div className="p-4"><ErrorState error={error} onRetry={reload} /></div> : loading || !data ? <div className="p-5"><Progress value={40} /></div> : data.learners.length === 0 ? <EmptyState title="No learners in this class" /> : (
+      {error ? <div className="p-4"><ErrorState error={error} onRetry={reload} /></div> : loading || !data ? <div className="p-5"><Progress value={40} /></div> : data.learners.length === 0 ? <EmptyState title={say('No learners in this class')} /> : (
         <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="border-b border-surface-line bg-surface-sunken/60">
                 <tr>
-                  <th className="th sticky left-0 z-10 bg-surface-sunken">Learner</th>
+                  <th className="th sticky left-0 z-10 bg-surface-sunken">{say('Learner')}</th>
                   {data.subjects.map((s: any) => <th key={s.id} className="th whitespace-nowrap text-center" title={s.name}>{s.name.length > 12 ? s.name.split(/[ &]+/).map((w: string) => w[0]).join('') : s.name}</th>)}
                   <th className="th text-center">Overall</th>
                 </tr>
@@ -321,7 +322,7 @@ function ClassSummary({ classes, periodId }: { classes: { id: string; name: stri
               </tbody>
               <tfoot className="border-t border-surface-line bg-surface-sunken/60">
                 <tr>
-                  <td className="td sticky left-0 bg-surface-sunken font-medium">Class average</td>
+                  <td className="td sticky left-0 bg-surface-sunken font-medium">{say('Class average')}</td>
                   {data.areaAverages.map((a: any) => <td key={a.subjectId} className="td text-center"><LevelChip code={a.level} title={a.avgPoints ? `Average ${a.avgPoints}` : 'Not assessed'} /></td>)}
                   <td className="td" />
                 </tr>
@@ -350,8 +351,8 @@ function NeedsAttention({ periodId }: { periodId: string }) {
   if (loading || !data) return <Spinner />;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card className="lg:col-span-2" title="Learners below expectation in 2 or more learning areas" subtitle="Average level Approaching or Below this term. Plan support with the class teacher and family.">
-        {data.learnersBelowExpectation.length === 0 ? <EmptyState icon={<Star className="h-5 w-5" />} title="No learners flagged" description="Every learner is meeting expectations in most learning areas." /> : (
+      <Card className="lg:col-span-2" title={say('Learners below expectation in 2 or more learning areas')} subtitle={say('Average level Approaching or Below this term. Plan support with the class teacher and family.')}>
+        {data.learnersBelowExpectation.length === 0 ? <EmptyState icon={<Star className="h-5 w-5" />} title={say('No learners flagged')} description={say('Every learner is meeting expectations in most learning areas.')} /> : (
           <ul className="divide-y divide-surface-line">
             {data.learnersBelowExpectation.slice(0, 40).map((l: any) => (
               <li key={l.studentId} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
@@ -380,13 +381,13 @@ function NeedsAttention({ periodId }: { periodId: string }) {
           </ul>
         )}
       </Card>
-      <Card title="No assessment in the last 14 days" subtitle="Class learning areas that may need a check-in">
-        {data.staleAreas.length === 0 ? <EmptyState title="Every learning area assessed recently" /> : (
+      <Card title="No assessment in the last 14 days" subtitle={say('Class learning areas that may need a check-in')}>
+        {data.staleAreas.length === 0 ? <EmptyState title={say('Every learning area assessed recently')} /> : (
           <ul className="divide-y divide-surface-line">
             {data.staleAreas.map((s: any) => (
               <li key={`${s.classId}:${s.subjectId}`} className="flex items-center gap-3 px-4 py-3 sm:px-5">
-                <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{s.className} · {s.subjectName}</p><p className="caption-5 text-ink-soft">{s.teacherName ?? 'No teacher assigned'}</p></div>
-                <Badge tone={s.lastAssessedOn ? 'warn' : 'bad'}>{s.lastAssessedOn ? `${s.daysSince} days` : 'Never this term'}</Badge>
+                <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{s.className} · {s.subjectName}</p><p className="caption-5 text-ink-soft">{s.teacherName ?? say('No teacher assigned')}</p></div>
+                <Badge tone={s.lastAssessedOn ? 'warn' : 'bad'}>{s.lastAssessedOn ? `${s.daysSince} days` : say('Never this term')}</Badge>
               </li>
             ))}
           </ul>
@@ -420,9 +421,9 @@ function RubricAndStrands({ subjects, onChanged }: { subjects: { id: string; nam
   return (
     <div className="grid gap-4 lg:grid-cols-2">
 <RubricEditor rubrics={rubrics} onSaved={() => { reload(); onChanged(); }} />
-      <Card title="Strands & sub-strands" action={<Select aria-label="Learning area" value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className="h-8 w-auto py-1 text-sm">{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}>
+      <Card title="Strands & sub-strands" action={<Select aria-label={say('Learning area')} value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className="h-8 w-auto py-1 text-sm">{subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}>
         <div className="space-y-3 p-4 sm:p-5">
-          {!strands ? <Progress value={30} /> : strands.length === 0 ? <p className="body-6 text-ink-soft">No strands yet for this learning area.</p> : strands.map((s) => (
+          {!strands ? <Progress value={30} /> : strands.length === 0 ? <p className="body-6 text-ink-soft">{say('No strands yet for this learning area.')}</p> : strands.map((s) => (
             <div key={s.id} className="rounded-xl border border-surface-line p-3">
               <div className="flex items-center gap-2"><p className="flex-1 text-sm font-semibold">{s.name}</p><button className="rounded p-1 text-ink-faint hover:text-bad" aria-label={`Remove ${s.name}`} onClick={() => remove(s.id, s.name)}><Trash className="h-4 w-4" /></button></div>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -539,8 +540,8 @@ export function AssessmentDetail() {
         <span className="body-5 tabular-nums">{recorded} of {total} recorded</span>
       </div>
       {offline && <div className="mb-3"><Alert tone="warn" title="Unsaved levels on this device"><span className="flex items-center gap-1.5"><WifiOff className="h-3.5 w-3.5" /> These haven’t reached the server yet. Save when you’re back online.</span></Alert></div>}
-      {!data.canEdit && <div className="mb-3"><Alert tone="brand">You can view this assessment. Only the teacher of this learning area can record levels.</Alert></div>}
-      {total === 0 ? <Card><EmptyState title="No learners in this class" /></Card> : (
+      {!data.canEdit && <div className="mb-3"><Alert tone="brand">{say('You can view this assessment. Only the teacher of this learning area can record levels.')}</Alert></div>}
+      {total === 0 ? <Card><EmptyState title={say('No learners in this class')} /></Card> : (
         <Card>
           <ul className="divide-y divide-surface-line">
             {data.learners.map((x: any) => {
@@ -628,7 +629,7 @@ function PortfolioModal({ learner, subjectId, subjectName, onClose }: { learner:
       <div className="space-y-3">
         {err instanceof ApiError && !err.fields && <Alert tone="bad">{err.message}</Alert>}
         <Field label="Title" error={fieldError(err, 'title')}><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. Fraction wall model" maxLength={160} /></Field>
-        <Field label="Note (optional)" error={fieldError(err, 'note')}><textarea className="input min-h-[72px]" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={1000} placeholder="What the learner did and what it shows" /></Field>
+        <Field label="Note (optional)" error={fieldError(err, 'note')}><textarea className="input min-h-[72px]" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={1000} placeholder={say('What the learner did and what it shows')} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Link (optional)" error={fieldError(err, 'linkUrl')} hint="Photo or video link"><Input type="url" value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} placeholder="https://" /></Field>
           <Field label="Date" error={fieldError(err, 'evidenceDate')}><Input type="date" value={f.evidenceDate} max={schoolToday()} onChange={(e) => setF({ ...f, evidenceDate: e.target.value })} /></Field>
@@ -769,8 +770,8 @@ function RubricEditor({ rubrics, onSaved }: { rubrics: any[] | null; onSaved: ()
           <Alert tone="warn" title="This changes how every report card reads">
             <ul className="list-disc space-y-1 pl-5">
               <li>New assessments are recorded on the {switchTo?.levels.length}-level scale.</li>
-              <li>Results already recorded are kept and rescaled for averages, so a learner’s level may read differently this term.</li>
-              <li>Teachers part-way through marking will see the new levels next time they open an assessment.</li>
+              <li>{say('Results already recorded are kept and rescaled for averages, so a learner’s level may read differently this term.')}</li>
+              <li>{say('Teachers part-way through marking will see the new levels next time they open an assessment.')}</li>
             </ul>
           </Alert>
           <p className="body-6 text-ink-soft">You can switch back at any time. The change is recorded in the audit log.</p>
@@ -833,7 +834,7 @@ function BulkReportCards({ classId, className, periodId, onClose }: { classId: s
         <button onClick={onClose} className="rounded-lg p-1.5 text-ink-soft hover:bg-surface-sunken" aria-label="Close"><ArrowLeft className="h-5 w-5" /></button>
         <div className="min-w-0 flex-1">
           <p className="title-3 truncate font-semibold">Report cards · {className}</p>
-          <p className="caption-5 text-ink-soft">{run.status === 'ready' ? `${run.cards.length} ready to print, one learner per A4 page` : 'Print the whole class in one go'}</p>
+          <p className="caption-5 text-ink-soft">{run.status === 'ready' ? say`${run.cards.length} ready to print, one learner per A4 page` : say('Print the whole class in one go')}</p>
         </div>
         {run.status === 'ready' && run.cards.length > 0 && <Button onClick={() => window.print()}><Printer className="h-4 w-4" /> Print {run.cards.length}</Button>}
       </div>
@@ -843,11 +844,11 @@ function BulkReportCards({ classId, className, periodId, onClose }: { classId: s
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-soft text-brand"><Printer className="h-6 w-6" /></span>
             <div>
               <p className="heading-6">Print every report card</p>
-              <p className="body-6 mt-1 text-ink-soft">Each learner gets their own page with the school header, levels per learning area, attendance and remarks. Auto-drafted remarks print as they are, so review them first.</p>
+              <p className="body-6 mt-1 text-ink-soft">{say('Each learner gets their own page with the school header, levels per learning area, attendance and remarks. Auto-drafted remarks print as they are, so review them first.')}</p>
             </div>
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-surface-line p-3">
               <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand" checked={onlyComplete} onChange={(e) => setOnlyComplete(e.target.checked)} />
-              <span className="text-sm"><span className="block font-medium">Only learners with complete results</span><span className="caption-5 text-ink-soft">Skip anyone missing a result in any learning area this term.</span></span>
+              <span className="text-sm"><span className="block font-medium">{say('Only learners with complete results')}</span><span className="caption-5 text-ink-soft">{say('Skip anyone missing a result in any learning area this term.')}</span></span>
             </label>
             <Button className="w-full" onClick={build}>Prepare report cards</Button>
           </div>
@@ -856,12 +857,12 @@ function BulkReportCards({ classId, className, periodId, onClose }: { classId: s
           <div className="mx-auto max-w-md space-y-3 rounded-3xl bg-white p-6 shadow-card" aria-live="polite">
             <p className="title-3 font-semibold">Preparing report cards…</p>
             <Progress value={pct} />
-            <p className="caption-5 money text-ink-soft">{run.done} of {run.total || '…'} learners · {run.cards.length} card{run.cards.length === 1 ? '' : 's'} ready</p>
+            <p className="caption-5 money text-ink-soft">{run.done} of {run.total || '…'}{say(' learners · ')}{run.cards.length} card{run.cards.length === 1 ? '' : 's'} ready</p>
           </div>
         )}
         {run.status === 'error' && <div className="mx-auto max-w-md"><Alert tone="bad" title="Could not prepare the report cards">{run.error}</Alert><Button className="mt-3" onClick={build}>Try again</Button></div>}
         {run.status === 'ready' && run.cards.length === 0 && (
-          <div className="mx-auto max-w-md rounded-3xl bg-white"><EmptyState title="No report cards to print" description={onlyComplete ? 'No learner in this class has results in every learning area yet. Untick the filter to print them all.' : 'This class has no active learners.'} /></div>
+          <div className="mx-auto max-w-md rounded-3xl bg-white"><EmptyState title="No report cards to print" description={onlyComplete ? say('No learner in this class has results in every learning area yet. Untick the filter to print them all.') : say('This class has no active learners.')} /></div>
         )}
         <div id="bulk-report-cards" className="mx-auto max-w-[210mm] space-y-6">
           {run.cards.map((c) => <PrintableReportCard key={c.learner.id} data={c} />)}
@@ -891,14 +892,14 @@ function PrintableReportCard({ data }: { data: any }) {
         </div>
       </header>
       <div className="grid grid-cols-2 gap-3 border-b border-surface-line px-6 py-3 text-sm sm:grid-cols-4">
-        <Info label="Learner" value={`${l.firstName} ${l.lastName}`} />
-        <Info label="Class" value={l.className ?? '—'} />
+        <Info label={say('Learner')} value={`${l.firstName} ${l.lastName}`} />
+        <Info label={say('Class')} value={l.className ?? '—'} />
         <Info label="Admission no." value={l.admissionNo} />
         <Info label="Attendance" value={att.rate != null ? `${att.rate}% (${att.present + att.late}/${att.total})` : '—'} />
       </div>
       <table className="w-full text-sm">
         <thead className="border-b border-surface-line bg-surface-sunken/60">
-          <tr><th className="th">Learning area</th>{showScores && <th className="th text-right">Score</th>}<th className="th text-center">Level</th><th className="th hidden sm:table-cell">Comment</th></tr>
+          <tr><th className="th">{say('Learning area')}</th>{showScores && <th className="th text-right">Score</th>}<th className="th text-center">Level</th><th className="th hidden sm:table-cell">Comment</th></tr>
         </thead>
         <tbody className="divide-y divide-surface-line">
           {data.areas.map((a: any) => (
@@ -918,7 +919,7 @@ function PrintableReportCard({ data }: { data: any }) {
         {data.meanScorePct != null && <span className="money ml-auto text-ink-soft">Mean score {data.meanScorePct}%</span>}
       </div>
       <section className="grid gap-4 border-t border-surface-line px-6 py-3 sm:grid-cols-2">
-        <div><p className="caption-3 mb-1 text-ink-soft">Class teacher’s remark</p><p className="body-6">{data.remarks.classTeacher}</p></div>
+        <div><p className="caption-3 mb-1 text-ink-soft">{say('Class teacher’s remark')}</p><p className="body-6">{data.remarks.classTeacher}</p></div>
         <div><p className="caption-3 mb-1 text-ink-soft">Principal’s remark</p><p className="body-6">{data.remarks.principal}</p></div>
       </section>
       <section className="border-t border-surface-line px-6 py-2">
@@ -983,7 +984,7 @@ function CompactCard({ data, words, isLearner }: { data: any; words: (b: Band) =
   return (
     <Card title={isLearner ? `My ${data.period.name} report` : `${data.learner.firstName}’s ${data.period.name} report`} subtitle={`${data.learner.className ?? ''}${data.attendance.rate != null ? ` · ${data.attendance.rate}% attendance` : ''}`}
       action={data.overall && <span className={clsx('rounded-lg px-2 py-1 text-xs font-semibold', SOFT[data.overall.band as Band])}>{words(data.overall.band)}</span>}>
-      {assessed.length === 0 ? <EmptyState title="No results yet this term" description="Levels will appear here as teachers record assessments." /> : (
+      {assessed.length === 0 ? <EmptyState title={say('No results yet this term')} description={say('Levels will appear here as teachers record assessments.')} /> : (
         <ul className="divide-y divide-surface-line">
           {assessed.map((a: any) => (
             <li key={a.subjectId} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
@@ -995,7 +996,7 @@ function CompactCard({ data, words, isLearner }: { data: any; words: (b: Band) =
         </ul>
       )}
       <div className="space-y-2 border-t border-surface-line px-4 py-3 sm:px-5">
-        <p className="caption-3 text-ink-soft">Class teacher</p>
+        <p className="caption-3 text-ink-soft">{say('Class teacher')}</p>
         <p className="body-6">{data.remarks.classTeacher}</p>
         <Link to={`/app/report-cards/${data.learner.id}`} className="inline-flex items-center gap-1 pt-1 text-sm font-medium text-brand">Full report →</Link>
       </div>
@@ -1053,24 +1054,24 @@ function FullReportCard({ data, periodId, setPeriodId, reload, words, isLearner 
           {data.school.logoUrl && <img src={data.school.logoUrl} alt="" className="mb-1 h-12 w-12 object-contain" />}
           <h1 className="heading-6 sm:heading-5">{data.school.name}</h1>
           {data.school.motto && <p className="caption-4 italic text-ink-soft">“{data.school.motto}”</p>}
-          <p className="eyebrow mt-2 text-brand">Learner progress report · {data.period.name}</p>
+          <p className="eyebrow mt-2 text-brand">{say('Learner progress report · ')}{data.period.name}</p>
         </header>
         <div className="grid grid-cols-2 gap-3 border-b border-surface-line px-5 py-4 text-sm sm:grid-cols-4">
-          <Info label="Learner" value={`${l.firstName} ${l.lastName}`} />
-          <Info label="Class" value={l.className ?? '—'} />
+          <Info label={say('Learner')} value={`${l.firstName} ${l.lastName}`} />
+          <Info label={say('Class')} value={l.className ?? '—'} />
           <Info label="Admission no." value={l.admissionNo} />
           <Info label="Assessment no." value={l.upi ?? '—'} />
         </div>
         <div className="grid gap-3 border-b border-surface-line px-5 py-4 sm:grid-cols-2">
           <div className="flex items-center gap-3">
             <span className={clsx('flex h-12 w-14 items-center justify-center rounded-xl text-lg font-semibold', data.overall ? SOLID[data.overall.band as Band] : 'bg-navy/5 text-ink-faint')}>{data.overall?.level ?? '—'}</span>
-            <div><p className="caption-4 text-ink-soft">Overall this term</p><p className="body-4">{data.overall ? `${data.overall.levelLabel}` : 'Not yet assessed'}</p>{data.overall && isLearner && <p className="caption-5 text-ink-soft">{words(data.overall.band)}</p>}</div>
+            <div><p className="caption-4 text-ink-soft">{say('Overall this term')}</p><p className="body-4">{data.overall ? `${data.overall.levelLabel}` : 'Not yet assessed'}</p>{data.overall && isLearner && <p className="caption-5 text-ink-soft">{words(data.overall.band)}</p>}</div>
           </div>
           <div className="flex items-center gap-3">
             <span className="flex h-12 w-14 items-center justify-center rounded-xl bg-sky-soft text-brand"><CalendarCheck2 className="h-5 w-5" /></span>
             <div>
               <p className="caption-4 text-ink-soft">Attendance</p>
-              <p className="body-4">{att.rate != null ? `${att.rate}% · ${att.present + att.late} of ${att.total} days` : 'No registers this term'}</p>
+              <p className="body-4">{att.rate != null ? `${att.rate}% · ${att.present + att.late} of ${att.total} days` : say('No registers this term')}</p>
               {att.total > 0 && <p className="caption-5 text-ink-soft">{att.absent} absent · {att.late} late{att.excused ? ` · ${att.excused} excused` : ''}</p>}
             </div>
           </div>
@@ -1082,7 +1083,7 @@ function FullReportCard({ data, periodId, setPeriodId, reload, words, isLearner 
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <h3 className="title-3 font-semibold">{a.name}</h3>
-                  <p className="caption-5 text-ink-soft">{a.teacherName ?? 'Teacher not assigned'} · {a.assessments} assessment{a.assessments === 1 ? '' : 's'}{a.portfolioItems > 0 && ` · ${a.portfolioItems} portfolio item${a.portfolioItems === 1 ? '' : 's'}`}</p>
+                  <p className="caption-5 text-ink-soft">{a.teacherName ?? say('Teacher not assigned')} · {a.assessments} assessment{a.assessments === 1 ? '' : 's'}{a.portfolioItems > 0 && ` · ${a.portfolioItems} portfolio item${a.portfolioItems === 1 ? '' : 's'}`}</p>
                 </div>
                 {a.overall ? (
                   <div className="text-right"><LevelChip code={a.overall.level} className="min-w-[3rem] py-1 text-sm" /><p className="caption-5 mt-0.5 text-ink-soft">{words(a.overall.band)}</p></div>
@@ -1094,14 +1095,14 @@ function FullReportCard({ data, periodId, setPeriodId, reload, words, isLearner 
                 </div>
               )}
               {editing && data.canEdit.areas.includes(a.subjectId) ? (
-                <textarea className="input mt-2 min-h-[56px] text-sm" value={ac[a.subjectId] ?? ''} maxLength={500} onChange={(e) => setAc({ ...ac, [a.subjectId]: e.target.value })} placeholder="Comment on this learning area" />
+                <textarea className="input mt-2 min-h-[56px] text-sm" value={ac[a.subjectId] ?? ''} maxLength={500} onChange={(e) => setAc({ ...ac, [a.subjectId]: e.target.value })} placeholder={say('Comment on this learning area')} />
               ) : a.comment ? <p className="body-6 mt-2 text-ink-soft">{a.comment}</p> : null}
             </section>
           ))}
         </div>
 
         <div className="grid gap-4 border-t border-surface-line px-5 py-4 sm:grid-cols-2">
-          <Remark title="Class teacher’s remark" draft={data.remarks.classTeacherIsDraft && data.canEdit.classTeacher} editing={editing && data.canEdit.classTeacher} value={editing ? ct : data.remarks.classTeacher} onChange={setCt} />
+          <Remark title={say('Class teacher’s remark')} draft={data.remarks.classTeacherIsDraft && data.canEdit.classTeacher} editing={editing && data.canEdit.classTeacher} value={editing ? ct : data.remarks.classTeacher} onChange={setCt} />
           <Remark title="Principal’s remark" draft={data.remarks.principalIsDraft && data.canEdit.principal} editing={editing && data.canEdit.principal} value={editing ? pr : data.remarks.principal} onChange={setPr} />
         </div>
         <div className="border-t border-surface-line px-5 py-3">

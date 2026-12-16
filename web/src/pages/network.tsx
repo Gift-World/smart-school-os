@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -127,7 +128,7 @@ export function NetworkPage() {
         <h1 className="heading-5 sm:heading-4">{tab === 'events' ? 'Events' : tab === 'schools' ? 'Schools' : tab === 'activity' ? 'Activity' : tab === 'settings' ? 'Network settings' : 'What schools are sharing'}</h1>
         {tab === 'feed' && !schoolId && !postId && (
           <p className="body-6 max-w-2xl text-ink-soft">
-            Wins, events, resources and questions from {me?.institution?.region ? `schools near ${me.institution.region} and` : ''} schools across the network. Everything is opt in, and learner data is never shared.
+            Wins, events, resources and questions from {me?.institution?.region ? `schools near ${me.institution.region} and` : ''}{say(' schools across the network. Everything is opt in, and learner data is never shared.')}
           </p>
         )}
       </header>

@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ProfilePhoto } from '../components/ProfilePhoto';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -757,7 +758,7 @@ export function MyProfilePage() {
 
       {s && (s.isTeaching || s.teaching.length > 0 || s.todayLessons.length > 0) && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label={`${t.Classes} taught`} value={new Set(s.teaching.map((x: any) => x.classId)).size} sub={s.classTeacherOf.length ? `${t.Class} teacher of ${s.classTeacherOf.map((c: any) => c.name).join(', ')}` : undefined} />
+          <Stat label={`${t.Classes} taught`} value={new Set(s.teaching.map((x: any) => x.classId)).size} sub={s.classTeacherOf.length ? say`${t.Class} teacher of ${s.classTeacherOf.map((c: any) => c.name).join(', ')}` : undefined} />
           <Stat label={t.Subjects} value={s.subjects.length} />
           <Stat label="Lessons today" value={s.todayLessons.length} sub={s.todayLessons.filter((l: any) => l.isCover).length ? `${s.todayLessons.filter((l: any) => l.isCover).length} cover duty` : undefined} />
           <Stat label="Annual leave left" value={annual?.remaining ?? '—'} sub={annual ? `${annual.used} used${annual.pending ? `, ${annual.pending} pending` : ''} of ${annual.entitled}` : undefined} />
@@ -805,7 +806,7 @@ export function MyProfilePage() {
           {p.student && (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <Stat label="Attendance this term" value={p.student.attendance.rate == null ? '—' : `${p.student.attendance.rate}%`} tone={p.student.attendance.rate == null ? undefined : rateTone(p.student.attendance.rate) === 'brand' ? undefined : (rateTone(p.student.attendance.rate) as Tone)} sub={`${p.student.attendance.absent} absent · ${p.student.attendance.late} late`} />
+                <Stat label={say('Attendance this term')} value={p.student.attendance.rate == null ? '—' : `${p.student.attendance.rate}%`} tone={p.student.attendance.rate == null ? undefined : rateTone(p.student.attendance.rate) === 'brand' ? undefined : (rateTone(p.student.attendance.rate) as Tone)} sub={`${p.student.attendance.absent} absent · ${p.student.attendance.late} late`} />
                 <Stat label="Overall level" value={p.student.results.overall?.level ?? '—'} sub={p.student.results.overall?.levelLabel} />
                 {p.student.fees && <Stat label="Fees" value={<FeeLine fees={p.student.fees} />} sub={p.student.fees.nextDue ? `next due ${fmtDate(p.student.fees.nextDue)}` : undefined} />}
               </div>
@@ -826,7 +827,7 @@ export function MyProfilePage() {
             <Card key={ch.id} title={ch.name} subtitle={`${ch.className ?? 'No class'} · Adm. ${ch.admissionNo}`} action={<FeeLine fees={ch.fees} />}>
               <div className="grid gap-4 p-5 sm:grid-cols-2">
                 <div>
-                  <p className="eyebrow mb-2 text-ink-faint">Attendance this term</p>
+                  <p className="eyebrow mb-2 text-ink-faint">{say('Attendance this term')}</p>
                   <div className="flex items-center gap-2">
                     <Progress value={ch.attendance.rate ?? 0} tone={rateTone(ch.attendance.rate)} />
                     <span className="w-10 text-right text-sm font-semibold tabular-nums">{ch.attendance.rate ?? '—'}%</span>
@@ -834,7 +835,7 @@ export function MyProfilePage() {
                   <p className="mt-1 text-xs text-ink-soft">{ch.attendance.present} present · {ch.attendance.late} late · {ch.attendance.absent} absent</p>
                   {ch.classTeacher && (
                     <p className="mt-3 text-sm">
-                      <span className="text-ink-soft">{t.Class} teacher: </span>
+                      <span className="text-ink-soft">{t.Class}{say(' teacher: ')}</span>
                       <span className="font-medium">{ch.classTeacher}</span>
                       {ch.classTeacherPhone && <a href={`tel:${ch.classTeacherPhone}`} className="ml-2 inline-flex items-center gap-1 text-brand"><Phone className="h-3.5 w-3.5" /> Call</a>}
                     </p>

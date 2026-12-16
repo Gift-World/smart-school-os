@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
 import { Camera, CopySimple } from '@phosphor-icons/react';
@@ -70,9 +71,9 @@ export function NewPaper({ meta, mine, prefill, onClose, onMade }: { meta: Meta;
   return (
     <Modal open onClose={onClose} title={copying ? 'Copy one of my papers' : 'New exam paper'} wide>
       {!p.pairs.length ? (
-        <EmptyState title="No classes yet" description="When a school leader gives you a class and a subject, you can set papers for it here." />
+        <EmptyState title={say('No classes yet')} description={say('When a school leader gives you a class and a subject, you can set papers for it here.')} />
       ) : !meta.staffId ? (
-        <EmptyState title="Only staff can set papers" description="Your account is not on the staff list. You can still ask a teacher to set one." />
+        <EmptyState title="Only staff can set papers" description={say('Your account is not on the staff list. You can still ask a teacher to set one.')} />
       ) : (
         <div className="space-y-4">
           {!!err && <Alert tone="bad">{(err as Error).message}</Alert>}
@@ -140,16 +141,16 @@ export function AskTeacher({ meta, prefill, onClose, onAsked }: { meta: Meta; pr
     }
   };
   return (
-    <Modal open onClose={onClose} title="Ask a teacher to set a paper">
-      {!p.pairs.length ? <EmptyState title="No classes to choose from" description="Add classes and their subjects first." /> : (
+    <Modal open onClose={onClose} title={say('Ask a teacher to set a paper')}>
+      {!p.pairs.length ? <EmptyState title={say('No classes to choose from')} description={say('Add classes and their subjects first.')} /> : (
         <div className="space-y-4">
-          <p className="body-6 text-ink-soft">Only this teacher can open the paper. You can read it when they send it for approval.</p>
+          <p className="body-6 text-ink-soft">{say('Only this teacher can open the paper. You can read it when they send it for approval.')}</p>
           {general(err) && <Alert tone="bad">{general(err)}</Alert>}
           <PairFields p={p} locked={!!p.examPaperId} err={err} />
-          <Field label="Teacher" error={fieldError(err, 'setterStaffId')} hint={p.pair?.teacherId && !usual && !others.some((t) => t.id === p.pair!.teacherId) && p.pair.teacherId !== meta.staffId ? 'The teacher of this class has no Owlbrain account yet, so is not in the list.' : undefined}>
-            <Select aria-label="Teacher" value={teacher} onChange={(e) => setPicked(e.target.value)} className="h-11">
-              <option value="">Choose a teacher</option>
-              {others.map((t) => <option key={t.id} value={t.id}>{t.name}{t.id === p.pair?.teacherId ? ' (teaches this class)' : ''}</option>)}
+          <Field label={say('Teacher')} error={fieldError(err, 'setterStaffId')} hint={p.pair?.teacherId && !usual && !others.some((t) => t.id === p.pair!.teacherId) && p.pair.teacherId !== meta.staffId ? say('The teacher of this class has no Owlbrain account yet, so is not in the list.') : undefined}>
+            <Select aria-label={say('Teacher')} value={teacher} onChange={(e) => setPicked(e.target.value)} className="h-11">
+              <option value="">{say('Choose a teacher')}</option>
+              {others.map((t) => <option key={t.id} value={t.id}>{t.name}{t.id === p.pair?.teacherId ? say(' (teaches this class)') : ''}</option>)}
             </Select>
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -170,12 +171,12 @@ export function GiveToAnother({ paper, meta, onClose, onDone }: { paper: PaperCa
   const [err, setErr] = useState<string | null>(null);
   const teachers = meta.teachers.filter((t) => t.id !== meta.staffId && (paper.setterGone || t.name !== paper.setterName));
   return (
-    <Modal open onClose={onClose} title="Give to another teacher">
+    <Modal open onClose={onClose} title={say('Give to another teacher')}>
       <div className="space-y-4">
-        <p className="body-6 text-ink-soft">{paper.setterGone ? 'The new teacher gets the paper with everything already written.' : `${paper.setterName} will no longer be able to open “${paper.title}”. The new teacher gets it with everything already written.`}</p>
+        <p className="body-6 text-ink-soft">{paper.setterGone ? say('The new teacher gets the paper with everything already written.') : say`${paper.setterName} will no longer be able to open “${paper.title}”. The new teacher gets it with everything already written.`}</p>
         {err && <Alert tone="bad">{err}</Alert>}
-        <Field label="New teacher">
-          <Select aria-label="New teacher" value={to} onChange={(e) => setTo(e.target.value)} className="h-11"><option value="">Choose a teacher</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
+        <Field label={say('New teacher')}>
+          <Select aria-label={say('New teacher')} value={to} onChange={(e) => setTo(e.target.value)} className="h-11"><option value="">{say('Choose a teacher')}</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
         </Field>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

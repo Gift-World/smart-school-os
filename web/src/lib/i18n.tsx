@@ -1,3 +1,4 @@
+import { say } from './say';
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from './api';
 import { useAuth } from './auth';
@@ -51,7 +52,8 @@ function fill(text: string, vars?: Vars) {
 function lookup(lang: Lang, key: Key, vars?: Vars) {
   const d = DICTS[lang];
   const one = vars?.count === 1 ? (d as Record<string, string>)[`${key}_one`] : undefined;
-  return fill(one ?? d[key] ?? EN[key] ?? key, vars);
+  const text = one ?? d[key] ?? EN[key] ?? key;
+  return fill(lang === 'en' ? say(text) : text, vars);
 }
 
 /** Translate outside a component (uses the active language; no institution words). */
@@ -136,7 +138,7 @@ export const useLang = () => useContext(Ctx);
 export function useLocalTerms(): Terms {
   const { me } = useAuth();
   const { lang } = useLang();
-  return termsFor(me?.institution?.type, lang);
+  return termsFor(me?.institution?.type, lang, me?.institution?.divisionWord);
 }
 
 /** t(key, vars): words for the active language, with the institution's words filled in. */

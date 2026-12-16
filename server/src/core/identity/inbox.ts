@@ -27,6 +27,9 @@ const LINKS: [RegExp, string][] = [
   [/^expense/, '/app/receipts'],
   [/^homework/, '/app/homework'],
   [/^boarding|^sickbay/, '/app/boarding'],
+  [/^job_/, '/app/support?tab=jobs'],
+  [/^support_(offer|nomination)/, '/app/support?tab=scholarships'],
+  [/^support_/, '/app/support'],
 ];
 
 inboxRoutes.get('/me/notifications', async (c) => {
@@ -89,6 +92,8 @@ inboxRoutes.post('/me/notifications/read', async (c) => {
 /** Stable key for the app to translate the title (the English title stays as a fallback). */
 function topicFor(template: string): string {
   const t = template.toLowerCase();
+  if (t.startsWith('job_')) return 'jobs';
+  if (t.startsWith('support_')) return 'support';
   if (t.startsWith('expense')) return 'expense'; // a staff receipt, not a fee payment
   if (t.includes('receipt')) return 'payment';
   if (t.includes('fee')) return 'fees';
@@ -104,6 +109,8 @@ function topicFor(template: string): string {
 
 function titleFor(template: string): string {
   const t = template.toLowerCase();
+  if (t.startsWith('job_')) return 'Jobs';
+  if (t.startsWith('support_')) return 'Support';
   if (t.startsWith('expense')) return 'Receipt';
   if (t.includes('receipt')) return 'Payment received';
   if (t.includes('fee') || t.includes('reminder') && t.startsWith('fees')) return 'Fees';

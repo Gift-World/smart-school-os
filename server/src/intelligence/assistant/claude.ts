@@ -2,7 +2,7 @@ import { can } from '../../core/identity/context.js';
 import type { AssistantContext, Engine, Proposal, Reply } from './types.js';
 import { MODEL_TOOLS, TOOLS } from './tools.js';
 import { canOpen, PAGES } from './pages.js';
-import { announcementProposal, calendarEventProposal, coverProposal, feeRemindersProposal, insightAckProposal, leaveProposal, smsProposal, type Built } from './actions.js';
+import { announcementProposal, calendarEventProposal, coverProposal, feeRemindersProposal, insightAckProposal, leaveProposal, setupProposal, smsProposal, type Built } from './actions.js';
 import { explicitOpen, roleSuggestions } from './builtin.js';
 import { MAX_BLOCKS, sanitizeBlocks, type Block as ChatBlock } from './blocks.js';
 import { parse } from './nlp.js';
@@ -83,6 +83,8 @@ function toolDefs(ctx: AssistantContext) {
     defs.push({ name: 'propose_cover', description: 'Prepare a lesson cover assignment (slotId and teacherId from cover_day suggestions).', input_schema: { type: 'object', properties: { slotId: { type: 'string' }, date: { type: 'string' }, teacherId: { type: 'string' } }, required: ['slotId', 'teacherId'] } });
   if (can(a, 'leave.manage'))
     defs.push({ name: 'propose_leave_decision', description: 'Prepare approving or declining a pending leave request (id from leave_requests).', input_schema: { type: 'object', properties: { leaveId: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'decline'] }, note: { type: 'string' } }, required: ['leaveId', 'decision'] } });
+  if (can(a, 'academics.manage'))
+    defs.push({ name: 'propose_structure', description: 'Prepare adding subjects, units, departments, classes or streams for confirmation. Pass one plain English sentence for each change, joined with full stops, e.g. "Add French under Languages. Create a Music department with Piano and Choir. Grade 4 has Blue and Green." It cannot remove anything.', input_schema: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] } });
   if (can(a, 'calendar.manage'))
     defs.push({ name: 'propose_calendar_event', description: 'Prepare an all-day school calendar event for confirmation.', input_schema: { type: 'object', properties: { title: { type: 'string' }, startsOn: { type: 'string', description: 'YYYY-MM-DD' }, kind: { type: 'string', enum: ['term', 'holiday', 'exam', 'meeting', 'sports', 'parents_day', 'trip', 'other'] }, audience: { type: 'string', enum: ['everyone', 'staff', 'parents', 'learners'] }, description: { type: 'string' }, location: { type: 'string' } }, required: ['title', 'startsOn'] } });
   if (can(a, 'insights.manage'))
@@ -126,6 +128,8 @@ async function runTool(ctx: AssistantContext, name: string, input: any, state: S
       return prop(await coverProposal(ctx, { slotId: s(input.slotId), date: s(input.date) || undefined, teacherId: s(input.teacherId) }));
     case 'propose_leave_decision':
       return prop(await leaveProposal(ctx, { leaveId: s(input.leaveId), decision: input.decision === 'decline' ? 'decline' : 'approve', note: s(input.note) || undefined }));
+    case 'propose_structure':
+      return prop((await setupProposal(ctx, s(input.request).slice(0, 1500))) ?? { error: 'Nothing to add was understood. Ask the user which subject, department, class or stream they mean.' });
     case 'propose_calendar_event':
       return prop(calendarEventProposal(ctx, { title: s(input.title), startsOn: s(input.startsOn), kind: s(input.kind) || undefined, audience: s(input.audience) || undefined, description: s(input.description) || undefined, location: s(input.location) || undefined }));
     case 'propose_insight_ack':

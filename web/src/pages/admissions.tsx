@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -342,7 +343,7 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
     try {
       await over.attempt(async (overPlaces) => {
         const r = await api.post<{ notified: { sms: boolean; email: boolean; skipped?: string } | null }>(`/admissions/applications/${id}/status`, { status, notify, overPlaces });
-        toast(`${STATUS[status].label}${r.notified?.sms ? ' · guardian told by SMS' : r.notified?.skipped ? ' · no message (no consent)' : ''}`);
+        toast(`${STATUS[status].label}${r.notified?.sms ? say(' · guardian told by SMS') : r.notified?.skipped ? ' · no message (no consent)' : ''}`);
         refresh();
       });
     } catch (e) {
@@ -407,7 +408,7 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
               </div>
               <label className="mt-3 flex items-center gap-2 text-xs text-ink-soft">
                 <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--brand))]" checked={notify && d.canMessage} disabled={!d.canMessage} onChange={(e) => setNotify(e.target.checked)} />
-                {d.canMessage ? `Tell ${d.guardian.fullName.split(' ')[0]} by SMS${d.guardian.email ? ' and email' : ''}` : 'The guardian did not agree to SMS updates: call them instead'}
+                {d.canMessage ? `Tell ${d.guardian.fullName.split(' ')[0]} by SMS${d.guardian.email ? ' and email' : ''}` : say('The guardian did not agree to SMS updates: call them instead')}
               </label>
             </div>
           )}
@@ -495,7 +496,7 @@ function ApplicantDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
             </ol>
             {d.messages.length > 0 && (
               <details className="mt-4">
-                <summary className="cursor-pointer text-sm font-semibold text-ink-soft hover:text-ink">{d.messages.length} message{d.messages.length === 1 ? '' : 's'} sent to the guardian</summary>
+                <summary className="cursor-pointer text-sm font-semibold text-ink-soft hover:text-ink">{d.messages.length} message{d.messages.length === 1 ? '' : 's'}{say(' sent to the guardian')}</summary>
                 <ul className="mt-2 space-y-2">
                   {d.messages.map((m) => (
                     <li key={m.id} className="rounded-xl bg-surface-sunken p-3">
@@ -540,7 +541,7 @@ function Dl({ rows }: { rows: [string, ReactNode][] }) {
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="animate-rise rounded-2xl border-2 border-brand/20 bg-brand-soft/40 p-4">
+    <div className="animate-rise rounded-2xl border-2 border-brand/20 bg-brand-soft p-4">
       <p className="title-2 mb-3 font-semibold">{title}</p>
       {children}
     </div>
@@ -580,7 +581,7 @@ function InterviewForm({ d, onDone, onCancel }: { d: Detail; onDone: () => void;
           <Field label="Time"><Input type="time" value={time} step={900} onChange={(e) => setTime(e.target.value)} /></Field>
         </div>
         <Field label="Where"><Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Principal’s office" /></Field>
-        <Field label="Panel (optional)"><Input value={panel} onChange={(e) => setPanel(e.target.value)} placeholder="e.g. Deputy Principal and class teacher" /></Field>
+        <Field label="Panel (optional)"><Input value={panel} onChange={(e) => setPanel(e.target.value)} placeholder={say('e.g. Deputy Principal and class teacher')} /></Field>
         {d.canMessage && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--brand))]" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Send the invitation to {d.guardian.fullName.split(' ')[0]}</label>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button><Button type="submit" loading={busy}>Save interview</Button></div>
       </form>
@@ -664,7 +665,7 @@ function EnrolForm({ d, learner, onDone, onCancel }: { d: Detail; learner: strin
       <Panel title={`${d.firstName} is enrolled`}>
         <ul className="body-6 space-y-1.5">
           <li className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> {fullName(d)} joined {result.className}, admission number <strong>{result.admissionNo}</strong>.</li>
-          <li className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> {result.guardianReused ? `${d.guardian.fullName} was already on file (a sibling), so we linked them.` : `${d.guardian.fullName} was added as the primary guardian, with their consent choices.`}</li>
+          <li className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> {result.guardianReused ? `${d.guardian.fullName} was already on file (a sibling), so we linked them.` : say`${d.guardian.fullName} was added as the primary guardian, with their consent choices.`}</li>
           <li className="flex gap-2"><CheckCircle2 weight="fill" className={clsx('mt-0.5 h-4 w-4 shrink-0', result.invoice ? 'text-growth' : 'text-ink-faint')} /> {result.invoice ? `Invoice ${result.invoice.invoiceNo} for ${fmtMoney(result.invoice.amount)} issued.` : result.invoiceNote ?? 'No invoice created.'}</li>
           {result.deposits?.map((p) => <li key={p.receiptNo} className="flex gap-2"><CheckCircle2 weight="fill" className="mt-0.5 h-4 w-4 shrink-0 text-growth" /> The {fmtMoney(p.amount)} deposit is now on their fees, receipt {p.receiptNo}.</li>)}
         </ul>
@@ -677,17 +678,17 @@ function EnrolForm({ d, learner, onDone, onCancel }: { d: Detail; learner: strin
   return (
     <Panel title={`Enrol ${d.firstName}`}>
       <form onSubmit={submit} className="space-y-3" noValidate>
-        <p className="body-6 text-ink-soft">Creates the {learner} record, links {d.guardian.fullName.split(' ')[0]} as guardian (re-using the record if a sibling is already here) and copies the consent choices from the form.</p>
+        <p className="body-6 text-ink-soft">Creates the {learner} record, links {d.guardian.fullName.split(' ')[0]}{say(' as guardian (re-using the record if a sibling is already here) and copies the consent choices from the form.')}</p>
         {err instanceof Error && !fieldError(err, 'admissionNo') && <Alert tone="bad">{err.message}</Alert>}
-        <Field label="Class">
+        <Field label={say('Class')}>
           <Select value={classId} onChange={(e) => setClassId(e.target.value)}>
             {matching.length > 0 && <optgroup label={`${d.levelName}`}>{matching.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.learners}{c.capacity ? `/${c.capacity}` : ''} {learner}s</option>)}</optgroup>}
-            <optgroup label="Other classes">{d.classes.filter((c) => !c.matchesLevel).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
+            <optgroup label={say('Other classes')}>{d.classes.filter((c) => !c.matchesLevel).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
           </Select>
         </Field>
         <Field label="Admission number" hint="Leave blank to use the next number." error={fieldError(err, 'admissionNo')}><Input value={admissionNo} onChange={(e) => setAdmissionNo(e.target.value)} placeholder="Automatic" /></Field>
-        <Toggle checked={invoice} onChange={setInvoice} disabled={!d.feeStructure} label="Issue this term’s invoice"
-          description={d.feeStructure ? `${d.feeStructure.name}: ${fmtMoney(d.feeStructure.total)}` : 'No fee structure matches this class this term.'} />
+        <Toggle checked={invoice} onChange={setInvoice} disabled={!d.feeStructure} label={say('Issue this term’s invoice')}
+          description={d.feeStructure ? `${d.feeStructure.name}: ${fmtMoney(d.feeStructure.total)}` : say('No fee structure matches this class this term.')} />
         {d.canMessage && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--brand))]" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Send a welcome SMS with the admission number</label>}
         {over.notice}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button><Button type="submit" loading={busy} disabled={!classId}>Enrol {d.firstName}</Button></div>
@@ -811,7 +812,7 @@ function SettingsModal({ open, data, onClose, onSaved }: { open: boolean; data: 
           {fieldError(err, 'levelIds') && <p className="caption-4 mt-1 text-bad">{fieldError(err, 'levelIds')}</p>}
         </div>
         {(data.programmeSuggestions.length > 0 || s.programmes.length > 0) && (
-          <Field label="Programmes or courses (one per line)" hint={data.programmeSuggestions.length ? `From your classes: ${data.programmeSuggestions.join(', ')}` : undefined}>
+          <Field label="Programmes or courses (one per line)" hint={data.programmeSuggestions.length ? say`From your classes: ${data.programmeSuggestions.join(', ')}` : undefined}>
             <textarea className="input min-h-[96px]" value={programmes} onChange={(e) => setProgrammes(e.target.value)} />
           </Field>
         )}
@@ -876,7 +877,7 @@ function WalkInModal({ open, levels, onClose, onSaved }: { open: boolean; levels
           <Field label="Relationship"><Select value={f.guardian.relationship} onChange={(e) => setF({ ...f, guardian: { ...f.guardian, relationship: e.target.value } })}>{RELATIONSHIPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         </div>
         <Field label="Email (optional)" error={fe('guardian.email')}><Input type="email" value={f.guardian.email} onChange={(e) => setF({ ...f, guardian: { ...f.guardian, email: e.target.value } })} /></Field>
-        <Toggle checked={f.sms} onChange={(v) => setF({ ...f, sms: v })} label="They agree to SMS updates" description="Ask the parent before switching this on." />
+        <Toggle checked={f.sms} onChange={(v) => setF({ ...f, sms: v })} label="They agree to SMS updates" description={say('Ask the parent before switching this on.')} />
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy}>Save application</Button></div>
       </form>
     </Modal>

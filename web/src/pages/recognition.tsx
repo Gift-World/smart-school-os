@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -15,10 +16,10 @@ interface Suggestion { kind: Kind; id: string; name: string; detail: string | nu
 export interface Star { id: string; kind: Kind; title: string; reason: string; name: string; className: string | null; createdAt: string; period: string | null; showFamilies: boolean; userId: string | null; studentId: string | null; departmentId: string | null; photoUrl: string | null }
 
 const KIND: Record<Kind, { label: string; icon: JSX.Element; tone: string }> = {
-  teacher: { label: 'Teachers', icon: <ChalkboardTeacher />, tone: 'bg-sky-soft text-brand' },
-  class: { label: 'Classes', icon: <UsersThree />, tone: 'bg-growth-soft text-growth' },
-  department: { label: 'Departments', icon: <Trophy />, tone: 'bg-amber-50 text-amber-700' },
-  learner: { label: 'Learners', icon: <Student />, tone: 'bg-violet-50 text-violet-700' },
+  teacher: { get label() { return say('Teachers'); }, icon: <ChalkboardTeacher />, tone: 'bg-sky-soft text-brand' },
+  class: { get label() { return say('Classes'); }, icon: <UsersThree />, tone: 'bg-growth-soft text-growth' },
+  department: { get label() { return say('Departments'); }, icon: <Trophy />, tone: 'bg-amber-50 text-amber-700' },
+  learner: { get label() { return say('Learners'); }, icon: <Student />, tone: 'bg-violet-50 text-violet-700' },
 };
 
 function Face({ s, size = 48 }: { s: { kind: Kind; name: string; photoUrl?: string | null }; size?: number }) {
@@ -82,7 +83,7 @@ export function RecognitionPage() {
       {data.canShare && (
         <section>
           <h2 className="title-1 font-semibold">Ideas for you</h2>
-          <p className="body-6 mb-4 mt-1 max-w-2xl text-ink-soft">Only school leaders see this. People are found by how far they moved {ideas.data?.since ?? 'this term'}, so a class that started low can win too. Nothing is shared until you tap Share.</p>
+          <p className="body-6 mb-4 mt-1 max-w-2xl text-ink-soft">Only school leaders see this. People are found by how far they moved {ideas.data?.since ?? say('this term')}{say(', so a class that started low can win too. Nothing is shared until you tap Share.')}</p>
           {ideas.error ? <Alert tone="warn">{ideas.error.message}</Alert> : !ideas.data ? <Spinner /> : !ideas.data.suggestions.length ? (
             <Card><EmptyState title="Too early for ideas" description="They appear once there are enough results to see who has moved." /></Card>
           ) : (
@@ -145,7 +146,7 @@ function ShareModal({ s, onClose, onDone }: { s: Suggestion; onClose: () => void
         <StarCard s={{ id: '', kind: s.kind, title: title || '…', reason: reason || '…', name: s.name, className: s.kind === 'learner' ? s.detail : null, createdAt: new Date().toISOString(), period: null, showFamilies: families, userId: null, studentId: null, departmentId: null, photoUrl: null }} />
         <Field label="Title" error={fieldError(err, 'title')}><Input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Why" error={fieldError(err, 'reason')} hint="Say it in your own words if you like"><textarea className="input min-h-[5rem] py-2" value={reason} maxLength={280} onChange={(e) => setReason(e.target.value)} /></Field>
-        <Checkbox label={s.kind === 'learner' ? 'Also show this learner’s family' : 'Also show families'} description={s.kind === 'learner' ? 'Other families never see a child’s name.' : 'All staff see it either way.'} checked={families} onChange={setFamilies} />
+        <Checkbox label={s.kind === 'learner' ? say('Also show this learner’s family') : 'Also show families'} description={s.kind === 'learner' ? 'Other families never see a child’s name.' : 'All staff see it either way.'} checked={families} onChange={setFamilies} />
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={send}><Trophy className="h-4 w-4" /> Share</Button></div>
       </div>
     </Modal>

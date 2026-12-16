@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -201,7 +202,7 @@ export function RollCallSheet({ houseId, initialSession, onClose, onSaved }: { h
             ))}
           </ul>
           <div className="sticky bottom-0 -mx-5 -mb-5 border-t border-surface-line bg-white px-5 py-4">
-            {counts.absent > 0 && <p className="caption-4 mb-2 text-bad">{counts.absent} missing: saving alerts the house parent and the boarding master.</p>}
+            {counts.absent > 0 && <p className="caption-4 mb-2 text-bad">{counts.absent}{say(' missing: saving alerts the house parent and the boarding master.')}</p>}
             <Button className="w-full" size="lg" loading={saving} onClick={save}>Save {SESSION[session].label.toLowerCase()} roll call</Button>
           </div>
         </>
@@ -252,7 +253,7 @@ function ExeatRequestForm({ studentId, words, staff, onDone, onClose }: { studen
           <Field label="Back by" error={fieldError(err, 'returnDate')}><Input type="date" value={f.returnDate} min={f.departDate} onChange={(e) => set('returnDate', e.target.value)} /></Field>
           <Field label="At"><Input type="time" value={f.returnTime} onChange={(e) => set('returnTime', e.target.value)} /></Field>
         </div>
-        {staff && <Toggle checked={f.approve} onChange={(v) => set('approve', v)} label="Approve now" description="The gate can sign them out straight away, to an authorised guardian." />}
+        {staff && <Toggle checked={f.approve} onChange={(v) => set('approve', v)} label="Approve now" description={say('The gate can sign them out straight away, to an authorised guardian.')} />}
         {!staff && <p className="caption-4 text-ink-soft">Only people on the school’s pick-up list can collect. The school texts you when they leave and when they are back.</p>}
         {err && !fieldError(err, 'reason') ? <Alert tone="bad">{errText(err)}</Alert> : null}
         <Button type="submit" className="w-full" size="lg" loading={busy}>{staff ? 'Save' : 'Send request'}</Button>
@@ -271,7 +272,7 @@ export function SignOutSheet({ exeat, onClose, onDone }: { exeat: any; onClose: 
     setRefused(null);
     try {
       const r = await api.post<any>(`/boarding/exeats/${exeat.id}/sign-out`, body);
-      toast(`${exeat.name} signed out with ${r.collector}.${r.sms?.queued ? ' Parent texted.' : ''}`);
+      toast(`${exeat.name} signed out with ${r.collector}.${r.sms?.queued ? say(' Parent texted.') : ''}`);
       onDone();
       onClose();
     } catch (e) {
@@ -292,7 +293,7 @@ export function SignOutSheet({ exeat, onClose, onDone }: { exeat: any; onClose: 
               key={g.id}
               disabled={!!busy}
               onClick={() => go({ guardianId: g.id }, g.id)}
-              className={clsx('flex w-full items-center gap-3 rounded-2xl border p-4 text-left transition', g.canPickup ? 'border-surface-line hover:border-brand hover:bg-brand-soft/40' : 'border-red-200 bg-red-50/50')}
+              className={clsx('flex w-full items-center gap-3 rounded-2xl border p-4 text-left transition', g.canPickup ? 'border-surface-line hover:border-brand hover:bg-brand-soft' : 'border-red-200 bg-red-50/50')}
             >
               <div className="min-w-0 flex-1">
                 <p className="body-5 font-semibold">{g.name}</p>
@@ -320,7 +321,7 @@ export function ExeatRow({ e, onChanged, canDecide }: { e: any; onChanged: () =>
     setBusy(true);
     try {
       const r = await api.post<any>(`/boarding/exeats/${e.id}/${path}`, body);
-      toast(msg + (r?.sms?.queued ? ' Parent texted.' : ''));
+      toast(msg + (r?.sms?.queued ? say(' Parent texted.') : ''));
       onChanged();
     } catch (x) {
       toast(errText(x), 'bad');
@@ -337,7 +338,7 @@ export function ExeatRow({ e, onChanged, canDecide }: { e: any; onChanged: () =>
           <p className="caption-5 mt-0.5 text-ink-soft">
             {e.status === 'out' || e.status === 'returned' ? `Left ${when(e.signedOutAt)}${e.collectorName ? ` with ${e.collectorName}` : ''}` : `Leaves ${when(e.departAt)}`} · due back {when(e.returnDueAt)}
             {e.signedInAt ? ` · back ${when(e.signedInAt)}` : ''}
-            {e.requestedVia === 'portal' ? ' · asked in the parent app' : ''}
+            {e.requestedVia === 'portal' ? say(' · asked in the parent app') : ''}
           </p>
           {e.decisionNote && <p className="caption-5 mt-0.5 text-ink-soft">Note: {e.decisionNote}</p>}
         </div>
@@ -352,7 +353,7 @@ export function ExeatRow({ e, onChanged, canDecide }: { e: any; onChanged: () =>
         )}
         {declining && (
           <div className="flex w-full flex-wrap gap-2">
-            <Input className="min-w-0 flex-1" placeholder="Why? The parent sees this" value={note} onChange={(x) => setNote(x.target.value)} autoFocus />
+            <Input className="min-w-0 flex-1" placeholder={say('Why? The parent sees this')} value={note} onChange={(x) => setNote(x.target.value)} autoFocus />
             <Button size="sm" variant="danger" loading={busy} disabled={note.trim().length < 3} onClick={() => act('decide', { approve: false, note }, 'Declined')}>Decline</Button>
           </div>
         )}
@@ -414,7 +415,7 @@ export function BoardingPage() {
           )}
           {data.totals.overdue > 0 && (
             <Alert tone="bad" title={`${data.totals.overdue} not back on time`}>
-              {data.exeats.filter((e: any) => e.overdue).map((e: any) => `${e.name}, due ${when(e.returnDueAt)}`).join(' · ')}. Call the guardian, then sign them in when they arrive.
+              {data.exeats.filter((e: any) => e.overdue).map((e: any) => `${e.name}, due ${when(e.returnDueAt)}`).join(' · ')}{say('. Call the guardian, then sign them in when they arrive.')}
             </Alert>
           )}
         </div>
@@ -522,7 +523,7 @@ function ExeatsTab({ data, words, onChanged }: { data: any; words: Words; onChan
   const canDecide = true; // the API scopes approvals to managers and the boarder's own house parent
   return (
     <div className="space-y-4">
-      {groups.every(([, l]) => !l.length) && <EmptyState icon={<DoorOpen />} title={`No open ${words.exeats}`} description={`Everyone is in school. Parents can ask for an ${words.exeat} in the parent app.`} />}
+      {groups.every(([, l]) => !l.length) && <EmptyState icon={<DoorOpen />} title={`No open ${words.exeats}`} description={say`Everyone is in school. Parents can ask for an ${words.exeat} in the parent app.`} />}
       {groups.filter(([, l]) => l.length).map(([title, list]) => (
         <section key={title} className="card overflow-hidden">
           <header className="flex items-center justify-between border-b border-surface-line px-5 py-3">
@@ -584,7 +585,7 @@ function HousesTab({ data, words, onChanged, learner }: { data: any; words: Word
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <h3 className="title-2 font-semibold">{h.name}</h3>
-                  <p className="caption-4 text-ink-soft">{h.gender === 'female' ? 'Girls' : h.gender === 'male' ? 'Boys' : 'Mixed'} · {h.houseParent ?? 'No house parent yet'}{h.assistant ? ` · ${h.assistant}` : ''}</p>
+                  <p className="caption-4 text-ink-soft">{h.gender === 'female' ? 'Girls' : h.gender === 'male' ? 'Boys' : 'Mixed'} · {h.houseParent ?? say('No house parent yet')}{h.assistant ? ` · ${h.assistant}` : ''}</p>
                 </div>
                 <Badge tone={h.points >= 0 ? 'ok' : 'bad'}><Trophy weight="fill" /> {h.points}</Badge>
               </div>
@@ -640,7 +641,7 @@ function HouseForm({ words, house, onClose, onDone }: { words: Words; house?: an
           </Field>
           <Field label="Places" error={fieldError(err, 'capacity')}><Input type="number" min={0} value={f.capacity} onChange={(e) => setF({ ...f, capacity: Number(e.target.value) })} /></Field>
         </div>
-        <Picker kind="staff" label="House parent" value={parent} onChange={setParent} />
+        <Picker kind="staff" label={say('House parent')} value={parent} onChange={setParent} />
         <Picker kind="staff" label="Matron or assistant (optional)" value={assistant} onChange={setAssistant} />
         <Field label="Notes (optional)"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="e.g. Lights out 22:00" /></Field>
         {err && !fieldError(err, 'name') ? <Alert tone="bad">{errText(err)}</Alert> : null}
@@ -970,7 +971,7 @@ export function ParentBoardingCard({ studentId }: { studentId: string }) {
         {data.houseParent && (
           <li className="flex items-center gap-3 px-5 py-3">
             <Phone className="h-5 w-5 text-ink-faint" />
-            <p className="caption-4 min-w-0 flex-1 text-ink-soft">House parent: <span className="font-semibold text-ink">{data.houseParent}</span></p>
+            <p className="caption-4 min-w-0 flex-1 text-ink-soft">{say('House parent: ')}<span className="font-semibold text-ink">{data.houseParent}</span></p>
             {data.houseParentPhone && <a href={`tel:${data.houseParentPhone}`} className="caption-4 font-semibold text-brand">Call</a>}
           </li>
         )}

@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -187,7 +188,7 @@ function StaffHomework() {
     <div className="space-y-5">
       <PageHeader
         eyebrow={meta.data.seesAll && !meta.data.canSet ? 'Across the school' : 'Teaching'}
-        title="Homework & assignments"
+        title={say('homework') === 'homework' ? 'Homework & assignments' : say('Homework')}
         description="Set work, see who handed it in, give feedback."
         actions={
           <>
@@ -251,7 +252,7 @@ function HwRow({ h, today }: { h: HwCounts; today: string }) {
         <span className="flex items-start justify-between gap-2">
           <span className="min-w-0">
             <span className="block truncate font-semibold">{h.title}</span>
-            <span className="block truncate text-xs text-ink-soft">{h.className} · {h.subjectName} · {KIND_LABEL[h.kind]}</span>
+            <span className="block truncate text-xs text-ink-soft">{h.className} · {h.subjectName} · {say(KIND_LABEL[h.kind])}</span>
           </span>
           <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-ink-faint transition group-hover:translate-x-0.5" />
         </span>
@@ -345,7 +346,7 @@ function SetWorkModal({ meta, onClose, onSaved, edit }: { meta: Meta; onClose: (
           </div>
         )}
         <Field label="Title" error={fieldError(err, 'title')}>
-          <Input value={f.title} onChange={(e) => set('title', e.target.value)} maxLength={160} placeholder={f.kind === 'reading' ? 'e.g. Read chapter 4 of the class reader' : 'e.g. Fractions: page 42, questions 1 to 10'} autoFocus />
+          <Input value={f.title} onChange={(e) => set('title', e.target.value)} maxLength={160} placeholder={f.kind === 'reading' ? say('e.g. Read chapter 4 of the class reader') : 'e.g. Fractions: page 42, questions 1 to 10'} autoFocus />
         </Field>
         <Field label="Instructions" hint="Start a line with - for a list, 1. for steps, and wrap words in **stars** for bold." error={fieldError(err, 'instructions')}>
           <textarea className="input min-h-[110px]" value={f.instructions} onChange={(e) => set('instructions', e.target.value)} maxLength={5000} placeholder="What to do, how to present it and what to bring." />
@@ -454,12 +455,12 @@ function StaffDetail({ data, reload }: { data: { homework: HwCounts; roster: Ros
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div>
-        <BackLink to="/app/homework" label="Homework" />
+        <BackLink to="/app/homework" label={say('Homework')} />
         <div className="card overflow-hidden">
           <div className="flex gap-3 p-5">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-soft text-2xl" aria-hidden>{emojiFor(h.subjectName)}</span>
             <div className="min-w-0 flex-1">
-              <p className="eyebrow text-brand">{KIND_LABEL[h.kind]} · {h.subjectName}</p>
+              <p className="eyebrow text-brand">{say(KIND_LABEL[h.kind])} · {h.subjectName}</p>
               <h1 className="heading-6 mt-1 [text-wrap:balance]">{h.title}</h1>
               <p className="caption-5 mt-1 text-ink-soft">{h.className} · set {shortDay(h.setOn)}{h.teacherName ? ` by ${h.teacherName}` : ''}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -597,7 +598,7 @@ function RosterItem({ hw, row, levels, canManage, open, onToggle, onSaved }: { h
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{name}</span>
             <span className="block truncate text-xs text-ink-soft">
-              {row.submittedAt ? `${row.onPaper ? 'On paper' : row.byGuardian ? `Sent by ${row.submittedBy ?? 'a parent'}` : 'Online'} · ${fmtDate(row.submittedAt, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : `Adm. ${row.admissionNo}`}
+              {row.submittedAt ? `${row.onPaper ? 'On paper' : row.byGuardian ? `Sent by ${row.submittedBy ?? say('a parent')}` : 'Online'} · ${fmtDate(row.submittedAt, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : `Adm. ${row.admissionNo}`}
             </span>
           </span>
         </button>
@@ -620,7 +621,7 @@ function RosterItem({ hw, row, levels, canManage, open, onToggle, onSaved }: { h
               {row.link && <a href={row.link} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex max-w-full items-center gap-1 break-all text-sm font-medium text-brand"><LinkSimple className="h-4 w-4 shrink-0" /> {row.link}</a>}
             </div>
           )}
-          {!row.submittedAt && hw.submissionType === 'online' && <p className="text-sm text-ink-soft">Nothing handed in yet. You can still record a mark (for work handed to you in class).</p>}
+          {!row.submittedAt && hw.submissionType === 'online' && <p className="text-sm text-ink-soft">{say('Nothing handed in yet. You can still record a mark (for work handed to you in class).')}</p>}
           {canManage ? (
             <>
               {err instanceof ApiError && <Alert tone="bad">{err.message}</Alert>}
@@ -1239,7 +1240,7 @@ function PaperModal({ session, meta, edit, onClose, onSaved }: { session: Sessio
           <Field label="Starts"><Input type="time" value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} /></Field>
           <Field label="Ends" error={fieldError(err, 'endsAt')}><Input type="time" value={f.endsAt} onChange={(e) => setF({ ...f, endsAt: e.target.value })} /></Field>
         </div>
-        <Field label="Room" hint={!edit && f.classIds.length > 1 ? 'Leave empty to sit each class in its own room. A shared hall is fine for the same paper.' : undefined}>
+        <Field label="Room" hint={!edit && f.classIds.length > 1 ? say('Leave empty to sit each class in its own room. A shared hall is fine for the same paper.') : undefined}>
           <Input value={f.room} onChange={(e) => setF({ ...f, room: e.target.value })} list="exam-rooms" placeholder="e.g. Main hall" maxLength={80} />
           <datalist id="exam-rooms">{meta.rooms.map((r) => <option key={r} value={r} />)}</datalist>
         </Field>

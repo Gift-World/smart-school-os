@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -36,31 +37,31 @@ export function DepartmentsPage() {
   const [making, setMaking] = useState(false);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <Spinner />;
-  if (!data.available) return <NotReady what="Departments" />;
+  if (!data.available) return <NotReady what={say('Departments')} />;
   const ranked = data.departments.filter((d) => d.score?.avgPoints != null).sort((a, b) => b.score!.avgPoints! - a.score!.avgPoints!);
   const max = data.scale?.max ?? 4;
   return (
     <div>
       <PageHeader
-        title="Departments"
-        description="Who is in each department, what they teach and how it is going."
+        title={say('Departments')}
+        description={say('Who is in each department, what they teach and how it is going.')}
         actions={
           <>
             <Link to="/app/recognition"><Button variant="secondary"><Trophy className="h-4 w-4" /> Recognition</Button></Link>
-            {data.canManage && <Button onClick={() => setMaking(true)}><Plus className="h-4 w-4" weight="bold" /> New department</Button>}
+            {data.canManage && <Button onClick={() => setMaking(true)}><Plus className="h-4 w-4" weight="bold" />{say(' New department')}</Button>}
           </>
         }
       />
       {data.noDepartment.length > 0 && (
         <div className="mb-4">
-          <Alert tone="warn" title={`${data.noDepartment.length} learning ${data.noDepartment.length === 1 ? 'area has' : 'areas have'} no department yet`}>
-            {data.noDepartment.slice(0, 6).map((s) => s.name).join(', ')}{data.noDepartment.length > 6 && ` and ${data.noDepartment.length - 6} more`}. Open a department and tap Edit to add them.
+          <Alert tone="warn" title={`${data.noDepartment.length} ${say(data.noDepartment.length === 1 ? 'learning area has no department yet' : 'learning areas have no department yet')}`}>
+            {data.noDepartment.slice(0, 6).map((s) => s.name).join(', ')}{data.noDepartment.length > 6 && ` and ${data.noDepartment.length - 6} more`}{say('. Open a department and tap Edit to add them.')}
           </Alert>
         </div>
       )}
 
       {data.comparesAll && ranked.length > 1 && (
-        <Card className="mb-5" title="How departments are doing" subtitle={[data.period?.name, data.since && `change ${data.since}`].filter(Boolean).join(' · ')}>
+        <Card className="mb-5" title={say('How departments are doing')} subtitle={[data.period?.name, data.since && `change ${data.since}`].filter(Boolean).join(' · ')}>
           <ul className="divide-y divide-surface-line">
             {ranked.map((d) => (
               <li key={d.id}>
@@ -87,7 +88,7 @@ export function DepartmentsPage() {
               </span>
               {d.myRole && <Badge tone={d.myRole === 'member' ? 'neutral' : 'brand'}>{d.myRole === 'member' ? 'You are in this' : 'You lead this'}</Badge>}
             </span>
-            <span className="caption-5 mt-4 line-clamp-2 min-h-[2.2em] text-ink-soft">{d.subjects.length ? d.subjects.map((s) => s.name).join(', ') : 'No learning areas'}</span>
+            <span className="caption-5 mt-4 line-clamp-2 min-h-[2.2em] text-ink-soft">{d.subjects.length ? d.subjects.map((s) => s.name).join(', ') : say('No learning areas')}</span>
             <span className="mt-4 flex items-center justify-between gap-3 border-t border-surface-line pt-3">
               <span className="flex items-center">
                 {d.faces.map((f, i) => <Avatar key={i} name={f.name} src={f.photoUrl} size={28} className={clsx('border-2 border-white', i && '-ml-2')} />)}
@@ -99,7 +100,7 @@ export function DepartmentsPage() {
           </Link>
         ))}
       </div>
-      {!data.departments.length && <EmptyState icon={<UsersThree />} title="No departments yet" description={can('academics.manage') ? 'Make the first one. It takes a minute.' : 'Your school leaders will set them up.'} />}
+      {!data.departments.length && <EmptyState icon={<UsersThree />} title={say('No departments yet')} description={can('academics.manage') ? 'Make the first one. It takes a minute.' : 'Your school leaders will set them up.'} />}
       {making && <EditDepartment onClose={() => setMaking(false)} onSaved={() => { setMaking(false); reload(); }} />}
     </div>
   );
@@ -130,7 +131,7 @@ export function DepartmentPage() {
   const head = data.people.find((p) => p.role === 'head');
   return (
     <div className="space-y-5">
-      <button onClick={() => navigate('/app/departments')} className="inline-flex min-h-[2.25rem] items-center gap-1 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" /> Departments</button>
+      <button onClick={() => navigate('/app/departments')} className="inline-flex min-h-[2.25rem] items-center gap-1 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" />{say(' Departments')}</button>
       <header className="flex animate-fade flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
           <DepartmentIcon name={data.name} size={60} />
@@ -140,7 +141,7 @@ export function DepartmentPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {data.myRole && <Link to={`/app/chat?department=${data.id}`}><Button variant="secondary"><ChatsCircle className="h-4 w-4" /> Department chat</Button></Link>}
+          {data.myRole && <Link to={`/app/chat?department=${data.id}`}><Button variant="secondary"><ChatsCircle className="h-4 w-4" />{say(' Department chat')}</Button></Link>}
           {data.canManage && <Button onClick={() => setEditing(true)}><PencilSimple className="h-4 w-4" /> Edit</Button>}
         </div>
       </header>
@@ -152,13 +153,13 @@ export function DepartmentPage() {
             <Tile label="Level now"><LevelChip score={r.score} long /></Tile>
             <Tile label={r.since ? `Change ${r.since}` : 'Change'}>{r.score.change == null ? <span className="body-5 text-ink-soft">Too early to tell</span> : <span className="text-lg"><Change change={r.score.change} max={max} words /></span>}</Tile>
             <Tile label="Marks missing"><span className={clsx('title-1 font-semibold', r.missing.total > 0 && 'text-amber-700')}>{r.missing.total}</span></Tile>
-            <Tile label="Learners who need help"><span className="title-1 font-semibold">{r.help.length}{r.help.length === 12 && '+'}</span><span className="caption-5 ml-1 text-ink-soft">of {r.learners}</span></Tile>
+            <Tile label={say('Learners who need help')}><span className="title-1 font-semibold">{r.help.length}{r.help.length === 12 && '+'}</span><span className="caption-5 ml-1 text-ink-soft">of {r.learners}</span></Tile>
           </div>
 
           {r.line.length > 1 && <Trend line={r.line} scale={r.scale} name={data.name} />}
 
           <div className="grid gap-5 lg:grid-cols-2">
-            <Card title="Learning areas" subtitle="Tap one to see each class">
+            <Card title={say('Learning areas')} subtitle={say('Tap one to see each class')}>
               <ul className="divide-y divide-surface-line">
                 {r.subjects.map((s) => (
                   <li key={s.id}>
@@ -175,7 +176,7 @@ export function DepartmentPage() {
                       <ul className="animate-fade space-y-2.5 border-t border-surface-line bg-surface-sunken/60 px-5 py-3">
                         {s.classes.map((c) => (
                           <li key={c.classId} className="grid grid-cols-[1fr_auto_auto] items-center gap-3">
-                            <span className="min-w-0"><span className="body-6 block truncate font-medium">{c.name}</span><span className="caption-5 block truncate text-ink-soft">{c.teacher ?? 'No teacher yet'}</span></span>
+                            <span className="min-w-0"><span className="body-6 block truncate font-medium">{c.name}</span><span className="caption-5 block truncate text-ink-soft">{c.teacher ?? say('No teacher yet')}</span></span>
                             <Change change={c.score.change} max={max} />
                             <LevelChip score={c.score} />
                           </li>
@@ -187,7 +188,7 @@ export function DepartmentPage() {
               </ul>
             </Card>
 
-            <Card title="Teachers" subtitle="Results in this department’s learning areas">
+            <Card title={say('Teachers')} subtitle={say('Results in this department’s learning areas')}>
               <ul className="divide-y divide-surface-line">
                 {r.teachers.map((p) => (
                   <li key={p.staffId} className="flex min-h-[3.5rem] items-center gap-3 px-5 py-3">
@@ -202,10 +203,10 @@ export function DepartmentPage() {
                   </li>
                 ))}
               </ul>
-              <p className="caption-5 border-t border-surface-line px-5 py-3 text-ink-soft">Classes start from different places, so look at the arrow (how far they moved) as well as the level.</p>
+              <p className="caption-5 border-t border-surface-line px-5 py-3 text-ink-soft">{say('Classes start from different places, so look at the arrow (how far they moved) as well as the level.')}</p>
             </Card>
 
-            <LearnerList title="Who needs help" subtitle="Lowest first, in these learning areas" list={r.help} max={max} empty="Nobody is below expectation. Well done." weak />
+            <LearnerList title="Who needs help" subtitle={say('Lowest first, in these learning areas')} list={r.help} max={max} empty="Nobody is below expectation. Well done." weak />
             <LearnerList title="Moving up" subtitle={r.since ? `Biggest steps ${r.since}` : 'Biggest steps'} list={r.improving} max={max} empty="Nothing to show yet. Check again after more results are in." />
           </div>
 
@@ -215,7 +216,7 @@ export function DepartmentPage() {
                 {r.missing.list.map((m) => (
                   <li key={m.assessmentId}>
                     <Link to={`/app/assessments/${m.assessmentId}`} className="flex min-h-[3.5rem] items-center gap-3 px-5 py-3 hover:bg-surface-sunken">
-                      <span className="min-w-0 flex-1"><span className="body-5 block truncate font-semibold">{m.title}</span><span className="caption-5 block truncate text-ink-soft">{m.className} · {m.subject} · {m.teacher ?? 'No teacher'} · {fmtDate(m.assessedOn)}</span></span>
+                      <span className="min-w-0 flex-1"><span className="body-5 block truncate font-semibold">{m.title}</span><span className="caption-5 block truncate text-ink-soft">{m.className} · {m.subject} · {m.teacher ?? say('No teacher')} · {fmtDate(m.assessedOn)}</span></span>
                       <Badge tone="warn">{m.missing} of {m.learners}</Badge>
                     </Link>
                   </li>
@@ -225,7 +226,7 @@ export function DepartmentPage() {
           )}
         </>
       )}
-      {r && !r.score.band && <Card><EmptyState title="No results yet this term" description="As soon as teachers enter marks, this page shows how each learning area and class is doing." /></Card>}
+      {r && !r.score.band && <Card><EmptyState title={say('No results yet this term')} description={say('As soon as teachers enter marks, this page shows how each learning area and class is doing.')} /></Card>}
 
       <Card title="People" subtitle="Tap a name to see their profile">
         {data.people.length ? (
@@ -249,7 +250,7 @@ export function DepartmentPage() {
           </ul>
         ) : <EmptyState icon={<UsersThree />} title="Nobody here yet" description={data.canManage ? 'Tap Edit to add people and choose a head.' : undefined} />}
       </Card>
-      {!r && data.subjects.length > 0 && <Card title="Learning areas"><p className="flex flex-wrap gap-2 p-5">{data.subjects.map((s) => <Badge key={s.id} tone="brand">{s.name}</Badge>)}</p></Card>}
+      {!r && data.subjects.length > 0 && <Card title={say('Learning areas')}><p className="flex flex-wrap gap-2 p-5">{data.subjects.map((s) => <Badge key={s.id} tone="brand">{s.name}</Badge>)}</p></Card>}
       {editing && <EditDepartment department={data} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); }} onDeleted={() => navigate('/app/departments')} />}
     </div>
   );
@@ -346,7 +347,7 @@ function EditDepartment({ department, onClose, onSaved, onDeleted }: { departmen
     try {
       const id = department?.id ?? (await api.post<{ id: string }>('/departments', { name, about })).id;
       await api.patch(`/departments/${id}`, { name, about, subjectIds: [...subjects], members: [...people].map(([staffId, role]) => ({ staffId, role })) });
-      toast('Department saved');
+      toast(say('Department saved'));
       onSaved();
     } catch (e) {
       setErr(e);
@@ -358,7 +359,7 @@ function EditDepartment({ department, onClose, onSaved, onDeleted }: { departmen
     setBusy(true);
     try {
       await api.del(`/departments/${department!.id}`);
-      toast('Department removed');
+      toast(say('Department removed'));
       onDeleted?.();
     } catch (e) {
       setErr(e);
@@ -366,14 +367,14 @@ function EditDepartment({ department, onClose, onSaved, onDeleted }: { departmen
     }
   };
   return (
-    <Modal open onClose={onClose} title={department ? `Edit ${department.name}` : 'New department'} wide>
+    <Modal open onClose={onClose} title={department ? `Edit ${department.name}` : say('New department')} wide>
       <div className="space-y-5">
         {(err || error) instanceof Error && <Alert tone="bad">{((err || error) as Error).message}</Alert>}
         <Field label="Name" error={fieldError(err, 'name')}><Input autoFocus={!department} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Humanities" /></Field>
-        <Field label="About (optional)"><Input value={about} maxLength={400} onChange={(e) => setAbout(e.target.value)} placeholder="What this department looks after" /></Field>
+        <Field label="About (optional)"><Input value={about} maxLength={400} onChange={(e) => setAbout(e.target.value)} placeholder={say('What this department looks after')} /></Field>
 
         <div>
-          <p className="label">Learning areas</p>
+          <p className="label">{say('Learning areas')}</p>
           <div className="flex flex-wrap gap-2">
             {data?.subjects.map((s) => {
               const on = subjects.has(s.id);
@@ -390,7 +391,7 @@ function EditDepartment({ department, onClose, onSaved, onDeleted }: { departmen
 
         <div>
           <p className="label">People</p>
-          <p className="caption-5 mb-2 text-ink-soft">A person can be in more than one department.</p>
+          <p className="caption-5 mb-2 text-ink-soft">{say('A person can be in more than one department.')}</p>
           <div className="relative mb-2">
             <MagnifyingGlass className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
             <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" placeholder="Type a name to add someone" aria-label="Find staff" />

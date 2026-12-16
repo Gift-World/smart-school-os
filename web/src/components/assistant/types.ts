@@ -1,6 +1,6 @@
 export interface Proposal {
   id: string;
-  kind: 'announcement' | 'fee_reminders' | 'cover' | 'leave_decision' | 'insight_ack' | 'sms' | 'calendar_event';
+  kind: 'announcement' | 'fee_reminders' | 'cover' | 'leave_decision' | 'insight_ack' | 'sms' | 'calendar_event' | 'setup';
   title: string;
   summary: string;
   details: { label: string; value: string }[];

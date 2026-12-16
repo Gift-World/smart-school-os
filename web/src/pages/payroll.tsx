@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -462,7 +463,7 @@ function StaffEditor({ s, onClose, onSaved }: { s: any; onClose: () => void; onS
           <Field label="Contract end" hint="Leave empty for permanent staff" error={fieldError(err, 'contractEnd')}><Input type="date" value={f.contractEnd} onChange={(e) => set('contractEnd', e.target.value)} /></Field>
           <Field label="Probation ends"><Input type="date" value={f.probationEnd} onChange={(e) => set('probationEnd', e.target.value)} /></Field>
         </div>
-        <Toggle checked={f.onPayroll && !tsc} disabled={tsc} onChange={(v) => set('onPayroll', v)} label="On the school payroll" description={tsc ? 'TSC pays this teacher directly. Keep their HR file here.' : 'Included in monthly payroll runs and payslips.'} />
+        <Toggle checked={f.onPayroll && !tsc} disabled={tsc} onChange={(v) => set('onPayroll', v)} label="On the school payroll" description={tsc ? say('TSC pays this teacher directly. Keep their HR file here.') : 'Included in monthly payroll runs and payslips.'} />
       </section>
 
       {!tsc && (
@@ -696,7 +697,7 @@ function RatesTab() {
               <Checkbox label="Housing levy" checked={r.deductible.housingLevy} onChange={(v) => upd((c) => (c.deductible.housingLevy = v))} />
             </div>
             {draft && (
-              <div className="grid gap-3 rounded-2xl bg-brand-soft/60 p-4 sm:grid-cols-[180px_1fr_auto] sm:items-end">
+              <div className="grid gap-3 rounded-2xl bg-brand-soft p-4 sm:grid-cols-[180px_1fr_auto] sm:items-end">
                 <Field label="Effective from"><Input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} /></Field>
                 <Field label="Source (gazette, KRA notice…)"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
                 <Button onClick={save} loading={saving} disabled={!effectiveFrom}>Save rates</Button>

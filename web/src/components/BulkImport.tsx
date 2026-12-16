@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { UploadSimple, DownloadSimple, CheckCircle, WarningCircle } from '@phosphor-icons/react';
@@ -188,7 +189,7 @@ export function BulkImportModal({ kind, open, onClose, onDone }: { kind: 'studen
   const canInvite = can('users.invite');
 
   return (
-    <Modal open={open} onClose={close} title={kind === 'students' ? 'Import learners from a spreadsheet' : 'Import staff from a spreadsheet'} wide>
+    <Modal open={open} onClose={close} title={kind === 'students' ? say('Import learners from a spreadsheet') : 'Import staff from a spreadsheet'} wide>
       {result ? (
         <div className="space-y-4">
           <Alert tone="ok" title={`${result.created} ${who} imported`}>
@@ -271,9 +272,9 @@ export function BulkImportModal({ kind, open, onClose, onDone }: { kind: 'studen
                 <div className="space-y-1 rounded-xl border border-surface-line">
                   {kind === 'students' ? (
                     <>
-                      <Checkbox label="We hold guardian consent for these records" description="Collected on the school’s admission forms (Data Protection Act). Required to import." checked={consentOnFile} onChange={setConsentOnFile} />
-                      <Checkbox label="Guardians agreed to SMS updates" description="Attendance and fee messages by SMS." checked={smsConsent} onChange={setSmsConsent} />
-                      {canInvite && <Checkbox label="Email parent portal invitations" description="Only guardians with an email. Siblings’ parents get one invitation." checked={invite} onChange={setInvite} />}
+                      <Checkbox label={say('We hold guardian consent for these records')} description="Collected on the school’s admission forms (Data Protection Act). Required to import." checked={consentOnFile} onChange={setConsentOnFile} />
+                      <Checkbox label={say('Guardians agreed to SMS updates')} description="Attendance and fee messages by SMS." checked={smsConsent} onChange={setSmsConsent} />
+                      {canInvite && <Checkbox label={say('Email parent portal invitations')} description={say('Only guardians with an email. Siblings’ parents get one invitation.')} checked={invite} onChange={setInvite} />}
                     </>
                   ) : (
                     canInvite && <Checkbox label={`Email invitations to sign in (${check.withEmail ?? 0} with an email)`} description="Each gets a link for their role; they set a password and confirm a 6-digit code." checked={invite} onChange={setInvite} />

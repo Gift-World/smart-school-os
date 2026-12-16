@@ -1,7 +1,8 @@
+import { say } from '../lib/say';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { BellSlash, Camera, ChatsCircle, Compass, File as FileIcon, Flag, MagnifyingGlass, Megaphone, NotePencil, UserPlus, UsersThree } from '@phosphor-icons/react';
+import { BellSlash, Camera, ChatsCircle, Compass, File as FileIcon, Flag, Handshake, MagnifyingGlass, Megaphone, NotePencil, UserPlus, UsersThree } from '@phosphor-icons/react';
 import { Alert, Avatar, Badge, Button, EmptyState, Field, Input, Modal, Skeleton, Spinner, Toggle, useToast } from '../components/ui';
 import { Conversation, reasonText } from '../components/chat/Conversation';
 import { Face, PeoplePicker, shortTime, Tick, useActive, type ThreadRow } from '../components/chat/parts';
@@ -21,6 +22,7 @@ type Filter = 'all' | 'unread' | 'groups' | 'schools';
 interface List { available: boolean; threads: ThreadRow[]; reports: number; canReview: boolean }
 
 export function ChatPage() {
+  const navigate = useNavigate();
   const toast = useToast();
   const active = useActive();
   const [params, setParams] = useSearchParams();
@@ -72,6 +74,7 @@ export function ChatPage() {
             <h1 className="heading-5">Chat</h1>
             <span className="flex gap-1.5">
               {list?.canReview && list.reports > 0 && <Button size="sm" variant="secondary" onClick={() => setStarting('reports')}><Flag weight="fill" className="h-4 w-4 text-bad" /> {list.reports}<span className="sr-only"> reports to look at</span></Button>}
+              <Link to="/app/people?tab=others"><Button size="sm" variant="secondary"><UserPlus className="h-4 w-4" /> Connect</Button></Link>
               <Button size="sm" onClick={() => setStarting('menu')}><NotePencil className="h-4 w-4" /> New</Button>
             </span>
           </div>
@@ -121,7 +124,8 @@ export function ChatPage() {
           <div className="chat-paper flex h-full flex-col items-center justify-center p-8 text-center">
             <span className="mb-4 rounded-full bg-white p-5 text-brand shadow-card"><ChatsCircle weight="duotone" className="h-10 w-10" /></span>
             <p className="title-2 font-semibold">Pick a chat, or start a new one</p>
-            <p className="body-6 mt-1 max-w-sm text-ink-soft">Colleagues can chat straight away. For teachers at other schools, connect first under Colleagues.</p>
+            <p className="body-6 mt-1 max-w-sm text-ink-soft">{say('Colleagues can chat straight away. For teachers at other schools, connect with them first.')}</p>
+            <Link to="/app/people?tab=others" className="mt-4"><Button variant="secondary"><UserPlus className="h-4 w-4" /> {say('Find teachers')}</Button></Link>
           </div>
         )}
       </section>
@@ -129,6 +133,7 @@ export function ChatPage() {
       <Modal open={starting === 'menu'} onClose={() => setStarting(null)} title="New">
         <div className="space-y-2">
           <Choice icon={<UserPlus />} title="Chat with someone" text="A colleague, or a person you are connected with" onClick={() => setStarting('direct')} />
+          <Choice icon={<Handshake />} title={say('Find a teacher at another school')} text="Ask to connect. When they say yes, you can chat." onClick={() => navigate('/app/people?tab=others')} />
           <Choice icon={<UsersThree />} title="Group" text="Everyone can write. Only people you add can see it." onClick={() => setStarting('group')} />
           <Choice icon={<Megaphone />} title="Channel" text="For notices. Only admins write; others read and react." onClick={() => setStarting('channel')} />
           <Choice icon={<Compass />} title="Find a group to join" text="Groups in your school that accept requests" onClick={() => setStarting('find')} />
@@ -136,7 +141,7 @@ export function ChatPage() {
       </Modal>
       <Modal open={starting === 'direct'} onClose={() => setStarting(null)} title="Chat with">
         <PeoplePicker chosen={new Set()} onChange={() => {}} single={async (p) => { try { const r = await api.post<{ id: string }>('/chat/direct', { userId: p.userId }); setStarting(null); go(r.id); void load(); } catch (e) { toast((e as Error).message, 'bad'); } }} />
-        <p className="caption-5 mt-3 text-ink-soft">Looking for a teacher at another school? <Link to="/app/people?tab=others" className="font-semibold text-brand">Find and connect</Link></p>
+        <p className="caption-5 mt-3 text-ink-soft">{say('Looking for a teacher at another school? ')}<Link to="/app/people?tab=others" className="font-semibold text-brand">Find and connect</Link></p>
       </Modal>
       {(starting === 'group' || starting === 'channel') && <NewGroup kind={starting} onClose={() => setStarting(null)} onMade={(g) => { setStarting(null); go(g); void load(); }} />}
       {starting === 'find' && <FindGroups onClose={() => setStarting(null)} />}
@@ -165,7 +170,7 @@ function NewGroup({ kind, onClose, onMade }: { kind: 'group' | 'channel'; onClos
     <Modal open onClose={onClose} title={kind === 'group' ? 'New group' : 'New channel'}>
       <div className="space-y-4">
         {err instanceof Error && <Alert tone="bad">{err.message}</Alert>}
-        <Field label="Name" error={fieldError(err, 'title')}><Input autoFocus value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'group' ? 'Grade 9 teachers' : 'Games fixtures'} /></Field>
+        <Field label="Name" error={fieldError(err, 'title')}><Input autoFocus value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'group' ? say('Grade 9 teachers') : 'Games fixtures'} /></Field>
         <Field label="What it is for (optional)"><Input value={about} maxLength={300} onChange={(e) => setAbout(e.target.value)} /></Field>
         <div><p className="label">People{chosen.size > 0 && ` (${chosen.size})`}</p><PeoplePicker chosen={chosen} onChange={setChosen} /></div>
         <Toggle checked={ask} onChange={setAsk} label="Colleagues can ask to join" description="They see the name only. You say yes or no." />

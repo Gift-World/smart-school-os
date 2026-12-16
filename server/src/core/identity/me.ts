@@ -17,7 +17,14 @@ export async function buildMe(auth: Auth) {
                 group by i.id) x), '[]') as memberships,
              (select row_to_json(i) from (
                 select id, name, slug, institution_type as type, curriculum, region, motto, phone, email, logo_url as "logoUrl",
-                  primary_color as "primaryColor", timezone, country, currency, locale from institutions where id = $2) i) as institution,
+                  primary_color as "primaryColor", timezone, country, currency, locale,
+                  coalesce(nullif(to_jsonb(x) -> 'sections', '[]'::jsonb), (
+                    -- Not said yet: read it from the classes the school already runs.
+                    select jsonb_agg(v.s order by v.o) from (
+                      select case l.stage when 'lower_primary' then 'primary' when 'upper_primary' then 'primary' when 'secondary' then 'forms' else l.stage end as s, min(l.sort_order) as o
+                      from levels l where l.institution_id = x.id and l.stage <> 'tertiary' group by 1) v), '[]'::jsonb) as sections, to_jsonb(x) ->> 'day_boarding' as "dayBoarding", to_jsonb(x) ->> 'ownership' as ownership,
+                  to_jsonb(x) ->> 'learner_mix' as "learnerMix", to_jsonb(x) ->> 'division_word' as "divisionWord", to_jsonb(x) ->> 'website' as website
+                from institutions x where id = $2) i) as institution,
              (select to_jsonb(u)->>'photo_updated_at' from users u where u.id = $1) as photo_at,
              (select row_to_json(sb) from (
                 select s.status, s.billing_model as "billingModel", s.trial_ends_at as "trialEndsAt", p.code as "planCode", p.name as "planName", p.modules, p.limits

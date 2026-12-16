@@ -65,7 +65,7 @@ export function NotificationsTab({ onOpen, onSeen }: { onOpen: (n: NetworkNotifi
           <ul className="card divide-y divide-surface-line overflow-hidden">
             {g.list.map((n) => (
               <li key={n.id}>
-                <button onClick={() => onOpen(n)} className={clsx('flex w-full items-start gap-3 p-4 text-left transition duration-300 ease-out hover:bg-surface-sunken', n.unread && 'bg-brand-soft/60')}>
+                <button onClick={() => onOpen(n)} className={clsx('flex w-full items-start gap-3 p-4 text-left transition duration-300 ease-out hover:bg-surface-sunken', n.unread && 'bg-brand-soft')}>
                   <span className="relative shrink-0">
                     <SchoolMark school={n.actor.school} size={44} />
                     <span className={clsx('absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full ring-2 ring-white [&>svg]:h-3 [&>svg]:w-3', ICON[n.kind].tone)}>{ICON[n.kind].icon}</span>

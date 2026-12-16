@@ -5,6 +5,7 @@ import { HttpError } from './core/lib/http.js';
 import { loadAuth, type Env } from './core/identity/context.js';
 import { authRoutes } from './core/identity/routes.js';
 import { academicRoutes } from './operations/academics/routes.js';
+import { setupRoutes } from './operations/academics/setup.routes.js';
 import { staffRoutes } from './operations/people/staff.routes.js';
 import { classRoutes } from './operations/people/classes.routes.js';
 import { studentRoutes } from './operations/people/students.routes.js';
@@ -44,9 +45,13 @@ import { chatRoutes } from './experience/chat/routes.js';
 import { peopleRoutes } from './experience/profiles/routes.js';
 import { recognitionRoutes } from './operations/departments/recognition.js';
 import { registrationRoutes } from './operations/registration/routes.js';
+import { websiteRoutes } from './operations/website/routes.js';
+import { EMBED_PATH, embedHeaders } from './operations/website/embed.js';
+import { opportunityRoutes } from './operations/opportunities/routes.js';
 
 export function createApp() {
   const app = new Hono<Env>();
+  app.use(EMBED_PATH, embedHeaders); // before secureHeaders: lifts the framing ban for the public news box only
   app.use('*', secureHeaders());
 
   // CSRF defence for cookie auth: state-changing requests must be JSON from our own origin.
@@ -72,7 +77,7 @@ export function createApp() {
   app.get('/api/health', (c) => c.json({ ok: true }));
   app.route('/api/auth', authRoutes);
   app.route('/api/auth', securityRoutes);
-  const routes = [departmentRoutes, recognitionRoutes, peopleRoutes, chatRoutes, profileRoutes, inboxRoutes, academicRoutes, importRoutes, invitationRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, slipRoutes, claimRoutes, messagingRoutes, billingRoutes, roleRoutes, campusRoutes, calendarRoutes, reportRoutes, assistantRoutes, portalRoutes, homeworkRoutes, paperRoutes, admissionRoutes, boardingRoutes, inventoryRoutes, payrollRoutes, registrationRoutes, dashboardRoutes, todayRoutes, networkRoutes, miscRoutes];
+  const routes = [websiteRoutes, departmentRoutes, recognitionRoutes, peopleRoutes, chatRoutes, profileRoutes, inboxRoutes, academicRoutes, setupRoutes, importRoutes, invitationRoutes, staffRoutes, classRoutes, studentRoutes, attendanceRoutes, correctionRoutes, leaveRoutes, timetableRoutes, assessmentRoutes, financeRoutes, slipRoutes, claimRoutes, messagingRoutes, billingRoutes, roleRoutes, campusRoutes, calendarRoutes, reportRoutes, assistantRoutes, portalRoutes, homeworkRoutes, paperRoutes, admissionRoutes, opportunityRoutes, boardingRoutes, inventoryRoutes, payrollRoutes, registrationRoutes, dashboardRoutes, todayRoutes, networkRoutes, miscRoutes];
   for (const r of routes) app.route('/api', r);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

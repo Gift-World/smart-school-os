@@ -1,10 +1,14 @@
--- Owlbrain update, 0031 to 0035. Paste all of it in the Supabase SQL editor and run it once.
+-- Owlbrain update, 0031 to 0038. Paste all of it in the Supabase SQL editor and run it once.
 -- It only adds things: nothing is deleted. Running it again is safe, finished parts are skipped.
+-- If you already ran upgrade-0031-0035.sql, this skips those parts and adds only the new ones.
 --   0031  staff receipts
 --   0032  departments, staff profiles, recognition
 --   0033  chat and joint events
 --   0034  exam papers
 --   0035  faster admissions
+--   0036  school types: sections, day or boarding, who runs it
+--   0037  support for learners, scholarships and jobs
+--   0038  school websites, logos and the free school page
 set search_path = "eduos", public;
 
 -- ═════════════ 0031_staff_receipts.sql ═════════════
@@ -829,5 +833,409 @@ select eduos_protect_tenant_tables();';
     insert into schema_migrations(name) values ('0035_faster_admissions.sql');
   end if;
 end $eduos_0035_faster_admissions$;
+
+-- ═════════════ 0036_school_types.sql ═════════════
+do $eduos_0036_school_types$
+begin
+  if not exists (select 1 from schema_migrations where name = '0036_school_types.sql') then
+    execute '-- What a school really is: the sections it runs (one or many), day or boarding, who owns it.
+-- Safe to run more than once. Existing schools keep working; their sections are read from their classes.
+
+alter table institutions drop constraint if exists institutions_institution_type_check;
+alter table institutions add constraint institutions_institution_type_check check (institution_type in
+  (''primary'',''comprehensive'',''junior'',''senior'',''secondary'',''combined'',''international'',''tvet'',''college'',''university''));
+
+alter table institutions add column if not exists sections text[] not null default ''{}'';
+alter table institutions add column if not exists day_boarding text check (day_boarding in (''day'',''boarding'',''both''));
+alter table institutions add column if not exists ownership text check (ownership in (''public'',''private'',''faith'',''community''));
+alter table institutions add column if not exists learner_mix text check (learner_mix in (''mixed'',''boys'',''girls''));
+alter table institutions add column if not exists website text check (website is null or (website ~ ''^https?://'' and char_length(website) <= 300));
+-- What the school calls its academic groups: a high school has departments, a university has schools or faculties.
+alter table institutions add column if not exists division_word text check (division_word in (''department'',''school'',''faculty''));
+
+-- Leaders may change these from the app (the table only allows named columns).
+grant update (sections, day_boarding, ownership, learner_mix, website, division_word) on institutions to app_user;
+
+-- A school can run two systems side by side (CBE and 8-4-4, CBE and Cambridge). Null or empty means "any".
+-- subjects.offered_in holds pairs such as ''cbe:junior'', so Geography for Year 8 does not appear in Grade 8.
+alter table levels add column if not exists curriculum text check (curriculum in (''cbe'',''844'',''cambridge'',''tvet'',''university''));
+alter table subjects add column if not exists offered_in text[] not null default ''{}'';
+
+update institutions i set sections = x.s from (
+  select institution_id, array_agg(distinct case stage when ''lower_primary'' then ''primary'' when ''upper_primary'' then ''primary'' when ''secondary'' then ''forms'' else stage end) as s
+  from levels where stage <> ''tertiary'' group by institution_id) x
+where x.institution_id = i.id and i.sections = ''{}'';
+update institutions set sections = array[institution_type] where sections = ''{}'' and institution_type in (''tvet'',''college'',''university'');
+update institutions set division_word = ''school'' where division_word is null and institution_type = ''university'';
+
+-- Existing classes follow the system their level belongs to, so a section added later does not mix with them.
+update levels l set curriculum = case l.stage when ''secondary'' then ''844'' when ''tertiary'' then case i.institution_type when ''university'' then ''university'' else ''tvet'' end else ''cbe'' end
+from institutions i where i.id = l.institution_id and l.curriculum is null;
+update subjects s set offered_in = (
+  select array_agg(distinct case st when ''secondary'' then ''844'' when ''tertiary'' then case i.institution_type when ''university'' then ''university'' else ''tvet'' end else ''cbe'' end || '':'' || st) from unnest(s.stages) st)
+from institutions i where i.id = s.institution_id and s.offered_in = ''{}'' and cardinality(s.stages) > 0;';
+    insert into schema_migrations(name) values ('0036_school_types.sql');
+  end if;
+end $eduos_0036_school_types$;
+
+-- ═════════════ 0037_support_and_jobs.sql ═════════════
+do $eduos_0037_support_and_jobs$
+begin
+  if not exists (select 1 from schema_migrations where name = '0037_support_and_jobs.sql') then
+    execute '-- Support & jobs: needs a school asks for help with, scholarships, job openings and applicants.
+-- Owlbrain never holds money here: a pledge is a promise, and "received" is the school saying it came.
+-- Safe to run twice.
+
+-- ───── A need. A learner''s need can never be open without a guardian''s recorded agreement.
+create table if not exists support_needs (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  scope text not null check (scope in (''learner'',''school'')),
+  kind text not null check (kind in (''fees'',''uniform'',''shoes'',''books'',''meals'',''sanitary_towels'',''transport'',''boarding'',''desks'',''water'',''building'',''equipment'',''other'')),
+  student_id uuid references students(id) on delete set null,
+  -- The only words about the learner that leave the school: a wide grade band, and girl/boy when the group is big enough.
+  who_band text check (char_length(who_band) <= 60),
+  who_gender text check (who_gender in (''female'',''male'')),
+  title text not null check (char_length(title) between 3 and 120),
+  story text not null default '''' check (char_length(story) <= 800),
+  unit text not null default ''KES'' check (char_length(unit) between 1 and 40),
+  needed numeric(12,2) not null check (needed > 0 and needed <= 100000000),
+  deadline date,
+  status text not null default ''draft'' check (status in (''draft'',''open'',''closed'')),
+  listed boolean not null default true,
+  consent_by text check (char_length(consent_by) <= 120),
+  consent_relationship text check (char_length(consent_relationship) <= 40),
+  consent_method text check (consent_method in (''signed_form'',''in_person'',''phone'')),
+  consent_on date,
+  consent_recorded_by uuid references users(id) on delete set null,
+  consent_recorded_at timestamptz,
+  thank_you text check (char_length(thank_you) <= 600),
+  published_at timestamptz,
+  taken_down_at timestamptz,
+  taken_down_reason text check (char_length(taken_down_reason) <= 300),
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint support_needs_consent check (
+    scope = ''school'' or status <> ''open''
+    or (consent_recorded_at is not null and consent_by is not null and consent_method is not null and consent_on is not null and who_band is not null)),
+  constraint support_needs_school_has_no_learner check (scope = ''learner'' or student_id is null)
+);
+create index if not exists support_needs_inst_idx on support_needs(institution_id, status);
+create index if not exists support_needs_open_idx on support_needs(published_at desc) where status = ''open'';
+
+-- ───── "I will help." The sponsor''s contacts are for the school only.
+create table if not exists support_pledges (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  need_id uuid not null references support_needs(id) on delete cascade,
+  reference text not null,
+  name text not null check (char_length(name) between 2 and 120),
+  phone text,
+  email text,
+  amount numeric(12,2) not null check (amount > 0),
+  message text check (char_length(message) <= 500),
+  hide_name boolean not null default false,
+  status text not null default ''new'' check (status in (''new'',''contacted'',''cancelled'')),
+  created_at timestamptz not null default now(),
+  check (phone is not null or email is not null),
+  unique (institution_id, reference)
+);
+create index if not exists support_pledges_need_idx on support_pledges(need_id);
+
+-- ───── What really arrived, in one or more parts. For fees it points at the ordinary payment on the
+-- learner''s fee account, so money is only ever written down in one place; a payment counts once.
+create table if not exists support_receipts (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  need_id uuid not null references support_needs(id) on delete cascade,
+  pledge_id uuid not null references support_pledges(id) on delete cascade,
+  amount numeric(12,2) not null check (amount > 0),
+  received_on date not null,
+  payment_id uuid unique references payments(id) on delete cascade,
+  recorded_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists support_receipts_pledge_idx on support_receipts(pledge_id);
+create index if not exists support_receipts_need_idx on support_receipts(need_id);
+
+-- ───── Scholarships and bursaries. A sponsor without an account sends one to a school (''proposed'');
+-- that school checks it and runs it, so learners'' details never go to strangers.
+create table if not exists support_offers (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  title text not null check (char_length(title) between 3 and 120),
+  sponsor_name text not null check (char_length(sponsor_name) between 2 and 120),
+  sponsor_kind text not null default ''school'' check (sponsor_kind in (''person'',''company'',''church'',''ngo'',''alumni'',''school'')),
+  who_can_get text not null check (char_length(who_can_get) between 3 and 500),
+  value text not null check (char_length(value) between 2 and 160),
+  places int check (places between 1 and 5000),
+  requirements text[] not null default ''{}'',
+  deadline date,
+  status text not null default ''draft'' check (status in (''proposed'',''draft'',''open'',''closed'')),
+  listed boolean not null default true,
+  contact_name text,
+  contact_phone text,
+  contact_email text,
+  published_at timestamptz,
+  taken_down_at timestamptz,
+  taken_down_reason text check (char_length(taken_down_reason) <= 300),
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists support_offers_inst_idx on support_offers(institution_id, status);
+create index if not exists support_offers_open_idx on support_offers(published_at desc) where status = ''open'';
+
+-- ───── A learner put forward for a scholarship. The row belongs to the learner''s own school. The school
+-- that runs the scholarship reads it only through eduos_offer_nominations(), which leaves out every name
+-- until it has said yes AND the guardian has agreed to share the name.
+create table if not exists support_nominations (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  offer_id uuid not null references support_offers(id) on delete cascade,
+  student_id uuid not null references students(id) on delete cascade,
+  who_band text not null check (char_length(who_band) <= 60),
+  who_gender text check (who_gender in (''female'',''male'')),
+  reason text not null check (char_length(reason) between 3 and 600),
+  status text not null default ''sent'' check (status in (''sent'',''accepted'',''declined'',''agreed'',''withdrawn'')),
+  consent_by text not null check (char_length(consent_by) <= 120),
+  consent_relationship text check (char_length(consent_relationship) <= 40),
+  consent_method text not null check (consent_method in (''signed_form'',''in_person'',''phone'')),
+  consent_on date not null,
+  consent_recorded_by uuid references users(id) on delete set null,
+  share_agreed_by text check (char_length(share_agreed_by) <= 120),
+  share_agreed_method text check (share_agreed_method in (''signed_form'',''in_person'',''phone'')),
+  share_agreed_at timestamptz,
+  shared jsonb,
+  decided_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (shared is null or (share_agreed_at is not null and share_agreed_by is not null and status = ''agreed'')),
+  check (status <> ''agreed'' or shared is not null)
+);
+create unique index if not exists support_nominations_once on support_nominations(offer_id, student_id) where status <> ''withdrawn'';
+create index if not exists support_nominations_inst_idx on support_nominations(institution_id);
+
+-- ───── Jobs
+create table if not exists job_openings (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  title text not null check (char_length(title) between 3 and 120),
+  is_teaching boolean not null default true,
+  subjects text[] not null default ''{}'',
+  employment_type text not null check (employment_type in (''permanent'',''bom'',''contract'',''intern'',''part_time'',''casual'')),
+  about text not null default '''' check (char_length(about) <= 1500),
+  requirements text[] not null default ''{}'',
+  ask_tsc boolean not null default false,
+  pay text check (char_length(pay) <= 120),
+  starts_on date,
+  deadline date,
+  places int not null default 1 check (places between 1 and 500),
+  status text not null default ''draft'' check (status in (''draft'',''open'',''closed'')),
+  listed boolean not null default true,
+  published_at timestamptz,
+  taken_down_at timestamptz,
+  taken_down_reason text check (char_length(taken_down_reason) <= 300),
+  created_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists job_openings_inst_idx on job_openings(institution_id, status);
+create index if not exists job_openings_open_idx on job_openings(published_at desc) where status = ''open'';
+
+-- Applicants. Deleted with their papers 12 months after they applied (the form says so).
+create table if not exists job_applications (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  job_id uuid not null references job_openings(id) on delete cascade,
+  reference text not null,
+  name text not null check (char_length(name) between 3 and 120),
+  phone text not null,
+  email text,
+  tsc_no text check (char_length(tsc_no) <= 20),
+  meets text[] not null default ''{}'',
+  note text check (char_length(note) <= 800),
+  stage text not null default ''new'' check (stage in (''new'',''shortlist'',''interview'',''hired'',''declined'')),
+  stage_at timestamptz not null default now(),
+  notes jsonb not null default ''[]'',
+  staff_id uuid references staff(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (job_id, phone),
+  unique (institution_id, reference)
+);
+create index if not exists job_applications_job_idx on job_applications(job_id, stage);
+create index if not exists job_applications_age_idx on job_applications(created_at);
+
+-- CVs and certificates. Until the form is sent they belong to a draft (only the hash of its secret is kept).
+create table if not exists job_files (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  job_id uuid not null references job_openings(id) on delete cascade,
+  application_id uuid references job_applications(id) on delete cascade,
+  draft_hash text,
+  name text not null check (char_length(name) <= 120),
+  mime text not null check (mime in (''application/pdf'',''image/jpeg'',''image/png'',''image/webp'')),
+  data text not null check (char_length(data) <= 4100000),
+  bytes int not null,
+  created_at timestamptz not null default now(),
+  check (application_id is not null or draft_hash is not null)
+);
+create index if not exists job_files_app_idx on job_files(application_id);
+create index if not exists job_files_draft_idx on job_files(draft_hash) where application_id is null;
+
+-- ───── "Something is wrong with this post." Read by the platform only: a school must not see who reported it.
+create table if not exists opportunity_reports (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references institutions(id) on delete cascade,
+  post_kind text not null check (post_kind in (''need'',''offer'',''job'')),
+  post_id uuid not null,
+  reason text not null check (reason in (''asks_money'',''names_child'',''not_true'',''other'')),
+  detail text check (char_length(detail) <= 500),
+  created_at timestamptz not null default now(),
+  handled_at timestamptz,
+  handled_by uuid references users(id) on delete set null
+);
+create index if not exists opportunity_reports_open_idx on opportunity_reports(created_at desc) where handled_at is null;
+alter table opportunity_reports enable row level security;
+alter table opportunity_reports force row level security;
+drop policy if exists system_context on opportunity_reports;
+do $$
+begin
+  execute format(''create policy system_context on opportunity_reports to %I using (true) with check (true)'', current_user);
+end $$;
+
+-- ───── The two ways across schools for nominations
+create or replace function eduos_offer_nominations(p_offer uuid)
+returns table (id uuid, who_band text, who_gender text, county text, reason text, status text, created_at timestamptz, shared jsonb)
+language sql stable security definer set search_path from current as $$
+  select n.id, n.who_band, n.who_gender, i.region, n.reason, n.status, n.created_at, case when n.status = ''agreed'' then n.shared end
+  from support_nominations n join support_offers o on o.id = n.offer_id join institutions i on i.id = n.institution_id
+  where n.offer_id = p_offer and o.institution_id = app_institution_id() and n.status <> ''withdrawn''
+  order by n.created_at
+$$;
+
+-- Returns ''ok'', ''full'', or ''gone'' (not mine, or already answered).
+create or replace function eduos_answer_nomination(p_id uuid, p_yes boolean) returns text
+language plpgsql security definer set search_path from current as $$
+declare
+  o support_offers%rowtype;
+  n support_nominations%rowtype;
+begin
+  -- The offer row is the lock: two people cannot give away the same last place.
+  select x.* into o from support_offers x where x.id = (select y.offer_id from support_nominations y where y.id = p_id) and x.institution_id = app_institution_id() for update;
+  if not found then return ''gone''; end if;
+  select x.* into n from support_nominations x where x.id = p_id and x.status = ''sent'' for update;
+  if not found then return ''gone''; end if;
+  if p_yes and o.places is not null and (select count(*) from support_nominations x where x.offer_id = o.id and x.status in (''accepted'',''agreed'')) >= o.places then return ''full''; end if;
+  update support_nominations set status = case when p_yes then ''accepted'' else ''declined'' end, decided_at = now() where support_nominations.id = n.id;
+  insert into audit_log (institution_id, action, entity, entity_id, data)
+    values (n.institution_id, case when p_yes then ''nomination.accepted'' else ''nomination.declined'' end, ''support_nomination'', n.id::text, jsonb_build_object(''offerId'', o.id));
+  return ''ok'';
+end $$;
+revoke all on function eduos_offer_nominations(uuid) from public;
+revoke all on function eduos_answer_nomination(uuid, boolean) from public;
+grant execute on function eduos_offer_nominations(uuid) to app_user;
+grant execute on function eduos_answer_nomination(uuid, boolean) to app_user;
+
+select eduos_protect_tenant_tables();';
+    insert into schema_migrations(name) values ('0037_support_and_jobs.sql');
+  end if;
+end $eduos_0037_support_and_jobs$;
+
+-- ═════════════ 0038_school_website.sql ═════════════
+do $eduos_0038_school_website$
+begin
+  if not exists (select 1 from schema_migrations where name = '0038_school_website.sql') then
+    execute '-- A school''s own website, and a free public page for schools that have none.
+--   school_sites     what the public page says; OFF until a leader turns it on
+--   school_files     the school''s logo and the photos on its page (small, already resized)
+--   website_reads    when the school''s website was read, and by whom (also the hourly limit)
+-- Safe to run more than once. Needs 0036 (institutions.website and the kind-of-school columns).
+
+-- The tenant role may only change the institution columns it was given. These are the new ones.
+grant update (website, sections, day_boarding, ownership, learner_mix, division_word) on institutions to app_user;
+
+create table if not exists school_sites (
+  institution_id uuid primary key references institutions(id) on delete cascade,
+  published boolean not null default false,
+  published_at timestamptz,
+  about text check (char_length(about) <= 1500),
+  mission text check (char_length(mission) <= 600),
+  vision text check (char_length(vision) <= 600),
+  postal_address text check (char_length(postal_address) <= 160),
+  map_url text check (map_url is null or (map_url ~ ''^https://'' and char_length(map_url) <= 500)),
+  whatsapp text check (char_length(whatsapp) <= 20),
+  other_phones text[] not null default ''{}'' check (cardinality(other_phones) <= 4),
+  clubs text[] not null default ''{}'' check (cardinality(clubs) <= 30),
+  socials jsonb not null default ''{}'',
+  fee_links jsonb not null default ''[]'',
+  show_terms boolean not null default true,
+  updated_by uuid references users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists school_files (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  kind text not null check (kind in (''logo'',''photo'')),
+  mime text not null check (mime in (''image/png'',''image/jpeg'',''image/webp'')),
+  data text not null check (char_length(data) <= 1700000),
+  caption text check (char_length(caption) <= 120),
+  -- Photos go on a public page: somebody confirmed that everyone shown has agreed.
+  permission_at timestamptz,
+  uploaded_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  check (kind <> ''photo'' or permission_at is not null)
+);
+create index if not exists school_files_inst_idx on school_files(institution_id, kind, created_at);
+
+create table if not exists website_reads (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references institutions(id) on delete cascade,
+  url text not null check (char_length(url) <= 300),
+  outcome text not null default ''started'' check (char_length(outcome) <= 40),
+  found int not null default 0,
+  read_by uuid references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists website_reads_inst_idx on website_reads(institution_id, created_at desc);
+
+-- News and events are for the school only, until a leader marks one for the public.
+alter table announcements add column if not exists public_at timestamptz;
+alter table calendar_events add column if not exists public_at timestamptz;
+
+select eduos_protect_tenant_tables();';
+    insert into schema_migrations(name) values ('0038_school_website.sql');
+  end if;
+end $eduos_0038_school_website$;
+
+-- ═════════════ Sample profiles for the demo schools only. Real schools and anything already written are left alone. ═════════════
+insert into staff_profiles (user_id, headline, about, experience, qualifications, achievements, skills, visible_to_schools)
+select u.id, d.line, d.about, d.jobs::jsonb, d.quals::jsonb, d.wins::jsonb, d.skills, true
+from (values
+  ('head@elimubora.test', 'Small school, big ideas', 'Opening Grade 9 next year. Always keen to learn from other heads.
+
+I enjoy helping new teachers settle in, and I am happy to share how we plan a new grade.', '[{"role":"Headteacher","place":"Elimu Bora Academy","from":2019,"to":null},{"role":"Deputy headteacher","place":"Elimu Bora Academy","from":2014,"to":2019}]', '[{"title":"Master of Education, Leadership","place":"Kenyatta University","year":2017},{"title":"Bachelor of Education","place":"Moi University","year":2008}]', '[{"title":"Opened our Junior School wing","year":2023}]', array['School planning', 'Mentoring', 'Junior School']::text[]),
+  ('principal@hekima.test', 'Every child reads by Grade 3', 'I lead a primary school where reading comes first. Ask me about our morning reading hour and our parent reading club.', '[{"role":"Headteacher","place":"Hekima Primary School","from":2018,"to":null},{"role":"Senior teacher","place":"Hekima Primary School","from":2011,"to":2018}]', '[{"title":"Bachelor of Education, Primary","place":"Maasai Mara University","year":2012}]', '[{"title":"Reading club grew to 60 families","year":2025}]', array['Early reading', 'Parent groups', 'CBE']::text[]),
+  ('principal@imara.test', 'Helping learners choose the right pathway', 'We moved to the three senior school pathways early. I can share our subject choice forms and how we talk to parents about them.', '[{"role":"Principal","place":"Imara Senior School","from":2017,"to":null},{"role":"Head of Sciences","place":"Imara Senior School","from":2009,"to":2017}]', '[{"title":"Master of Education","place":"University of Nairobi","year":2014},{"title":"Bachelor of Education, Science","place":"Egerton University","year":2005}]', '[{"title":"Hosted the county science fair","year":2025}]', array['Pathways', 'Science fairs', 'Career days']::text[]),
+  ('principal@kisima.test', 'Steady work, every day', 'I have led our last KCSE classes and our move to CBE side by side. Happy to compare notes on staffing both.', '[{"role":"Principal","place":"Kisima Secondary School","from":2016,"to":null}]', '[{"title":"Bachelor of Education, Arts","place":"Kenyatta University","year":2003}]', '[{"title":"Inter-house athletics trophy","year":2024}]', array['8-4-4', 'Moving to CBE', 'Athletics']::text[]),
+  ('principal@mlima.test', 'Skills that earn a living', 'Our trainees spend a term in real workshops. Ask me how we find employers and keep them.', '[{"role":"Principal","place":"Mlima Technical and Vocational College","from":2018,"to":null}]', '[{"title":"Master of Technology Education","place":"University of Eldoret","year":2015}]', '[{"title":"40 local workshops now take our trainees","year":2025}]', array['Industry placement', 'CBET', 'Apprenticeships']::text[]),
+  ('principal@kilele.test', 'Open doors to research', 'We run open days for Grade 12 learners. I am glad to send lecturers to speak at schools.', '[{"role":"Vice-Chancellor","place":"Kilele University","from":2020,"to":null}]', '[{"title":"PhD, Education","place":"University of Nairobi","year":2009}]', '[{"title":"First open day for Senior School","year":2025}]', array['Research', 'Open days', 'Scholarships']::text[]),
+  ('teacher@hekima.test', 'Learning through play and song', 'I teach younger grades and make most of my own charts and counting games. I share them freely.', '[{"role":"Class teacher","place":"Hekima Primary School","from":2016,"to":null}]', '[{"title":"Primary Teacher Certificate","place":"Thogoto Teachers College","year":2013}]', '[{"title":"Best classroom display","year":2025}]', array['Counting games', 'Music', 'Phonics']::text[]),
+  ('agnes.simiyu@hekima.test', 'Science you can touch', 'We grow vegetables and measure them in class. Ask me for the kitchen garden lesson plans.', '[{"role":"Teacher","place":"Hekima Primary School","from":2015,"to":null}]', '[{"title":"Diploma in Primary Education","place":"Kibabii Diploma College","year":2012}]', '[{"title":"School garden feeds 80 learners","year":2025}]', array['Kitchen garden', 'Young scientists', 'Agriculture']::text[]),
+  ('teacher@imara.test', 'Maths for everyone, not just the few', 'I run a Saturday maths clinic for learners who are behind. Happy to swap past papers and marking guides.', '[{"role":"Teacher","place":"Imara Senior School","from":2015,"to":null},{"role":"Teacher","place":"Machakos Boys","from":2011,"to":2015}]', '[{"title":"Bachelor of Education, Mathematics","place":"Moi University","year":2010}]', '[{"title":"Maths clinic: 35 learners moved up","year":2025}]', array['Maths clinic', 'Setting papers', 'Chess club']::text[]),
+  ('sarah.kosgei@imara.test', 'Curious minds ask better questions', 'I coach our science fair team. I can share low-cost practicals that work without a full lab.', '[{"role":"Teacher","place":"Imara Senior School","from":2014,"to":null}]', '[{"title":"Bachelor of Science, Education","place":"Egerton University","year":2011}]', '[{"title":"County science fair, second place","year":2025}]', array['Low-cost practicals', 'Science fair', 'First aid']::text[]),
+  ('teacher@kisima.test', 'Good writing starts with good reading', 'I run the debate club and the school magazine. Looking for schools to debate with next term.', '[{"role":"Teacher","place":"Kisima Secondary School","from":2013,"to":null}]', '[{"title":"Bachelor of Education, Arts","place":"Maseno University","year":2011}]', '[{"title":"Regional debate finalists","year":2025}]', array['Debate', 'School magazine', 'Set books']::text[]),
+  ('gerald.kirimi@kisima.test', 'Break it down, then build it up', 'I make short practice sheets for hard topics. Tell me the topic and I will send what I have.', '[{"role":"Teacher","place":"Kisima Secondary School","from":2012,"to":null}]', '[{"title":"Bachelor of Education, Science","place":"Chuka University","year":2010}]', '[{"title":"Robotics club started","year":2024}]', array['Practice sheets', 'Robotics club', 'Football']::text[]),
+  ('teacher@mlima.test', 'From the classroom to the workshop', 'I train young people for their first job. I welcome school visits to our workshops.', '[{"role":"Trainer","place":"Mlima Technical and Vocational College","from":2017,"to":null}]', '[{"title":"Higher Diploma","place":"Technical University of Kenya","year":2014}]', '[{"title":"All 2024 trainees placed","year":2024}]', array['Workshop safety', 'Career talks', 'Networking labs']::text[]),
+  ('samuel.njenga@mlima.test', 'Safe hands, steady work', 'I teach electrical work and help nearby schools check their solar systems.', '[{"role":"Trainer","place":"Mlima Technical and Vocational College","from":2014,"to":null}]', '[{"title":"Diploma in Electrical Engineering","place":"Kenya Polytechnic","year":2008}]', '[{"title":"Solar lights for three schools","year":2025}]', array['Solar', 'Electrical safety']::text[]),
+  ('teacher@kilele.test', 'Code is a way of thinking', 'I teach programming and run a free holiday coding camp for high school learners.', '[{"role":"Lecturer","place":"Kilele University","from":2018,"to":null}]', '[{"title":"Master of Science, Computing","place":"JKUAT","year":2016}]', '[{"title":"Holiday coding camp: 120 learners","year":2025}]', array['Coding camp', 'Python', 'Robotics']::text[]),
+  ('agnes.wambua@kilele.test', 'Numbers tell stories', 'I research how learners meet statistics for the first time, and I like working with high school teachers.', '[{"role":"Lecturer","place":"Kilele University","from":2015,"to":null}]', '[{"title":"PhD, Mathematics","place":"University of Nairobi","year":2014}]', '[{"title":"Maths talk series for schools","year":2025}]', array['Statistics', 'Maths talks', 'Research']::text[])
+) as d(email, line, about, jobs, quals, wins, skills)
+join users u on lower(u.email) = d.email
+where exists (select 1 from school_people s join institutions i on i.id = s.institution_id where s.user_id = u.id and i.is_demo)
+on conflict (user_id) do update set headline = excluded.headline, about = excluded.about, experience = excluded.experience, qualifications = excluded.qualifications,
+  achievements = excluded.achievements, skills = excluded.skills, visible_to_schools = true, updated_at = now()
+where staff_profiles.qualifications = '[]'::jsonb and staff_profiles.experience = '[]'::jsonb;
 
 select name as "done" from schema_migrations where name >= '0031' order by name;

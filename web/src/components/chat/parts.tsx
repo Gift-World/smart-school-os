@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useEffect, useMemo, useState } from 'react';
 import { clsx } from 'clsx';
 import { Check, Checks, Clock, FileDoc, FilePdf, FilePpt, FileXls, File as FileIcon, Megaphone, TreeStructure, UsersThree, MagnifyingGlass } from '@phosphor-icons/react';
@@ -61,7 +62,7 @@ export function Face({ t, size = 48 }: { t: Pick<ThreadRow, 'kind' | 'title' | '
   if (t.kind === 'direct')
     return (
       <span className="relative shrink-0">
-        <Avatar name={t.title} src={t.photoUrl} size={size} />
+        <Avatar art name={t.title} src={t.photoUrl} size={size} />
         {t.online && <span className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white bg-growth" aria-label="Online" />}
       </span>
     );
@@ -139,7 +140,7 @@ export function PeoplePicker({ chosen, onChange, exclude, single }: { chosen: Se
     <div>
       <div className="relative mb-2">
         <MagnifyingGlass className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
-        <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" placeholder="Name, title or department" aria-label="Find people" />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" placeholder={say('Name, title or department')} aria-label="Find people" />
       </div>
       {here.error && <Alert tone="bad">{here.error.message}</Alert>}
       <ul className="max-h-[45vh] divide-y divide-surface-line overflow-y-auto rounded-xl border border-surface-line">

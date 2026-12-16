@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { PaperPlaneRight, Trash, ArrowsInSimple, Database, ArrowSquareOut } from '@phosphor-icons/react';
+import { Microphone, Stop, PaperPlaneRight, Trash, ArrowsInSimple, Database, ArrowSquareOut } from '@phosphor-icons/react';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useTerms } from '../../lib/terms';
 import { useT } from '../../lib/i18n';
 import { Badge, Toggle } from '../ui';
+import { useDictation } from '../../lib/voice';
 import { Sparkles, X, Settings, Info, ArrowLeft } from '../icons';
 import { Markdown } from './Markdown';
 import { ChatBlocks } from './Blocks';
@@ -29,6 +30,8 @@ export function AssistantPanel({ messages, setMessages, onClose }: { messages: C
   const location = useLocation();
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  // What was said lands in the box, so it can be read and corrected before it is sent.
+  const voice = useDictation((said) => setInput(said.slice(0, 1000)));
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [savingSetting, setSavingSetting] = useState(false);
@@ -251,15 +254,20 @@ export function AssistantPanel({ messages, setMessages, onClose }: { messages: C
                     send(input);
                   }
                 }}
-                placeholder="Ask about attendance, fees, leave…"
+                placeholder={voice.on ? tr('say.listening') : 'Ask, or say what to do…'}
                 aria-label="Message the assistant"
-                className="max-h-32 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none"
+                className="max-h-32 min-h-[36px] flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none !ring-0 !ring-offset-0"
               />
+              {voice.ready && (
+                <button type="button" onClick={voice.toggle} aria-pressed={voice.on} aria-label={voice.on ? tr('say.stop') : tr('say.speak')} className={clsx('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition duration-300 ease-out', voice.on ? 'animate-pulse bg-bad text-white' : 'text-brand hover:bg-brand-soft')}>
+                  {voice.on ? <Stop className="h-4 w-4" weight="fill" /> : <Microphone className="h-5 w-5" weight="fill" />}
+                </button>
+              )}
               <button type="submit" disabled={!input.trim() || busy} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-white transition duration-300 ease-out hover:bg-brand/90 disabled:opacity-40" aria-label="Send">
                 <PaperPlaneRight className="h-4 w-4" weight="fill" />
               </button>
             </div>
-            <p className="caption-5 mt-1.5 text-center text-ink-faint">AI can make mistakes. Check before acting.</p>
+            <p className="caption-5 mt-1.5 text-center text-ink-faint">{voice.error ? tr('say.noMic') : 'AI can make mistakes. Check before acting.'}</p>
           </form>
         </>
       )}

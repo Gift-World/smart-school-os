@@ -75,7 +75,12 @@ const SECONDARY: Pair[] = [
   [/\blearning areas?\b/g, (m: string) => (m.endsWith('s') ? 'subjects' : 'subject')] as unknown as Pair,
 ];
 
-const BY_TYPE: Record<string, Pair[]> = { university: UNIVERSITY, college: COLLEGE, tvet: TVET, senior: SECONDARY, secondary: SECONDARY };
+const COMBINED: Pair[] = [
+  [/\blearning areas?\b/g, (m: string) => (m.endsWith('s') ? 'subjects' : 'subject')] as unknown as Pair,
+  [/\bLearning areas?\b/g, (m: string) => (m.endsWith('s') ? 'Subjects' : 'Subject')] as unknown as Pair,
+];
+
+const BY_TYPE: Record<string, Pair[]> = { combined: COMBINED, international: COMBINED, university: UNIVERSITY, college: COLLEGE, tvet: TVET, senior: SECONDARY, secondary: SECONDARY };
 
 /** Rewrite school wording for the institution type. Schools (primary, junior, comprehensive) are unchanged. */
 export function localiseText(text: string, type: string | null | undefined): string {

@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { faceUrl } from '../lib/face';
 import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, cloneElement, isValidElement, useId, Fragment } from 'react';
 import { clsx } from 'clsx';
 import { AlertTriangle, CheckCircle2, Loader2, X, Inbox, RefreshCw, Eye, EyeOff } from './icons';
@@ -181,7 +183,9 @@ export function Progress({ value, tone = 'brand' }: { value: number; tone?: 'bra
   );
 }
 
-export function Avatar({ name, size = 32, className, src }: { name: string; size?: number; className?: string; src?: string | null }) {
+/** A photo; without one, initials, or a drawn picture where `art` is set (staff profiles and chat). */
+export function Avatar({ name, size = 32, className, src: photo, art }: { name: string; size?: number; className?: string; src?: string | null; art?: boolean }) {
+  const src = photo || (art ? faceUrl(name) : null);
   if (src) return <img src={src} alt="" width={size} height={size} className={clsx('shrink-0 rounded-full object-cover', className)} style={{ width: size, height: size }} />;
   const hue = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
   return (
@@ -259,7 +263,8 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // Drawn on the page itself: inside an animated card it would be trapped under the phone's bottom menu.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex animate-fade items-end justify-center bg-navy/50 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} className={clsx('max-h-[92vh] max-h-[92dvh] w-full animate-rise overflow-y-auto rounded-t-3xl bg-white shadow-pop sm:rounded-3xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')} onMouseDown={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-surface-line bg-white px-5 py-4">
@@ -270,7 +275,8 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
         </div>
         <div className="modal-body p-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

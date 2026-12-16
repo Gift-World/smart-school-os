@@ -3,6 +3,11 @@ import { can } from '../../core/identity/context.js';
 import type { AssistantContext, Proposal } from './types.js';
 import { longDate } from './nlp.js';
 import { money } from './format.js';
+import { tenant } from '../../core/identity/context.js';
+import { clock } from '../../core/lib/time.js';
+import { planningYear, sectionLabel } from '../../operations/academics/sections.js';
+import { knownNames } from '../../operations/academics/setup.js';
+import { understand, type Change } from '../../operations/academics/understand.js';
 
 /**
  * Proposal builders shared by both engines. Each one checks the user's permissions,
@@ -131,6 +136,38 @@ export function insightAckProposal(ctx: AssistantContext, input: { key: string; 
     request: { method: 'POST', path: `/insights/${input.key}/status`, body: { status: 'acknowledged', note: '' } },
     confirmLabel: 'Acknowledge',
     successText: 'Insight acknowledged.',
+  };
+}
+
+const LEADERS = ['sections', 'dayBoarding', 'ownership', 'learnerMix'];
+const KIND_WORD: Record<string, string> = { both: 'day and boarding', faith: 'faith-based', mixed: 'boys and girls' };
+
+/** "Add French under Languages": the same reader the setup page uses, shown as a card to confirm. */
+export async function setupProposal(ctx: AssistantContext, text: string): Promise<Built | null> {
+  if (!can(ctx.auth, 'academics.manage')) return { error: 'Only people who manage the school structure can add subjects, departments or classes.' };
+  const known = await tenant(ctx.auth, (tx) => knownNames(tx, ctx.auth));
+  const all = understand(text, known, planningYear(clock.now()));
+  const changes = all.filter((x) => x.op !== 'name' && x.op !== 'county' && !x.op.endsWith('.remove') && (!LEADERS.includes(x.op) || can(ctx.auth, 'institution.manage')));
+  if (!changes.length) return all.some((x) => x.op.endsWith('.remove')) ? { error: 'Removing is done on the [School structure](/app/setup/academics) page, where you can see what uses it first.' } : null;
+  const line = (x: Change): { label: string; value: string } => {
+    switch (x.op) {
+      case 'subject.add': return { label: 'Add', value: `${x.name}${x.department ? ` under ${x.department}` : ''}${x.levels?.length ? ` for ${x.levels.join(', ')}` : ''}` };
+      case 'department.add': return { label: 'New department', value: `${x.name}${x.subjects?.length ? `: ${x.subjects.join(', ')}` : ''}` };
+      case 'streams': return { label: 'Streams', value: `${x.value.join(', ')} in ${x.levels === 'all' ? 'every class' : x.levels.join(', ')}` };
+      case 'sections': return { label: 'The school has', value: x.value.map(sectionLabel).join(', ') };
+      case 'levels': return { label: 'Classes', value: x.value.join(', ') };
+      default: return { label: 'The school is', value: KIND_WORD[(x as { value: string }).value] ?? (x as { value: string }).value };
+    }
+  };
+  return {
+    id: randomUUID(),
+    kind: 'setup',
+    title: 'Change the school structure',
+    summary: 'This is what I understood. Nothing you already have is removed.',
+    details: changes.slice(0, 20).map(line),
+    request: { method: 'POST', path: '/academics/changes', body: { changes } },
+    confirmLabel: 'Yes, do it',
+    successText: 'Done. It is in School structure now.',
   };
 }
 

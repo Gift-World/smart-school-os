@@ -1,3 +1,4 @@
+import { departmentsReady } from '../departments/service.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requirePerm, requireTenant, tenant, audit, type Env } from '../../core/identity/context.js';
@@ -40,7 +41,7 @@ academicRoutes.patch('/institution', async (c) => {
       phone: zPhone.optional(),
       email: zOptEmail,
       primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a hex colour like #4f46e5').optional(),
-      logoUrl: z.union([z.string().url().startsWith('https://'), z.literal('')]).optional(),
+      logoUrl: z.union([z.string().url().startsWith('https://'), z.string().regex(/^\/api\/public\/logos\/[0-9a-f-]{36}$/), z.literal('')]).optional(),
       currency: z.string().regex(/^[A-Z]{3}$/, 'Use an ISO currency code like KES').optional(),
       locale: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/, 'Use a locale like en-KE or sw-KE').optional(),
       timezone: z.string().refine(isValidTimezone, 'Unknown timezone').optional(),
@@ -75,12 +76,12 @@ academicRoutes.get('/setup/checklist', async (c) => {
       (select configured from attendance_policies limit 1) as attendance_configured`)
   ).rows[0]);
   const steps = [
-    { key: 'structure', label: 'Set up academic structure', done: r.levels > 0 && r.years > 0, href: '/app/setup/academics' },
+    { key: 'structure', label: 'Set up the school', done: r.levels > 0 && r.years > 0, href: '/app/setup/academics' },
     { key: 'staff', label: 'Add and invite staff', done: r.staff > 1 || r.invites > 0, href: '/app/staff' },
     { key: 'classes', label: 'Create classes', done: r.classes > 0, href: '/app/classes' },
     { key: 'teachers', label: 'Assign class teachers', done: r.classes > 0 && r.classes_without_teacher === 0, href: '/app/classes' },
     { key: 'students', label: 'Register learners', done: r.students > 0, href: '/app/students' },
-    { key: 'attendance', label: 'Configure attendance', done: !!r.attendance_configured, href: '/app/settings/attendance' },
+    { key: 'attendance', label: 'Set the school day times', done: !!r.attendance_configured, href: '/app/settings/attendance' },
   ];
   return c.json({ steps, complete: steps.every((s) => s.done), counts: r });
 });
@@ -89,13 +90,17 @@ academicRoutes.get('/setup/checklist', async (c) => {
 academicRoutes.get('/academics', async (c) => {
   const auth = requireTenant(c);
   return c.json(
-    await tenant(auth, async (tx) => ({
+    await tenant(auth, async (tx) => {
+      const homes = (await departmentsReady(tx)) ? (await tx.query<{ s: string; d: string }>('select subject_id as s, department_id as d from department_subjects')).rows : [];
+      const home = new Map(homes.map((x) => [x.s, x.d]));
+      return {
       years: (await tx.query(`select id, name, starts_on as "startsOn", ends_on as "endsOn", is_current as "isCurrent" from academic_years order by starts_on desc`)).rows,
       periods: (await tx.query(`select id, academic_year_id as "academicYearId", kind, name, starts_on as "startsOn", ends_on as "endsOn", is_current as "isCurrent" from academic_periods order by starts_on`)).rows,
       levels: (await tx.query(`select l.id, l.name, l.stage, l.sort_order as "sortOrder", (select count(*) from classes c where c.level_id = l.id)::int as classes from levels l order by sort_order, name`)).rows,
-      subjects: (await tx.query(`select id, name, code, kind, stages from subjects order by name`)).rows,
+      subjects: (await tx.query<any>(`select id, name, code, kind, stages from subjects order by name`)).rows.map((x) => ({ ...x, departmentId: home.get(x.id) ?? null })),
       departments: (await tx.query(`select id, name, kind from departments order by name`)).rows,
-    })),
+      };
+    }),
   );
 });
 

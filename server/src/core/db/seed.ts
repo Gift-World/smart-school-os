@@ -1,3 +1,4 @@
+import { seedDemoProfiles } from '../../experience/profiles/demo.js';
 /**
  * Development seed. Creates fully populated, isolated sample institutions with realistic
  * Kenyan data (Mwangaza Comprehensive plus one school of every other type: primary, CBE
@@ -94,7 +95,7 @@ interface SampleClass { level: string; name: string; stream: string; teacher: nu
 interface SampleSchool {
   key: string; // email domain: principal@<key>.test
   name: string;
-  type: InstitutionType;
+  type: Exclude<InstitutionType, 'combined' | 'international'>;
   curriculum: string;
   region: string;
   motto: string;
@@ -891,5 +892,6 @@ export async function seedDemo() {
     // Everything this seed creates is demo data: password-free demo sign-in may reach it, and it
     // never mixes with real schools that register later.
     await tx.query('update institutions set is_demo = true');
+    await seedDemoProfiles(tx);
   });
 }

@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { TransferOutButton } from '../components/admissions/TransferOut';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -8,6 +9,7 @@ import { api, fieldError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtDate, fmtMoney } from '../lib/format';
 import { useTerms } from '../lib/terms';
+import { SectionFilter, useSection } from '../components/SectionFilter';
 import { ReportCardView } from './assessments';
 import { LearnerCampusPanel, StaffCampusPanel } from './campus';
 import { PersonCalendarPanel } from './calendar';
@@ -28,7 +30,7 @@ export function StaffPage() {
     <div>
       <PageHeader
         title="Staff"
-        description="Teachers and support staff."
+        description={say('Teachers and support staff.')}
         actions={(can('staff.manage') || can('users.invite')) && (
           <div className="flex flex-wrap gap-2">
             {can('users.invite') && <PendingInvitesButton onSent={reload} />}
@@ -50,7 +52,7 @@ export function StaffPage() {
         ) : loading && !data ? (
           <Spinner />
         ) : rows.length === 0 ? (
-          <EmptyState icon={<Users className="h-5 w-5" />} title={q ? 'No staff match your search' : 'No staff yet'} description="Add teachers and support staff, then invite them to sign in." action={can('staff.manage') && !q && <Button onClick={() => setAdding(true)}>Add staff</Button>} />
+          <EmptyState icon={<Users className="h-5 w-5" />} title={q ? 'No staff match your search' : 'No staff yet'} description={say('Add teachers and support staff, then invite them to sign in.')} action={can('staff.manage') && !q && <Button onClick={() => setAdding(true)}>Add staff</Button>} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full md:min-w-[720px]">
@@ -67,7 +69,7 @@ export function StaffPage() {
                       </div>
                     </td>
                     <td className="td hidden sm:table-cell"><p>{s.jobTitle}</p><p className="text-xs text-ink-soft">{s.department ?? '—'}</p></td>
-                    <td className="td hidden text-ink-soft md:table-cell">{s.isTeaching ? <>{s.classTeacherOf ? <Badge tone="brand">Class teacher</Badge> : null} <span className="text-xs">{s.subjectAssignments} learning area{s.subjectAssignments === 1 ? '' : 's'}</span></> : <span className="text-xs">Non-teaching</span>}</td>
+                    <td className="td hidden text-ink-soft md:table-cell">{s.isTeaching ? <>{s.classTeacherOf ? <Badge tone="brand">{say('Class teacher')}</Badge> : null} <span className="text-xs">{s.subjectAssignments}{say(' learning area')}{s.subjectAssignments === 1 ? '' : 's'}</span></> : <span className="text-xs">Non-teaching</span>}</td>
                     <td className="td">
                       {s.hasAccount ? <Badge tone="ok">Active</Badge> : s.invitePending ? <Badge tone="warn">Invite pending</Badge> : can('users.invite') && s.email ? <ResendInvite staff={s} onInvite={(r) => { reload(); setInvite(r); }} /> : <Badge>No account</Badge>}
                     </td>
@@ -120,7 +122,7 @@ function PendingInvitesButton({ onSent }: { onSent: () => void }) {
         {result ? (
           <div className="space-y-3">
             <Alert tone={result.failed ? 'warn' : 'ok'} title={`${result.sent + result.simulated} of ${result.renewed} sent`}>
-              {result.staff} staff and {result.guardians} parents got a fresh link (the old links no longer work).
+              {result.staff} staff and {result.guardians}{say(' parents got a fresh link (the old links no longer work).')}
               {result.simulated ? ` ${result.simulated} were not emailed because email is not set up on this server; share their links from each profile instead.` : ''}
               {result.failed ? ` ${result.failed} could not be emailed: ${result.failedTo.map((f: any) => f.email).join(', ')}.` : ''}
             </Alert>
@@ -132,7 +134,7 @@ function PendingInvitesButton({ onSent }: { onSent: () => void }) {
           </div>
         ) : data ? (
           <div className="space-y-4">
-            <p className="text-sm">{data.staff} staff and {data.guardians} parents have not accepted their invitation yet. Each gets a new email with a fresh link that works for 14 days; earlier links stop working.</p>
+            <p className="text-sm">{data.staff} staff and {data.guardians}{say(' parents have not accepted their invitation yet. Each gets a new email with a fresh link that works for 14 days; earlier links stop working.')}</p>
             {data.total > data.maxPerCall && <Alert tone="warn">This sends the first {data.maxPerCall} now. Gmail allows about 500 emails a day, so send the rest later.</Alert>}
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={close}>Cancel</Button>
@@ -247,8 +249,9 @@ function ResendInvite({ staff, onInvite }: { staff: any; onInvite: (v: InviteRes
   );
 }
 
-function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (r: InviteResult) => void }) {
-  const empty = { fullName: '', email: '', phone: '', tscNo: '', jobTitle: 'Teacher', isTeaching: true, roleKey: 'teacher', invite: true, departmentId: '' };
+/** `initial` fills the form in, for example from a job application. */
+export function AddStaffModal({ open, onClose, onCreated, initial }: { open: boolean; onClose: () => void; onCreated: (r: InviteResult & { id?: string }) => void; initial?: Partial<Record<'fullName' | 'email' | 'phone' | 'tscNo' | 'jobTitle' | 'employmentType', string>> & { isTeaching?: boolean } }) {
+  const empty = { fullName: '', email: '', phone: '', tscNo: '', jobTitle: 'Teacher', isTeaching: true, roleKey: 'teacher', invite: true, departmentId: '', ...initial, ...(initial?.jobTitle ? { roleKey: initial.isTeaching ? 'teacher' : roleFromTitle(initial.jobTitle), invite: !!initial.isTeaching || roleFromTitle(initial.jobTitle) !== 'teacher' } : {}) };
   const [f, setF] = useState(empty);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -263,7 +266,7 @@ function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: (
       const r = await api.post<any>('/staff', { ...f, email: f.email || undefined, phone: f.phone || undefined, tscNo: f.tscNo || undefined, departmentId: f.departmentId || undefined, invite: f.invite && !!f.email });
       toast(`${f.fullName} added as ${r.staffNo}`);
       onClose();
-      onCreated({ name: f.fullName, url: r.inviteUrl, emailed: r.emailed, email: f.email });
+      onCreated({ id: r.id, name: f.fullName, url: r.inviteUrl, emailed: r.emailed, email: f.email });
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   return (
@@ -276,7 +279,7 @@ function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: (
           <Field label="Mobile" error={fe('phone')}><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="0712 345 678" inputMode="tel" /></Field>
           <Field label="Job title" error={fe('jobTitle')}><Input value={f.jobTitle} onChange={(e) => { const jobTitle = e.target.value; const roleKey = roleFromTitle(jobTitle); setF({ ...f, jobTitle, roleKey, isTeaching: roleKey === 'teacher' || roleKey === 'deputy' ? f.isTeaching : false }); }} /></Field>
           <Field label="TSC number (optional)"><Input value={f.tscNo} onChange={(e) => setF({ ...f, tscNo: e.target.value })} /></Field>
-          <Field label="Department">
+          <Field label={say('Department')}>
             <Select value={f.departmentId} onChange={(e) => setF({ ...f, departmentId: e.target.value })}>
               <option value="">—</option>
               {acad.data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -285,7 +288,7 @@ function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: (
           <RoleSelect value={f.roleKey} onChange={(roleKey) => setF({ ...f, roleKey })} />
         </div>
         <div className="rounded-lg border border-surface-line">
-          <Checkbox label="Teaching staff" description="Can be allocated classes and learning areas" checked={f.isTeaching} onChange={(v) => setF({ ...f, isTeaching: v })} />
+          <Checkbox label="Teaching staff" description={say('Can be allocated classes and learning areas')} checked={f.isTeaching} onChange={(v) => setF({ ...f, isTeaching: v })} />
           <Checkbox label="Invite them to sign in" description="We email them a sign-in link" checked={f.invite && !!f.email} disabled={!f.email} onChange={(v) => setF({ ...f, invite: v })} />
         </div>
         <div className="flex justify-end gap-2">
@@ -300,28 +303,30 @@ function AddStaffModal({ open, onClose, onCreated }: { open: boolean; onClose: (
 // ═════════════ Classes
 export function ClassesPage() {
   const { can } = useAuth();
+  const section = useSection();
   const { data, error, loading, reload } = useApi<any[]>('/classes');
   const [adding, setAdding] = useState(false);
   return (
     <div>
-      <PageHeader title="Classes" description="Streams, class teachers and subjects." actions={can('classes.manage') && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New class</Button>} />
+      <PageHeader title={say('Classes')} description={say('Streams, class teachers and subjects.')} actions={can('classes.manage') && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{say(' New class')}</Button>} />
+      <SectionFilter s={section} />
       {error ? <ErrorState error={error} onRetry={reload} /> : loading && !data ? <Spinner /> : data!.length === 0 ? (
-        <Card><EmptyState icon={<School className="h-5 w-5" />} title="No classes yet" description="Create a class for each stream, e.g. Grade 4 East." action={can('classes.manage') && <Button onClick={() => setAdding(true)}>Create first class</Button>} /></Card>
+        <Card><EmptyState icon={<School className="h-5 w-5" />} title={say('No classes yet')} description={say('Create a class for each stream, e.g. Grade 4 East.')} action={can('classes.manage') && <Button onClick={() => setAdding(true)}>{say('Create first class')}</Button>} /></Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {data!.map((c) => (
+          {data!.filter((c) => !section.value || c.section === section.value).map((c) => (
             <Link key={c.id} to={`/app/classes/${c.id}`} className="card group p-4 transition hover:border-brand/40">
               <div className="flex items-start justify-between">
                 <div>
                   <p className="font-semibold group-hover:text-brand">{c.name}</p>
-                  <p className="text-xs text-ink-soft">{c.room ?? 'No room'} · {c.learners} learner{c.learners === 1 ? '' : 's'}</p>
+                  <p className="text-xs text-ink-soft">{c.room ?? 'No room'} · {c.learners}{say(' learner')}{c.learners === 1 ? '' : 's'}</p>
                 </div>
                 {c.registerTaken ? <Badge tone="ok"><CalendarCheck2 className="h-3 w-3" /> Register in</Badge> : c.learners > 0 ? <Badge tone="warn">No register</Badge> : null}
               </div>
               <div className="mt-4 flex items-center gap-2 text-sm">
-                {c.classTeacher ? <><Avatar name={c.classTeacher} size={24} /><span>{c.classTeacher}</span></> : <span className="text-warn">No class teacher</span>}
+                {c.classTeacher ? <><Avatar name={c.classTeacher} size={24} /><span>{c.classTeacher}</span></> : <span className="text-warn">{say('No class teacher')}</span>}
               </div>
-              <p className="mt-2 text-xs text-ink-soft">{c.subjects} learning areas{c.unassignedSubjects ? <span className="text-warn"> · {c.unassignedSubjects} without a teacher</span> : ''}</p>
+              <p className="mt-2 text-xs text-ink-soft">{c.subjects}{say(' learning areas')}{c.unassignedSubjects ? <span className="text-warn"> · {c.unassignedSubjects}{say(' without a teacher')}</span> : ''}</p>
             </Link>
           ))}
         </div>
@@ -343,13 +348,13 @@ function NewClassModal({ open, onClose, onCreated }: { open: boolean; onClose: (
     setBusy(true); setErr(null);
     try {
       const r = await api.post<any>('/classes', { levelId: f.levelId, stream: f.stream || undefined, room: f.room || undefined, classTeacherId: f.classTeacherId || undefined });
-      toast(`${r.name} created with its learning areas`);
+      toast(say`${r.name} created with its learning areas`);
       onCreated(); onClose();
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   const level = acad.data?.levels.find((l: any) => l.id === f.levelId);
   return (
-    <Modal open={open} onClose={onClose} title="New class">
+    <Modal open={open} onClose={onClose} title={say('New class')}>
       {acad.data && acad.data.levels.length === 0 ? (
         <EmptyState title="Set up your academic structure first" action={<Link to="/app/setup/academics"><Button>Set up levels</Button></Link>} />
       ) : (
@@ -364,17 +369,17 @@ function NewClassModal({ open, onClose, onCreated }: { open: boolean; onClose: (
             </Field>
             <Field label="Stream" error={fieldError(err, 'stream')} hint="e.g. East, Blue, A"><Input value={f.stream} onChange={(e) => setF({ ...f, stream: e.target.value })} /></Field>
             <Field label="Room (optional)"><Input value={f.room} onChange={(e) => setF({ ...f, room: e.target.value })} /></Field>
-            <Field label="Class teacher">
+            <Field label={say('Class teacher')}>
               <Select value={f.classTeacherId} onChange={(e) => setF({ ...f, classTeacherId: e.target.value })}>
                 <option value="">Assign later</option>
                 {staff.data?.filter((s) => s.isTeaching && s.status === 'active').map((s) => <option key={s.id} value={s.id}>{s.fullName}</option>)}
               </Select>
             </Field>
           </div>
-          {level && <p className="text-xs text-ink-soft">Class name: <span className="font-medium text-ink">{[level.name, f.stream].filter(Boolean).join(' ')}</span>. Learning areas for this level are attached automatically.</p>}
+          {level && <p className="text-xs text-ink-soft">{say('Class name: ')}<span className="font-medium text-ink">{[level.name, f.stream].filter(Boolean).join(' ')}</span>{say('. Learning areas for this level are attached automatically.')}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button loading={busy} disabled={!f.levelId} onClick={submit}>Create class</Button>
+            <Button loading={busy} disabled={!f.levelId} onClick={submit}>{say('Create class')}</Button>
           </div>
         </div>
       )}
@@ -396,15 +401,15 @@ export function ClassDetail() {
   };
   return (
     <div>
-      <Link to="/app/classes" className="mb-3 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" /> Classes</Link>
+      <Link to="/app/classes" className="mb-3 inline-flex items-center gap-1 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" />{say(' Classes')}</Link>
       <PageHeader
         title={data.name}
-        description={`${data.level}${data.room ? ` · ${data.room}` : ''}${data.students ? ` · ${data.students.length} learners` : ''}`}
+        description={`${data.level}${data.room ? ` · ${data.room}` : ''}${data.students ? say` · ${data.students.length} learners` : ''}`}
         actions={(can('attendance.record.any') || data.isAssigned) && <Link to={`/app/attendance/register/${data.id}`}><Button><CalendarCheck2 className="h-4 w-4" /> Take register</Button></Link>}
       />
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">
-          <Card title="Class teacher">
+          <Card title={say('Class teacher')}>
             <div className="flex items-center gap-3 p-5">
               {can('classes.manage') ? (
                 <Select className="max-w-xs" value={data.classTeacherId ?? ''} onChange={(e) => save(() => api.patch(`/classes/${data.id}`, { classTeacherId: e.target.value || null }), 'Class teacher updated')}>
@@ -414,14 +419,14 @@ export function ClassDetail() {
               ) : <p className="text-sm">{data.classTeacher ?? 'Not assigned'}</p>}
             </div>
           </Card>
-          <Card title="Learning areas and teachers" subtitle="Who teaches what in this class">
+          <Card title={say('Learning areas and teachers')} subtitle={say('Who teaches what in this class')}>
             <ul className="divide-y divide-surface-line">
               {data.subjects.map((s: any) => (
                 <li key={s.subjectId} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5">
                   <span className="text-sm font-medium">{s.name}</span>
                   {can('classes.manage') ? (
                     <Select className={clsx('max-w-[220px] py-1.5 text-sm', !s.teacherId && 'border-amber-300')} value={s.teacherId ?? ''} onChange={(e) => save(() => api.put(`/classes/${data.id}/subjects/${s.subjectId}`, { teacherId: e.target.value || null }), `${s.name} teacher updated`)}>
-                      <option value="">No teacher</option>
+                      <option value="">{say('No teacher')}</option>
                       {teachers.map((t) => <option key={t.id} value={t.id}>{t.fullName}</option>)}
                     </Select>
                   ) : <span className="text-sm text-ink-soft">{s.teacher ?? '—'}</span>}
@@ -430,8 +435,8 @@ export function ClassDetail() {
             </ul>
           </Card>
         </div>
-        <Card className="lg:col-span-2" title="Learners" action={can('students.manage') && <Link to={`/app/students?new=1&classId=${data.id}`} className="text-xs font-medium text-brand">+ Register learner</Link>}>
-          {data.students === null ? <EmptyState title="Learner list hidden" description="You can see learners only in classes you teach." /> : data.students.length === 0 ? <EmptyState title="No learners yet" /> : (
+        <Card className="lg:col-span-2" title={say('Learners')} action={can('students.manage') && <Link to={`/app/students?new=1&classId=${data.id}`} className="text-xs font-medium text-brand">{say('+ Register learner')}</Link>}>
+          {data.students === null ? <EmptyState title={say('Learner list hidden')} description={say('You can see learners only in classes you teach.')} /> : data.students.length === 0 ? <EmptyState title={say('No learners yet')} /> : (
             <ul className="max-h-[560px] divide-y divide-surface-line overflow-y-auto">
               {data.students.map((s: any) => (
                 <li key={s.id}><Link to={`/app/students/${s.id}`} className="flex items-center gap-3 px-5 py-2 text-sm hover:bg-surface-sunken"><Avatar name={`${s.firstName} ${s.lastName}`} size={26} /><span className="flex-1">{s.firstName} {s.lastName}</span><span className="text-xs text-ink-faint">{s.admissionNo}</span></Link></li>
@@ -453,7 +458,8 @@ export function StudentsPage() {
   const classId = params.get('classId') ?? '';
   const classes = useApi<any[]>('/classes');
   useEffect(() => { const t = setTimeout(() => setDebounced(q.trim()), 220); return () => clearTimeout(t); }, [q]);
-  const qs = new URLSearchParams({ ...(classId && { classId }), ...(debounced && { q: debounced }) }).toString();
+  const section = useSection();
+  const qs = new URLSearchParams({ ...(classId && { classId }), ...(section.value && { section: section.value }), ...(debounced && { q: debounced }) }).toString();
   const { data, error, loading, reload } = useApi<any[]>(`/students${qs ? `?${qs}` : ''}`);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -462,13 +468,14 @@ export function StudentsPage() {
 
   return (
     <div>
-      <PageHeader title="Learners" description={can('students.view') ? 'All active learners' : 'Learners in the classes you teach'} actions={can('students.manage') && (
+      <PageHeader title={say('Learners')} description={can('students.view') ? say('All active learners') : say('Learners in the classes you teach')} actions={can('students.manage') && (
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setImporting(true)}>Import</Button>
-          <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Register learner</Button>
+          <Button onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" />{say(' Register learner')}</Button>
         </div>
       )} />
       <BulkImportModal kind="students" open={importing} onClose={() => setImporting(false)} onDone={reload} />
+      <SectionFilter s={section} />
       <Card>
         <div className="flex flex-wrap gap-2 border-b border-surface-line p-3">
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
@@ -476,17 +483,17 @@ export function StudentsPage() {
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or admission number" className="pl-9" />
           </div>
           <Select className="w-auto" value={classId} onChange={(e) => { const p = new URLSearchParams(params); e.target.value ? p.set('classId', e.target.value) : p.delete('classId'); setParams(p); }}>
-            <option value="">All classes</option>
-            {classes.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value="">{say('All classes')}</option>
+            {classes.data?.filter((c) => !section.value || c.section === section.value).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
-          {data && <span className="ml-auto self-center text-xs text-ink-soft">{data.length} learner{data.length === 1 ? '' : 's'}</span>}
+          {data && <span className="ml-auto self-center text-xs text-ink-soft">{data.length}{say(' learner')}{data.length === 1 ? '' : 's'}</span>}
         </div>
         {error ? <div className="p-4"><ErrorState error={error} onRetry={reload} /></div> : loading && !data ? <Spinner /> : data!.length === 0 ? (
-          <EmptyState icon={<GraduationCap className="h-5 w-5" />} title={q || classId ? 'No learners match these filters' : 'No learners yet'} action={can('students.manage') && !q && <Button onClick={() => setAdding(true)}>Register a learner</Button>} />
+          <EmptyState icon={<GraduationCap className="h-5 w-5" />} title={q || classId ? say('No learners match these filters') : say('No learners yet')} action={can('students.manage') && !q && <Button onClick={() => setAdding(true)}>{say('Register a learner')}</Button>} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full md:min-w-[680px]">
-              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">Learner</th><th className="th hidden sm:table-cell">Class</th><th className="th hidden md:table-cell">Guardian</th><th className="th w-28 sm:w-44">Attendance (4 wks)</th></tr></thead>
+              <thead className="border-b border-surface-line bg-surface-sunken/60"><tr><th className="th">{say('Learner')}</th><th className="th hidden sm:table-cell">{say('Class')}</th><th className="th hidden md:table-cell">{say('Guardian')}</th><th className="th w-28 sm:w-44">Attendance (4 wks)</th></tr></thead>
               <tbody className="divide-y divide-surface-line">
                 {data!.map((s) => (
                   <tr key={s.id} className="cursor-pointer hover:bg-surface-sunken/50">
@@ -502,7 +509,7 @@ export function StudentsPage() {
         )}
       </Card>
       <RegisterStudentModal open={adding} defaultClassId={classId || params.get('classId') || ''} classes={classes.data ?? []} onClose={() => setAdding(false)} onCreated={(url) => { reload(); if (url) setInviteUrl(url); }} />
-      <Modal open={!!inviteUrl} onClose={() => setInviteUrl(null)} title="Parent portal invitation">{inviteUrl && <InviteLinkBody name="the guardian" url={inviteUrl} />}</Modal>
+      <Modal open={!!inviteUrl} onClose={() => setInviteUrl(null)} title={say('Parent portal invitation')}>{inviteUrl && <InviteLinkBody name="the guardian" url={inviteUrl} />}</Modal>
     </div>
   );
 }
@@ -532,11 +539,11 @@ function RegisterStudentModal({ open, onClose, onCreated, classes, defaultClassI
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Register learner" wide>
+    <Modal open={open} onClose={onClose} title={say('Register learner')} wide>
       <div className="space-y-5">
         {err instanceof Error && <Alert tone="bad">{err.message}</Alert>}
         <section>
-          <h3 className="mb-3 text-sm font-semibold">Learner</h3>
+          <h3 className="mb-3 text-sm font-semibold">{say('Learner')}</h3>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="First name" error={fe('firstName')}><Input value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} autoFocus /></Field>
             <Field label="Last name" error={fe('lastName')}><Input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></Field>
@@ -545,7 +552,7 @@ function RegisterStudentModal({ open, onClose, onCreated, classes, defaultClassI
               <Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">Choose…</option><option value="female">Female</option><option value="male">Male</option></Select>
             </Field>
             <Field label="Date of birth" error={fe('dateOfBirth')}><Input type="date" value={f.dateOfBirth} onChange={(e) => setF({ ...f, dateOfBirth: e.target.value })} /></Field>
-            <Field label="Class" error={fe('classId')}>
+            <Field label={say('Class')} error={fe('classId')}>
               <Select value={f.classId} onChange={(e) => setF({ ...f, classId: e.target.value })}><option value="">Choose…</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
             </Field>
             <Field label="Admission no." hint="Leave blank to auto-number" error={fe('admissionNo')}><Input value={f.admissionNo} onChange={(e) => setF({ ...f, admissionNo: e.target.value })} /></Field>
@@ -553,7 +560,7 @@ function RegisterStudentModal({ open, onClose, onCreated, classes, defaultClassI
           </div>
         </section>
         <section>
-          <h3 className="mb-3 text-sm font-semibold">Primary guardian</h3>
+          <h3 className="mb-3 text-sm font-semibold">{say('Primary guardian')}</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Full name" error={fe('guardian.fullName')}><Input value={f.guardian.fullName} onChange={(e) => g({ fullName: e.target.value })} /></Field>
             <Field label="Relationship">
@@ -564,20 +571,20 @@ function RegisterStudentModal({ open, onClose, onCreated, classes, defaultClassI
           </div>
         </section>
         <section className="rounded-xl border border-surface-line p-3">
-          <h3 className="mb-1 flex items-center gap-1.5 px-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4 text-brand" /> Guardian consent (Data Protection Act, 2019)</h3>
-          <p className="mb-2 px-2 text-xs text-ink-soft">Record what the guardian has agreed to. Consent can be changed later and every change is kept.</p>
-          <Checkbox label="Keep school records for this learner (required)" checked={f.consents.core_records} onChange={(v) => setF({ ...f, consents: { ...f.consents, core_records: v } })} />
-          <Checkbox label="Parent portal access" checked={f.consents.parent_portal} onChange={(v) => setF({ ...f, consents: { ...f.consents, parent_portal: v } })} />
+          <h3 className="mb-1 flex items-center gap-1.5 px-2 text-sm font-semibold"><ShieldCheck className="h-4 w-4 text-brand" />{say(' Guardian consent (Data Protection Act, 2019)')}</h3>
+          <p className="mb-2 px-2 text-xs text-ink-soft">{say('Record what the guardian has agreed to. Consent can be changed later and every change is kept.')}</p>
+          <Checkbox label={say('Keep school records for this learner (required)')} checked={f.consents.core_records} onChange={(v) => setF({ ...f, consents: { ...f.consents, core_records: v } })} />
+          <Checkbox label={say('Parent portal access')} checked={f.consents.parent_portal} onChange={(v) => setF({ ...f, consents: { ...f.consents, parent_portal: v } })} />
           <Checkbox label="SMS notifications (e.g. absence alerts)" checked={f.consents.sms_notifications} onChange={(v) => setF({ ...f, consents: { ...f.consents, sms_notifications: v } })} />
           <Checkbox label="Photos for school records and events" checked={f.consents.photos} onChange={(v) => setF({ ...f, consents: { ...f.consents, photos: v } })} />
           {fe('consents.core_records') && <p className="px-2 text-xs text-bad">{fe('consents.core_records')}</p>}
           <div className="mt-1 border-t border-surface-line pt-1">
-            <Checkbox label="Invite the guardian to the parent portal" description={f.guardian.email ? 'Creates a sign-up link for the guardian' : 'Add the guardian’s email to invite them'} disabled={!f.guardian.email || !f.consents.parent_portal} checked={f.inviteGuardian && !!f.guardian.email} onChange={(v) => setF({ ...f, inviteGuardian: v })} />
+            <Checkbox label={say('Invite the guardian to the parent portal')} description={f.guardian.email ? say('Creates a sign-up link for the guardian') : say('Add the guardian’s email to invite them')} disabled={!f.guardian.email || !f.consents.parent_portal} checked={f.inviteGuardian && !!f.guardian.email} onChange={(v) => setF({ ...f, inviteGuardian: v })} />
           </div>
         </section>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <label className="flex items-center gap-2 text-sm text-ink-soft"><input type="checkbox" className="h-4 w-4 rounded border-surface-line text-brand" checked={another} onChange={(e) => setAnother(e.target.checked)} /> Register another after saving</label>
-          <div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={submit}>Register learner</Button></div>
+          <div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={submit}>{say('Register learner')}</Button></div>
         </div>
       </div>
     </Modal>
@@ -670,7 +677,7 @@ export function StudentDetail() {
         </div>
       </div>
 
-      {!may.everything && <p className="caption-5 mb-4 flex items-start gap-1.5 text-ink-soft"><ShieldCheck className="mt-px h-4 w-4 shrink-0" /> You see what your job needs{someResults ? ', including results in your learning areas only' : ''}. Ask the school office for anything else.</p>}
+      {!may.everything && <p className="caption-5 mb-4 flex items-start gap-1.5 text-ink-soft"><ShieldCheck className="mt-px h-4 w-4 shrink-0" /> You see what your job needs{someResults ? say(', including results in your learning areas only') : ''}. Ask the school office for anything else.</p>}
 
       {tab === 'overview' && (
         <div className="grid gap-4 lg:grid-cols-3">
@@ -703,7 +710,7 @@ export function StudentDetail() {
                             {g.receivesNotifications && <Badge>Gets alerts</Badge>}
                           </>
                         )}
-                        {g.hasPortal && <Badge tone="brand">Uses parent portal</Badge>}
+                        {g.hasPortal && <Badge tone="brand">{say('Uses parent portal')}</Badge>}
                       </div>
                     </div>
                     <a href={`tel:${g.phone}`} className="rounded-lg p-2 text-ink-soft hover:bg-surface-sunken" aria-label={`Call ${g.fullName}`}><Phone className="h-4 w-4" /></a>
@@ -716,7 +723,7 @@ export function StudentDetail() {
             <Card title={`${t.Class} ${t.teacher}`}>
               <div className="flex items-center justify-between gap-3 px-5 py-3">
                 {data.classTeacherId ? <Link to={`/app/staff/${data.classTeacherId}`} className="text-sm font-medium hover:text-brand">{data.classTeacher}</Link> : <span className="text-sm text-ink-soft">Not yet assigned</span>}
-                {data.classTeacherPhone && <a href={`tel:${data.classTeacherPhone}`} className="rounded-lg p-2 text-ink-soft hover:bg-surface-sunken" aria-label="Call class teacher"><Phone className="h-4 w-4" /></a>}
+                {data.classTeacherPhone && <a href={`tel:${data.classTeacherPhone}`} className="rounded-lg p-2 text-ink-soft hover:bg-surface-sunken" aria-label={say('Call class teacher')}><Phone className="h-4 w-4" /></a>}
               </div>
             </Card>
             {data.siblings.length > 0 && (
@@ -853,24 +860,24 @@ export function StaffDetail() {
       </div>
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="card p-4"><p className="text-xs text-ink-soft">Class teacher of</p><p className="mt-1 text-2xl font-semibold">{data.classTeacherOf.length}</p></div>
-        <div className="card p-4"><p className="text-xs text-ink-soft">Learning areas taught</p><p className="mt-1 text-2xl font-semibold">{data.teaching.length}</p></div>
-        <div className="card p-4"><p className="text-xs text-ink-soft">Learners taught · lessons/week</p><p className="mt-1 text-2xl font-semibold">{data.learnersTaught} <span className="text-base font-normal text-ink-soft">· {data.lessonsPerWeek ?? 0}</span></p></div>
+        <div className="card p-4"><p className="text-xs text-ink-soft">{say('Class teacher of')}</p><p className="mt-1 text-2xl font-semibold">{data.classTeacherOf.length}</p></div>
+        <div className="card p-4"><p className="text-xs text-ink-soft">{say('Learning areas taught')}</p><p className="mt-1 text-2xl font-semibold">{data.teaching.length}</p></div>
+        <div className="card p-4"><p className="text-xs text-ink-soft">{say('Learners taught · lessons/week')}</p><p className="mt-1 text-2xl font-semibold">{data.learnersTaught} <span className="text-base font-normal text-ink-soft">· {data.lessonsPerWeek ?? 0}</span></p></div>
         <div className="card p-4"><p className="text-xs text-ink-soft">On time (last 30 days)</p><p className={clsx('mt-1 text-2xl font-semibold', summary?.onTime != null && summary.onTime < 80 && 'text-bad')}>{summary?.onTime != null ? `${summary.onTime}%` : '—'}</p></div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Card title="Teaching" subtitle={data.isTeaching ? 'Classes and learning areas this term' : 'Non-teaching staff'}>
+          <Card title="Teaching" subtitle={data.isTeaching ? say('Classes and learning areas this term') : 'Non-teaching staff'}>
             {Object.keys(subjectsByClass).length === 0 && data.classTeacherOf.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-ink-soft">{data.isTeaching ? 'No classes allocated yet. Allocate learning areas from a class page.' : 'This person does not teach.'}</p>
+              <p className="px-5 py-6 text-sm text-ink-soft">{data.isTeaching ? say('No classes allocated yet. Allocate learning areas from a class page.') : 'This person does not teach.'}</p>
             ) : (
               <ul className="divide-y divide-surface-line">
                 {data.classTeacherOf.map((c: any) => (
                   <li key={c.id}>
                     <Link to={`/app/classes/${c.id}`} className="flex items-center justify-between px-5 py-3 hover:bg-surface-sunken">
                       <span className="text-sm font-medium">{c.name}</span>
-                      <span className="flex items-center gap-2 text-xs text-ink-soft"><Badge tone="brand">Class teacher</Badge>{c.learners} learners</span>
+                      <span className="flex items-center gap-2 text-xs text-ink-soft"><Badge tone="brand">{say('Class teacher')}</Badge>{c.learners}{say(' learners')}</span>
                     </Link>
                   </li>
                 ))}
@@ -998,7 +1005,7 @@ function EditStaff({ staff, onClose, onSaved }: { staff: any; onClose: () => voi
             </Select>
           </Field>
         </div>
-        <Checkbox label="Teaches classes" checked={f.isTeaching} onChange={(v) => set('isTeaching', v)} />
+        <Checkbox label={say('Teaches classes')} checked={f.isTeaching} onChange={(v) => set('isTeaching', v)} />
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={save}>Save changes</Button></div>
       </div>
     </Modal>

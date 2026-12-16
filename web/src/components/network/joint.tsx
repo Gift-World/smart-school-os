@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { CheckCircle, Handshake, ImageSquare, Star, UsersThree, X } from '@phosphor-icons/react';
@@ -80,9 +81,9 @@ function AskModal({ title, busy, onClose, onSend }: { title: string; busy: boole
   return (
     <Modal open onClose={onClose} title={`Ask to join ${title}`}>
       <div className="space-y-4">
-        <Field label="About how many learners would come?"><Input type="number" min={0} max={5000} inputMode="numeric" value={learners} onChange={(e) => setLearners(e.target.value)} placeholder="20" /></Field>
+        <Field label={say('About how many learners would come?')}><Input type="number" min={0} max={5000} inputMode="numeric" value={learners} onChange={(e) => setLearners(e.target.value)} placeholder="20" /></Field>
         <Field label="Message to the host (optional)"><textarea className="input min-h-[4.5rem] py-2" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="One choir and two soloists" /></Field>
-        <p className="caption-5 text-ink-soft">Only the host sees these. Please do not write learners’ names.</p>
+        <p className="caption-5 text-ink-soft">{say('Only the host sees these. Please do not write learners’ names.')}</p>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => onSend({ learners: learners ? Number(learners) : null, note: note.trim() || null })}>Send</Button></div>
       </div>
     </Modal>
@@ -115,7 +116,7 @@ function HostList({ post, onClose, onChanged }: { post: Post; onClose: () => voi
     <Modal open onClose={onClose} title="Schools">
       {err ? <Alert tone="bad">{err.message}</Alert> : !rows ? <Skeleton className="h-32" /> : !rows.length ? <EmptyState icon={<Handshake />} title="No schools yet" description="They show here as soon as they are interested or ask to join." /> : (
         <>
-          {coming > 0 && <p className="caption-5 mb-2 text-ink-soft">About <b className="text-ink">{coming}</b> learners coming from other schools</p>}
+          {coming > 0 && <p className="caption-5 mb-2 text-ink-soft">About <b className="text-ink">{coming}</b>{say(' learners coming from other schools')}</p>}
           <ul className="divide-y divide-surface-line">
             {rows.map((r) => (
               <li key={r.school.id} className="flex flex-wrap items-center gap-3 py-3">

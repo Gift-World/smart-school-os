@@ -17,7 +17,7 @@ import { LanguageSwitch } from './LanguageSwitch';
 
 // Loaded on demand so the billing page code stays out of the main bundle.
 const BillingStatusBanner = lazy(() => import('../pages/billing').then((m) => ({ default: m.BillingStatusBanner })));
-import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus, Bed, Package, Money, Certificate, Receipt, ChatsCircle, TreeStructure, IdentificationCard, Trophy, FileText } from '@phosphor-icons/react';
+import { CalendarBlank, ChartLine, Bus, ForkKnife, DoorOpen, FirstAidKit, Books, Notebook, Exam, UserPlus, Bed, Package, Money, Certificate, Receipt, ChatsCircle, TreeStructure, IdentificationCard, Trophy, FileText, HandHeart } from '@phosphor-icons/react';
 
 interface NavItem { to: string; label: Key; icon: ReactNode; perms?: string[]; end?: boolean; core?: boolean; coreIf?: string[]; own?: string[]; tab?: Key }
 
@@ -90,6 +90,7 @@ const NAV: { group: Key; items: NavItem[] }[] = [
       { to: '/app/announcements', label: 'nav.announcements', icon: <Megaphone />, perms: ['announcements.view', 'announcements.publish'], core: true, tab: 'tab.news' },
       { to: '/app/chat', label: 'nav.chat', icon: <ChatsCircle />, perms: ['attendance.clock', 'staff.view'], core: true },
       { to: '/app/messages', label: 'nav.messages', icon: <Mail />, perms: ['messages.view', 'messages.send'], core: true },
+      { to: '/app/support', label: 'nav.support', icon: <HandHeart />, perms: ['institution.manage', 'students.manage', 'finance.manage', 'staff.manage'] },
       { to: '/app/network', label: 'nav.network', icon: <Network />, perms: ['network.view'], core: true },
     ],
   },
@@ -121,7 +122,9 @@ export function useVisibleNav(): { group: string; items: VisibleItem[] }[] {
     ...(can('inventory.manage') ? {} : { 'nav.inventory': 'nav.requestSupplies' as Key }),
   };
   const tertiary = ['university', 'college', 'tvet'].includes(me?.institution?.type ?? '');
-  const fits = (i: NavItem) => i.to !== '/app/registration' || tertiary; // unit registration is for higher education
+  // Pages that do not belong to this kind of school stay out of the menu: unit registration is for
+  // higher education, and a day school has no boarding.
+  const fits = (i: NavItem) => (i.to !== '/app/registration' || tertiary) && (i.to !== '/app/boarding' || me?.institution?.dayBoarding !== 'day');
   const runsSchool = can('institution.manage');
   const groups = NAV.map((g) => ({ group: t(g.group), items: g.items.filter((i) => (!i.perms || can(...i.perms)) && fits(i)) })).filter((g) => g.items.length);
   const total = groups.reduce((n, g) => n + g.items.length, 0);

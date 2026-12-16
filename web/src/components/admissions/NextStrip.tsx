@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useState } from 'react';
 import { CalendarCheck, HourglassMedium, SealCheck, Tray } from '@phosphor-icons/react';
 import { ChevronRight } from '../icons';
@@ -24,7 +25,7 @@ export function NextStrip({ desk, waiting, onOpen, onReview, onChanged }: { desk
     try {
       await over.attempt(async (overPlaces) => {
         const r = await api.post<{ notified: { sms: boolean } | null }>(`/admissions/applications/${f.next.id}/status`, { status: 'offered', notify: true, overPlaces });
-        toast(`Offer made to ${f.next.firstName}${r.notified?.sms ? '. The parent was told by SMS' : '. Please call the parent'}`);
+        toast(`Offer made to ${f.next.firstName}${r.notified?.sms ? say('. The parent was told by SMS') : say('. Please call the parent')}`);
         onChanged();
       });
     } catch (e) {

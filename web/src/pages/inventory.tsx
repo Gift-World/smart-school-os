@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -409,7 +410,7 @@ function MovementForm({ kind, item, stock, stores, onClose, onDone }: { kind: st
         )}
         {kind === 'issue' && (
           <>
-            <Field label="Department" error={fieldError(err, 'department')}><Input value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} placeholder="e.g. Sciences, Boarding, Games" /></Field>
+            <Field label={say('Department')} error={fieldError(err, 'department')}><Input value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} placeholder="e.g. Sciences, Boarding, Games" /></Field>
             <Field label="Collected by (optional)">
               <Select value={staff} onChange={(e) => setStaff(e.target.value)}><option value="">Not recorded</option>{staffList.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
             </Field>
@@ -515,7 +516,7 @@ function RequisitionsTab({ manager, onChanged }: { manager: boolean; onChanged: 
   return (
     <div className="space-y-4">
       <div className="flex justify-end"><Button onClick={() => setAsking(true)}><Plus className="h-4 w-4" /> Request items</Button></div>
-      {!data.length && <EmptyState icon={<ClipboardText />} title="No requisitions yet" description="Ask the store for what your class or department needs. The storekeeper approves and issues it." />}
+      {!data.length && <EmptyState icon={<ClipboardText />} title="No requisitions yet" description={say('Ask the store for what your class or department needs. The storekeeper approves and issues it.')} />}
       {groups.filter(([, l]) => l.length).map(([title, list]) => (
         <Section key={title} title={`${title} · ${list.length}`}>
           <ul className="divide-y divide-surface-line">{list.map((r) => <RequisitionRow key={r.id} r={r} manager={manager} onChanged={refresh} />)}</ul>
@@ -637,7 +638,7 @@ function RequisitionForm({ onClose, onDone }: { onClose: () => void; onDone: () 
           </ul>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Department"><Input value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} placeholder="e.g. Languages" /></Field>
+          <Field label={say('Department')}><Input value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} placeholder="e.g. Languages" /></Field>
           <Field label="Needed by"><Input type="date" min={schoolToday()} value={f.neededBy} onChange={(e) => setF({ ...f, neededBy: e.target.value })} /></Field>
         </div>
         <Field label="What is it for?"><Input value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} placeholder="e.g. Form 3 chemistry practical" /></Field>

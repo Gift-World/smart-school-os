@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -333,7 +334,7 @@ export function SecurityPanel() {
           <span className="inline-flex shrink-0 self-start rounded-2xl bg-white/10 p-3 text-sky"><ShieldCheckFill weight="duotone" className="h-7 w-7" /></span>
           <div className="min-w-0 flex-1">
             <p className="title-2 font-semibold text-white">Add a second lock to your account</p>
-            <p className="body-6 mt-1 text-white/75">Your role can see fees and every learner’s records. With two-step sign-in, a stolen password alone is not enough to get in. It takes two minutes.</p>
+            <p className="body-6 mt-1 text-white/75">{say('Your role can see fees and every learner’s records. With two-step sign-in, a stolen password alone is not enough to get in. It takes two minutes.')}</p>
           </div>
           <Button variant="light" onClick={() => setModal('enable')} className="shrink-0">Turn it on</Button>
         </div>

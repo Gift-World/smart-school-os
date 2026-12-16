@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 import { Camera, Trash } from '@phosphor-icons/react';
@@ -206,7 +207,7 @@ export function TransferSummary({ t }: { t: NonNullable<FasterDetail['transfer']
           </ul>
         </div>
       )}
-      <p className="caption-5 text-ink-faint">A copy from {fmtDate(t.takenOn, { day: 'numeric', month: 'long', year: 'numeric' })}, shared with the parent’s consent.</p>
+      <p className="caption-5 text-ink-faint">A copy from {fmtDate(t.takenOn, { day: 'numeric', month: 'long', year: 'numeric' })}{say(', shared with the parent’s consent.')}</p>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { say } from '../lib/say';
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -117,7 +118,7 @@ export function ReportsPage() {
           <div className="flex flex-wrap gap-1.5">
             {def.views.map((v) => (
               <button key={v.key} onClick={() => set({ view: v.key })} className={clsx('rounded-full px-3 py-1 text-xs font-semibold transition duration-300 ease-out', v.key === view ? 'bg-navy text-white' : 'bg-surface-sunken text-ink-soft hover:text-ink')}>
-                {v.label}
+                {say(v.label)}
               </button>
             ))}
           </div>
@@ -166,7 +167,7 @@ export function ReportsPage() {
             <p className="body-6 text-ink-soft">{r.subtitle}</p>
           </div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {r.summary.map((s) => <Stat key={s.label} label={s.label} value={fmt(s.value, s.format)} />)}
+            {r.summary.map((s) => <Stat key={s.label} label={say(s.label)} value={fmt(s.value, s.format)} />)}
           </div>
           {r.chart && r.chart.data.length > 0 && (
             <Card>
@@ -177,12 +178,12 @@ export function ReportsPage() {
           )}
           <Card title={`${r.table.rows.length} row${r.table.rows.length === 1 ? '' : 's'}`}>
             {r.table.rows.length === 0 ? (
-              <EmptyState icon={<ChartBar />} title="No data for these filters" description="Try a wider date range or another class." />
+              <EmptyState icon={<ChartBar />} title="No data for these filters" description={say('Try a wider date range or another class.')} />
             ) : (
               <div className="max-h-[640px] overflow-auto print:max-h-none print:overflow-visible">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 border-b border-surface-line bg-surface-sunken">
-                    <tr>{r.table.columns.map((c) => <th key={c.key} className={clsx('th whitespace-nowrap', isNum(c.format) && 'text-right')}>{c.label}</th>)}</tr>
+                    <tr>{r.table.columns.map((c) => <th key={c.key} className={clsx('th whitespace-nowrap', isNum(c.format) && 'text-right')}>{say(c.label)}</th>)}</tr>
                   </thead>
                   <tbody className="divide-y divide-surface-line">
                     {r.table.rows.map((row, i) => (
@@ -228,7 +229,7 @@ function ReportChart({ chart }: { chart: NonNullable<ReportData['chart']> }) {
           <XAxis dataKey={chart.xKey} tick={tick} tickFormatter={xFmt} minTickGap={16} />
           <YAxis tick={tick} tickFormatter={axisFmt(chart.format)} width={48} domain={chart.format === 'percent' ? [0, 100] : undefined} />
           <Tooltip formatter={tip} labelFormatter={xFmt} />
-          {chart.series.map((s, i) => <Line key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={false} />)}
+          {chart.series.map((s, i) => <Line key={s.key} type="monotone" dataKey={s.key} name={say(s.label)} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={false} />)}
         </LineChart>
       </ResponsiveContainer>
     );
@@ -240,7 +241,7 @@ function ReportChart({ chart }: { chart: NonNullable<ReportData['chart']> }) {
         <YAxis tick={tick} tickFormatter={axisFmt(chart.format)} width={48} domain={chart.format === 'percent' ? [0, 100] : undefined} />
         <Tooltip formatter={tip} labelFormatter={xFmt} cursor={{ fill: 'rgba(37,99,235,0.06)' }} />
         {chart.series.length > 1 && <Legend />}
-        {chart.series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.label} stackId={s.stack} fill={COLORS[i % COLORS.length]} radius={s.stack ? 0 : [4, 4, 0, 0]} maxBarSize={48} />)}
+        {chart.series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={say(s.label)} stackId={s.stack} fill={COLORS[i % COLORS.length]} radius={s.stack ? 0 : [4, 4, 0, 0]} maxBarSize={48} />)}
       </BarChart>
     </ResponsiveContainer>
   );

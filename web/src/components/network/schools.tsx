@@ -1,3 +1,4 @@
+import { say } from '../../lib/say';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -511,7 +512,7 @@ export function ProfileSettings() {
         <Moderation />
         <Card title="Consent" subtitle="Both are off until you switch them on. Changes are recorded in your audit log.">
           <div className="space-y-6 p-5">
-            <Toggle checked={f.listed} onChange={(v) => setF({ ...f, listed: v })} label="List our school in the network" description="Other schools on Owlbrain can see your name, type, county, size band, profile and posts. Never learner or staff records." />
+            <Toggle checked={f.listed} onChange={(v) => setF({ ...f, listed: v })} label="List our school in the network" description={say('Other schools on Owlbrain can see your name, type, county, size band, profile and posts. Never learner or staff records.')} />
             <Toggle
               checked={f.shareBenchmarks}
               onChange={(v) => setF({ ...f, shareBenchmarks: v })}
@@ -566,7 +567,7 @@ export function ProfileSettings() {
       <aside className="space-y-4">
         <Card title="Your own profile" subtitle="Just for you, not the whole school">
           <div className="space-y-3 p-5">
-            <p className="body-6 text-ink-soft">Teachers and leaders at other schools can find you and ask to connect once you turn that on in your profile.</p>
+            <p className="body-6 text-ink-soft">{say('Teachers and leaders at other schools can find you and ask to connect once you turn that on in your profile.')}</p>
             <Link to={`/app/people/${me?.user?.id}`} className="block"><Button variant="secondary" className="w-full">Open my profile</Button></Link>
           </div>
         </Card>
@@ -581,7 +582,7 @@ export function ProfileSettings() {
             <p className="caption-5 mt-4 text-ink-soft">Open to: {f.openTo.map((o: string) => PURPOSE[o]).join(' · ') || 'nothing yet'}</p>
           </div>
         </Card>
-        <Alert tone="ok" title="What is never shared">Learner names, records, attendance rows, staff details, and your school’s exact figures. Contact details only after you accept a connection.</Alert>
+        <Alert tone="ok" title="What is never shared">{say('Learner names, records, attendance rows, staff details, and your school’s exact figures. Contact details only after you accept a connection.')}</Alert>
       </aside>
     </div>
   );

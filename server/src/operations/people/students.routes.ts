@@ -1,3 +1,5 @@
+import { schoolProfile } from '../academics/setup.js';
+import { sectionOf } from '../academics/sections.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { requirePerm, tenant, audit, can, myStaffId, type Env, type TenantAuth } from '../../core/identity/context.js';
@@ -26,7 +28,7 @@ async function scope(tx: Tx, auth: TenantAuth): Promise<{ where: string; params:
 
 studentRoutes.get('/students', async (c) => {
   const auth = requirePerm(c, 'students.view', 'students.view.assigned', 'students.manage');
-  const q = query(c, z.object({ classId: zUuid.optional(), q: z.string().trim().max(60).optional() }));
+  const q = query(c, z.object({ classId: zUuid.optional(), section: z.string().max(30).optional(), q: z.string().trim().max(60).optional() }));
   const rows = await tenant(auth, async (tx) => {
     const sc = await scope(tx, auth);
     const params: unknown[] = [...sc.params];
@@ -34,6 +36,12 @@ studentRoutes.get('/students', async (c) => {
     if (q.classId) {
       params.push(q.classId);
       where += ` and s.class_id = $${params.length}`;
+    }
+    if (q.section) {
+      const { type } = await schoolProfile(tx, auth.institutionId);
+      const levels = (await tx.query<any>(`select l.id, l.stage, to_jsonb(l) ->> 'curriculum' as curriculum from levels l`)).rows;
+      params.push(levels.filter((l) => sectionOf(l.stage, l.curriculum, type) === q.section).map((l) => l.id));
+      where += ` and c.level_id = any($${params.length}::uuid[])`;
     }
     if (q.q) {
       params.push(`%${q.q.toLowerCase()}%`);

@@ -38,7 +38,7 @@ export const PAGES: PageDef[] = [
   { path: '/app/announcements', label: 'Announcements', perms: ['announcements.view', 'announcements.publish'], words: ['announcements', 'notices', 'news'] },
   { path: '/app/messages', label: 'Messages & SMS', perms: ['messages.view', 'messages.send'], words: ['messages', 'sms', 'outbox', 'texts'] },
   { path: '/app/chat', label: 'Chat', perms: ['attendance.clock', 'staff.view'], words: ['chat', 'chats', 'group', 'groups', 'channel', 'channels', 'whatsapp', 'gumzo'] },
-  { path: '/app/people', label: 'Colleagues', perms: ['attendance.clock', 'staff.view'], words: ['colleagues', 'my profile', 'teacher profile', 'connections', 'connect with teachers'] },
+  { path: '/app/people', label: 'Connect', perms: ['attendance.clock', 'staff.view'], words: ['colleagues', 'my profile', 'teacher profile', 'connections', 'connect with teachers'] },
   { path: '/app/departments', label: 'Departments', perms: ['attendance.clock', 'staff.view'], words: ['departments', 'department', 'head of department', 'hod', 'idara'] },
   { path: '/app/recognition', label: 'Recognition', perms: ['attendance.clock', 'staff.view'], words: ['recognition', 'best teacher', 'outstanding', 'most improved', 'best class'] },
   { path: '/app/network', label: 'Owlbrain Network', perms: ['network.view'], words: ['network', 'eduos network', 'peer schools', 'benchmarks'] },
