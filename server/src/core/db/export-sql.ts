@@ -73,6 +73,7 @@ writeFileSync(path.join(OUT, 'eduos-upgrade.sql'), upgrade);
 
 // ───── 2. Demo data: seed an in-memory database and dump every table in FK order
 process.env.NODE_ENV = 'test'; // quiet migration logs
+process.env.DEMO_SHOWCASE = '1';
 await initDb({ memory: true });
 await seedDemo();
 

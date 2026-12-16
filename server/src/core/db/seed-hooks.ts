@@ -16,6 +16,7 @@ import { seedPayroll } from '../../operations/payroll/seed.js';
 import { seedRegistration } from '../../operations/registration/seed.js';
 import { seedPapers } from '../../operations/papers/seed.js';
 import { seedOpportunities } from '../../operations/opportunities/seed.js';
+import { seedShowcase } from './showcase.js';
 
 /** Module demo seeds, run in order after the core Mwangaza data exists. */
-export const DEMO_SEEDS: DemoSeed[] = [seedDepartments, seedChat, seedTimetable, seedAssessments, seedFinance, seedMessaging, seedCampus, seedCalendar, seedHomework, seedAdmissions, seedNetworkSocial, seedBoarding, seedInventory, seedPayroll, seedRegistration, seedPapers, seedOpportunities];
+export const DEMO_SEEDS: DemoSeed[] = [seedDepartments, seedChat, seedTimetable, seedAssessments, seedFinance, seedMessaging, seedCampus, seedCalendar, seedHomework, seedAdmissions, seedNetworkSocial, seedBoarding, seedInventory, seedPayroll, seedRegistration, seedPapers, seedOpportunities, seedShowcase];

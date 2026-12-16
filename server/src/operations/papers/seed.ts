@@ -53,7 +53,7 @@ const science: Item[] = [
   ] }),
 ];
 
-async function add(tx: Tx, ctx: DemoContext, o: { title: string; subject: string; staffId: string; by: string; items: Item[]; target: number; time: string; status: 'draft' | 'submitted' | 'approved'; dueOn?: string }) {
+export async function addPaper(tx: Tx, ctx: DemoContext, o: { title: string; subject: string; staffId: string; by: string; items: Item[]; target: number; time: string; status: 'draft' | 'submitted' | 'approved'; dueOn?: string }) {
   const subjectId = ctx.subjects[o.subject];
   const at = (await tx.query<{ id: string; name: string; level: string }>(`select c.id, c.name, lv.name as level from class_subjects cs join classes c on c.id = cs.class_id join levels lv on lv.id = c.level_id where cs.subject_id = $1 and cs.teacher_id = $2 order by lv.sort_order desc, c.name limit 1`, [subjectId, o.staffId])).rows[0];
   if (!at) return;
@@ -87,8 +87,8 @@ export const seedPapers: DemoSeed = async (tx, ctx) => {
   if (ctx.type !== 'comprehensive') return;
   if (!(await tx.query<{ t: string | null }>(`select to_regclass('exam_paper_opens')::text as t`)).rows[0]?.t) return;
   const mary = { staffId: ctx.teachers[0].id, by: ctx.users.teacher, subject: 'English' };
-  await add(tx, ctx, { ...mary, title: 'End of term assessment', items: english, target: 34, time: '1 hour 30 minutes', status: 'approved' });
-  await add(tx, ctx, { ...mary, title: 'CAT 1', items: cat, target: 20, time: '40 minutes', status: 'draft', dueOn: addDays(ctx.today, 7) });
+  await addPaper(tx, ctx, { ...mary, title: 'End of term assessment', items: english, target: 34, time: '1 hour 30 minutes', status: 'approved' });
+  await addPaper(tx, ctx, { ...mary, title: 'CAT 1', items: cat, target: 20, time: '40 minutes', status: 'draft', dueOn: addDays(ctx.today, 7) });
   const sci = (await tx.query<{ id: string; userId: string }>(`select st.id, st.user_id as "userId" from staff st join class_subjects cs on cs.teacher_id = st.id where st.institution_id = $1 and cs.subject_id = $2 and st.user_id is not null order by st.staff_no limit 1`, [ctx.institutionId, ctx.subjects['Science & Technology'] ?? null])).rows[0];
-  if (sci) await add(tx, ctx, { staffId: sci.id, by: sci.userId, subject: 'Science & Technology', title: 'Energy and plants test', items: science, target: 13, time: '40 minutes', status: 'submitted' });
+  if (sci) await addPaper(tx, ctx, { staffId: sci.id, by: sci.userId, subject: 'Science & Technology', title: 'Energy and plants test', items: science, target: 13, time: '40 minutes', status: 'submitted' });
 };
